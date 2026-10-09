@@ -1,0 +1,172 @@
+/** Small, dependency-free reader for OpenDIA's tab-separated filtered results export. */
+export type ResultColumn = { kind: string; label: string; sourceIndex: number };
+export type ResultRow = { cells: string[]; run: string; q: number | null };
+export type ResultBin = { label: string; count: number };
+export type ResultData = {
+  totalRows: number;
+  rows: ResultRow[];
+  columns: ResultColumn[];
+  runs: ResultBin[];
+  qBins: ResultBin[];
+  intensityBins: ResultBin[];
+  qCount: number;
+  intensityCount: number;
+  peptideCount: number | null;
+  proteinCount: number | null;
+  malformedRows: number;
+  sourceColumns: number;
+};
+
+// Limited to useful identification columns; no copies of hundreds of scoring fields.
+// ponytail: the first 150k rows are searchable; a backend query path is needed for larger tables.
+export const TABLE_LIMIT = 150_000;
+const ALIASES: Record<string, string[]> = {
+  run: ['filename', 'run_id', 'run_filename', 'source_file', 'file_name', 'run'],
+  peptide: ['FullPeptideName', 'modified_sequence', 'modified_peptide_sequence', 'peptide_sequence', 'Sequence', 'peptide'],
+  protein: ['ProteinName', 'protein_accession', 'protein_id', 'protein_accessions', 'protein'],
+  q: ['m_score', 'rs_peakgroup_qvalue', 'peakgroup_qvalue', 'q_value', 'qvalue', 'q-value'],
+  intensity: ['Intensity', 'aggr_Peak_Area', 'peak_area', 'ms2_area', 'area'],
+  rt: ['RT', 'retention_time', 'rt_apex'],
+  charge: ['Charge', 'precursor_charge'],
+  mz: ['m/z', 'precursor_mz'],
+  decoy: ['decoy', 'is_decoy'],
+  precursorId: ['precursor_id'],
+  featureId: ['feature_id'],
+};
+const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+export function identifyColumns(headers: string[]): ResultColumn[] {
+  const matched = new Set<number>();
+  const selected: ResultColumn[] = [];
+  for (const [kind, aliases] of Object.entries(ALIASES)) {
+    for (const alias of aliases) {
+      const index = headers.findIndex((h, i) => !matched.has(i) && normalize(h) === normalize(alias));
+      if (index >= 0) {
+        matched.add(index);
+        selected.push({kind, label: headers[index], sourceIndex: index});
+        break;
+      }
+    }
+  }
+  return selected;
+}
+
+const qEdges = [0, 0.001, 0.005, 0.01, 0.02, 0.05, 0.1, 0.5, 1];
+const qLabels = ['0–0.001', '0.001–0.005', '0.005–0.01', '0.01–0.02', '0.02–0.05', '0.05–0.1', '0.1–0.5', '0.5–1'];
+const intensityLabels = ['<10^0', ...Array.from({length: 11}, (_, i) => `10^${i}–10^${i+1}`), '≥10^11'];
+const numberValue = (value: string): number | null => {
+  if (!value.trim()) return null;
+  const result = Number(value);
+  return Number.isFinite(result) ? result : null;
+};
+
+export async function readResults(file: Blob, tableLimit = TABLE_LIMIT): Promise<ResultData> {
+  if (file.size > 4 * 1024 * 1024 * 1024) throw new Error('TSV exceeds the 4 GiB viewer safety limit. Use a query backend for larger exports.');
+  let headers: string[] | null = null;
+  let columns: ResultColumn[] = [];
+  const rows: ResultRow[] = [];
+  const runCounts = new Map<string, number>();
+  const peptides = new Set<string>();
+  const proteins = new Set<string>();
+  const qCounts = new Array<number>(qLabels.length).fill(0);
+  const intensityCounts = new Array<number>(intensityLabels.length).fill(0);
+  let totalRows = 0, malformedRows = 0, qCount = 0, intensityCount = 0, sourceColumns = 0;
+  let indexes: Record<string, number> = {};
+
+  function onLine(raw: string) {
+    const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
+    if (!line.trim() || (!headers && line.startsWith('#') && !line.includes('\t'))) return;
+    if (!headers) {
+      headers = line.replace(/^\uFEFF/, '').split('\t');
+      if (headers.length < 2 || new Set(headers.map(normalize)).size !== headers.length) {
+        throw new Error('Expected a tab-separated results table with distinct column headers.');
+      }
+      sourceColumns = headers.length;
+      columns = identifyColumns(headers);
+      if (!columns.length) throw new Error('No recognised OpenDIA results columns were found.');
+      indexes = Object.fromEntries(columns.map(c => [c.kind, c.sourceIndex]));
+      return;
+    }
+    const cells = line.split('\t');
+    if (cells.length !== headers.length) { malformedRows++; return; }
+    totalRows++;
+    const lookup = (kind: string) => indexes[kind] === undefined ? '' : cells[indexes[kind]];
+    const run = lookup('run') || 'Unspecified run';
+    runCounts.set(run, (runCounts.get(run) ?? 0) + 1);
+    if (lookup('peptide')) peptides.add(lookup('peptide'));
+    if (lookup('protein')) proteins.add(lookup('protein'));
+    const q = numberValue(lookup('q'));
+    if (q !== null && q >= 0 && q <= 1) {
+      qCount++;
+      const i = qEdges.findIndex((edge, j) => j > 0 && q <= edge);
+      if (i > 0) qCounts[i-1]++;
+    }
+    const intensity = numberValue(lookup('intensity'));
+    if (intensity !== null && intensity > 0) {
+      intensityCount++;
+      intensityCounts[Math.max(0, Math.min(12, Math.floor(Math.log10(intensity)) + 1))]++;
+    }
+    if (rows.length < tableLimit) rows.push({cells: columns.map(c => cells[c.sourceIndex]), run, q});
+  }
+
+  const reader = file.stream().getReader();
+  const decoder = new TextDecoder();
+  let pending = '';
+  try {
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      pending += decoder.decode(value, {stream: true});
+      let newline = pending.indexOf('\n');
+      while (newline >= 0) {
+        onLine(pending.slice(0, newline));
+        pending = pending.slice(newline + 1);
+        newline = pending.indexOf('\n');
+      }
+      if (pending.length > 16 * 1024 * 1024) throw new Error('Results file contains an oversized TSV row.');
+    }
+    pending += decoder.decode();
+    if (pending) onLine(pending);
+  } finally { reader.releaseLock(); }
+  if (!headers) throw new Error('Results file is empty.');
+  return {
+    totalRows, rows, columns, sourceColumns, malformedRows,
+    peptideCount: indexes.peptide === undefined ? null : peptides.size,
+    proteinCount: indexes.protein === undefined ? null : proteins.size,
+    qCount, intensityCount,
+    runs: [...runCounts].sort((a, b) => b[1] - a[1]).map(([label, count]) => ({label, count})),
+    qBins: qLabels.map((label, i) => ({label, count: qCounts[i]})),
+    intensityBins: intensityLabels.map((label, i) => ({label, count: intensityCounts[i]})),
+  };
+}
+
+export type ResultSort = {kind:string;direction:'asc'|'desc'} | null;
+const SORT_NUMERIC = new Set(['q','intensity','rt','charge','mz','decoy','precursorId','featureId']);
+const SORT_INTEGER = new Set(['precursorId','featureId']);
+const COLLATOR = new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
+
+export function sortResultRows(rows:ResultRow[],columns:ResultColumn[],sort:ResultSort):ResultRow[] {
+  if(!sort)return rows;
+  const idx=columns.findIndex(c=>c.kind===sort.kind);
+  if(idx<0)return rows;
+  const sign=sort.direction==='asc'?1:-1;
+  return [...rows].sort((a,b)=>{
+    const x=a.cells[idx]?.trim()??'', y=b.cells[idx]?.trim()??'';
+    if(!x||!y)return x===y?0:!x?1:-1; // Empty values last in both directions.
+    if(SORT_INTEGER.has(sort.kind)&&x.length<=20&&y.length<=20&&/^[+-]?\d+$/.test(x)&&/^[+-]?\d+$/.test(y)){
+      const nx=BigInt(x),ny=BigInt(y);
+      return sign*(nx<ny?-1:nx>ny?1:0);
+    }
+    if(SORT_NUMERIC.has(sort.kind)){
+      const nx=Number(x),ny=Number(y);
+      if(Number.isFinite(nx)&&Number.isFinite(ny))return sign*(nx-ny);
+    }
+    return sign*COLLATOR.compare(x,y);
+  });
+}
+
+export function filterResultRows(rows: ResultRow[], query: string, run: string, maxQ: number | null, limit = 100, offset = 0, columns:ResultColumn[] = [], sort:ResultSort = null) {
+  const text = query.trim().toLowerCase();
+  const filtered = rows.filter(row => (!run || row.run === run) && (maxQ === null || (row.q !== null && row.q <= maxQ)) && (!text || row.cells.some(c => c.toLowerCase().includes(text))));
+  return {count: filtered.length, rows: sortResultRows(filtered,columns,sort).slice(offset, offset + limit)};
+}

@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "trace-inspector",
+  "description": "Read-only local saved traces in a separate native inspector window",
+  "windows": ["trace-inspector-*"],
+  "permissions": ["core:default"]
+}

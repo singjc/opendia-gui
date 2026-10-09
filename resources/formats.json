@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "formats": [
+    {"suffix": ".mzml.gz", "kind": "raw", "handling": "gunzip", "availability": "always", "description": "Compressed mzML; staged as mzML before execution"},
+    {"suffix": ".mzml", "kind": "raw", "handling": "direct", "availability": "always", "description": "mzML spectra"},
+    {"suffix": ".mzxml", "kind": "raw", "handling": "direct", "availability": "always", "description": "mzXML spectra"},
+    {"suffix": ".sqmass", "kind": "raw", "handling": "direct", "availability": "always", "description": "sqMass spectra"},
+    {"suffix": ".raw", "kind": "raw", "handling": "direct", "availability": "build_dependent", "description": "Thermo RAW; requires a build with Thermo RAW support"},
+    {"suffix": ".d.zip", "kind": "raw", "handling": "unzip_d", "availability": "build_dependent", "description": "Compressed Bruker .d directory; staged before execution"},
+    {"suffix": ".d", "kind": "raw", "handling": "direct", "availability": "build_dependent", "description": "Bruker .d directory; requires a build with opentims support"},
+    {"suffix": ".fasta", "kind": "reference", "handling": "direct", "availability": "always", "description": "FASTA protein database"},
+    {"suffix": ".fas", "kind": "reference", "handling": "copy_to_fasta", "availability": "always", "description": "FASTA database, normalized to .fasta for OpenDIA"},
+    {"suffix": ".fa", "kind": "reference", "handling": "copy_to_fasta", "availability": "always", "description": "FASTA database, normalized to .fasta for OpenDIA"},
+    {"suffix": ".pqp", "kind": "reference", "handling": "direct", "availability": "always", "description": "PQP spectral library"},
+    {"suffix": ".oswpq", "kind": "reference", "handling": "direct", "availability": "always", "description": "OSW Parquet library"},
+    {"suffix": ".tsv", "kind": "reference", "handling": "direct", "availability": "always", "description": "Tab-separated spectral library; contents must match OpenMS supported schema"},
+    {"suffix": ".traml", "kind": "reference", "handling": "direct", "availability": "always", "description": "TraML spectral library"}
+  ]
+}

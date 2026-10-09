@@ -201,3 +201,19 @@ button.qc-bar-row:hover,button.qc-bar-row.selected{background:#eaf4fc;border-rad
 .results-sort-button:hover,.results-sort-button:focus-visible{color:#0876bd;text-decoration:underline}
 .trace-popup-content{padding:16px;min-height:100vh;background:#f6f9fc}
 .trace-popup-content .linked-trace-body{height:auto;min-height:calc(100vh - 120px);max-height:none;resize:none}
+
+/* v12: virtual scrolling, unified ion legend and compact trace markers. */
+.results-table-scroll{max-height:570px;overflow:auto;overscroll-behavior:contain}
+.results-table tbody tr:not(.results-virtual-spacer){height:35px}
+.results-table tbody tr:not(.results-virtual-spacer) td{height:35px;box-sizing:border-box;padding:8px 12px;line-height:18px}
+.results-virtual-spacer,.results-virtual-spacer:hover{background:transparent!important;pointer-events:none}
+.results-virtual-spacer td{padding:0!important;border:0!important;line-height:0!important}
+.results-scroll-note{padding:8px 18px 0}
+.shared-trace-legend{margin:14px 2px 8px;border-top:1px solid #e4ecf4;padding-top:10px}
+.shared-trace-legend>.muted{margin:0 0 9px}
+.trace-legend-count{font-size:11px;font-weight:700;margin-left:3px;color:#4e6d85}
+.trace-chart-actions button{gap:3px;white-space:nowrap;font-size:11px}
+.trace-figure-head h3{font-size:14px;overflow-wrap:anywhere}
+.trace-figure-head{margin-bottom:7px}
+
+.linked-trace-panel-heading{display:flex;align-items:center;gap:7px}

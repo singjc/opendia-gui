@@ -8,3 +8,7 @@ src-tauri/target/
 src-tauri/tauri.bundle.local.json
 src-tauri/bundle-assets/
 src-tauri/binaries/
+
+# Local release artifacts / analysis outputs (not source)
+*.AppImage
+*.tar.gz

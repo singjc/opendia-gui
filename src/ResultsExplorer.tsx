@@ -46,6 +46,7 @@ function MatrixPlots({matrix}: {matrix:MatrixQC}) {
       </section>
     </div>
     <div className="results-table-card work-card"><div className="results-table-header"><div><h2>{matrix.level==='protein'?'Protein':'Peptide'} quantification summary</h2><p>From matrix TSV, not the filtered feature rows</p></div></div>
+      {/* Matrix QC has its own bounded run table; feature-row virtual scrolling belongs only to the Results table. */}
       <div className="results-table-scroll"><table className="results-table"><thead><tr><th>Run</th><th>Quantified rows</th><th>Completeness</th><th>Median log₂ abundance</th><th>Total intensity</th></tr></thead><tbody>{matrix.samples.map(s=><tr key={s.name}><td>{s.name}</td><td>{fmt(s.detected)}</td><td>{(100*s.completeness).toFixed(1)}%</td><td>{fmtLog(s.median)}</td><td>{fmt(s.totalIntensity)}</td></tr>)}</tbody></table></div>
     </div>
     <p className="muted small">Missing and zero matrix entries are treated as unquantified; negative/nonnumeric values are invalid. Quantiles are {matrix.samples.some(s=>s.detected>matrix.sampledLimit)?`sampled (up to ${fmt(matrix.sampledLimit)} positive rows per run)`:'exact for available positive values'}. This is descriptive QC, not differential-expression analysis.{matrix.samples.length>18?` Charts show the first 18 of ${matrix.samples.length} runs; the table includes all.`:''}</p>
@@ -70,7 +71,8 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
   const [query,setQuery] = useState('');
   const [run,setRun] = useState('');
   const [maxQ,setMaxQ] = useState<number|null>(null);
-  const [page,setPage] = useState(0);
+  const [tableScrollTop,setTableScrollTop] = useState(0);
+  const tableScrollRef = useRef<HTMLDivElement>(null);
   const [sort,setSort] = useState<ResultSort>(null);
   const [selected,setSelected] = useState<string[]|null>(null);
   const [scoreQc,setScoreQc] = useState<ScoreQc|null>(null);
@@ -81,14 +83,15 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
   const resultInput = useRef<HTMLInputElement>(null);
   const matrixInput = useRef<HTMLInputElement>(null);
   const root = manualRoot || linkedRun?.outputDir || '';
-  const size = 50;
+  const rowHeight=35;
+  const visibleRows=52; // ponytail: ~50 DOM rows, regardless of source TSV size.
 
   useEffect(()=>{
     if (!root || !isTauri()) return;
     let cancelled = false;
     setBusy(true);setError('');setNote('');setArtifacts([]);
     setData(null);setFileName('');setSelectedResultPath('');setManualResults(false);setMatrices({peptide:null,protein:null});
-    setQuery('');setRun('');setMaxQ(null);setPage(0);setSort(null);setSelected(null);
+    setQuery('');setRun('');setMaxQ(null);setTableScrollTop(0);setSort(null);setSelected(null);
     void (async()=>{
       const found = await invoke<Artifact[]>('discover_result_artifacts',{outputDir:root});
       if (cancelled) return;
@@ -171,7 +174,7 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
       if (artifact.kind==='results') {
         const parsed=await readResults(new Blob([text]));
         setData(parsed);setFileName(artifact.name);setSelectedResultPath(artifact.path);setManualResults(false);
-        setRun('');setQuery('');setMaxQ(null);setPage(0);setSelected(null);
+        setRun('');setQuery('');setMaxQ(null);setTableScrollTop(0);setSelected(null);
       } else {
         const parsed=await readMatrix(new Blob([text]),artifact.kind);
         setMatrices(prev=>({...prev,[artifact.kind]:parsed}));
@@ -188,7 +191,7 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
       if (kind==='results') {
         const parsed=await readResults(file);
         setData(parsed);setFileName(file.name);setSelectedResultPath('');setManualResults(true);
-        setQuery('');setRun('');setMaxQ(null);setPage(0);setSort(null);setSelected(null);
+        setQuery('');setRun('');setMaxQ(null);setTableScrollTop(0);setSort(null);setSelected(null);
       } else {
         const parsed=await readMatrix(file,manualMatrixLevel);
         setMatrices(prev=>({...prev,[manualMatrixLevel]:parsed}));
@@ -202,13 +205,15 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
       if (selected && typeof selected==='string') {setManualRoot(selected);setError('');}
     } catch(e) {setError(String(e));}
   }
-  const filtered=useMemo(()=>data?filterResultRows(data.rows,query,run,maxQ,size,page*size,data.columns,sort):{count:0,rows:[]},[data,query,run,maxQ,page,sort]);
-  function changeSort(kind:string){
-    setSort(old=>!old||old.kind!==kind?{kind,direction:'asc'}:old.direction==='asc'?{kind,direction:'desc'}:null);
-    setPage(0);
-  }
+  // Apply filters and sort once per search change; scroll only changes the rendered slice.
+  const filtered=useMemo(()=>data?filterResultRows(data.rows,query,run,maxQ,Number.MAX_SAFE_INTEGER,0,data.columns,sort):{count:0,rows:[]},[data,query,run,maxQ,sort]);
+  const firstRow=Math.max(0,Math.min(Math.floor(tableScrollTop/rowHeight)-8,Math.max(0,filtered.rows.length-visibleRows)));
+  const windowRows=filtered.rows.slice(firstRow,firstRow+visibleRows);
+  const bottomRows=Math.max(0,filtered.rows.length-firstRow-windowRows.length);
+  useEffect(()=>{if(tableScrollRef.current)tableScrollRef.current.scrollTop=0;setTableScrollTop(0);},[query,run,maxQ,sort,data]);
+  const changeSort=(kind:string)=>setSort(old=>{const next:ResultSort=old?.kind!==kind?{kind,direction:'asc'}:old.direction==='asc'?{kind,direction:'desc'}:null;return next;});
+  const changeRun=(value:string)=>{setRun(value);setTableScrollTop(0);setSelected(null);};
   const matrix=matrices[level];
-  const changeRun=(value:string)=>{setRun(value);setPage(0);setSelected(null);};
   return <div className="content results-content">
     <div className="page-head"><div><p className="eyebrow">RESULTS EXPLORER</p><h1>Identification and quantification QC</h1><p>Filtered identifications and run-level matrix quality control, linked to your analyses.</p></div>
       <div className="results-import">
@@ -246,12 +251,12 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
         <section className="work-card results-plot"><div className="results-plot-title"><BarChart3 size={18}/><div><h2>Exported positive feature intensities</h2><p>Histogram by log₁₀ decade; y-axis = filtered feature count</p></div></div>{data.intensityCount?<Histogram bins={data.intensityBins}/>:<p className="muted small">No positive intensity column.</p>}</section>
       </div>
 
-      <section className="work-card results-table-card"><div className="results-table-header"><div><h2>Filtered feature table</h2><p>{fmt(filtered.count)} matching rows{data.rows.length<data.totalRows?' in searchable subset':''}</p></div><label className="results-search"><Search size={16}/><input type="search" value={query} onChange={e=>{setQuery(e.target.value);setPage(0);setSelected(null);}} placeholder="Find peptide, protein, run…" aria-label="Search identification rows"/></label></div>
-        <div className="results-filters"><select aria-label="Filter by run" value={run} onChange={e=>changeRun(e.target.value)}><option value="">All runs</option>{data.runs.map(r=><option key={r.label} value={r.label}>{r.label}</option>)}</select><select aria-label="Filter by q-value" disabled={!data.columns.some(c=>c.kind==='q')} value={maxQ===null?'all':String(maxQ)} onChange={e=>{setMaxQ(e.target.value==='all'?null:Number(e.target.value));setPage(0);}}><option value="all">All exported q-values</option><option value="0.01">q ≤ 0.01</option><option value="0.05">q ≤ 0.05</option></select><button type="button" className="button secondary small-btn" onClick={()=>{setQuery('');changeRun('');setMaxQ(null);setPage(0);}}>Clear filters</button></div>
-        <div className="results-table-scroll"><table className="results-table"><thead><tr>{data.columns.map(c=><th key={c.kind} aria-sort={sort?.kind===c.kind?(sort.direction==='asc'?'ascending':'descending'):'none'}><button type="button" className="results-sort-button" onClick={()=>changeSort(c.kind)} title={`Sort ${c.label}`}>
+      <section className="work-card results-table-card"><div className="results-table-header"><div><h2>Filtered feature table</h2><p>{fmt(filtered.count)} matching rows{data.rows.length<data.totalRows?' in searchable subset':''}</p></div><label className="results-search"><Search size={16}/><input type="search" value={query} onChange={e=>{setQuery(e.target.value);setTableScrollTop(0);setSelected(null);}} placeholder="Find peptide, protein, run…" aria-label="Search identification rows"/></label></div>
+        <div className="results-filters"><select aria-label="Filter by run" value={run} onChange={e=>changeRun(e.target.value)}><option value="">All runs</option>{data.runs.map(r=><option key={r.label} value={r.label}>{r.label}</option>)}</select><select aria-label="Filter by q-value" disabled={!data.columns.some(c=>c.kind==='q')} value={maxQ===null?'all':String(maxQ)} onChange={e=>{setMaxQ(e.target.value==='all'?null:Number(e.target.value));setTableScrollTop(0);}}><option value="all">All exported q-values</option><option value="0.01">q ≤ 0.01</option><option value="0.05">q ≤ 0.05</option></select><button type="button" className="button secondary small-btn" onClick={()=>{setQuery('');changeRun('');setMaxQ(null);setTableScrollTop(0);}}>Clear filters</button></div>
+        <div ref={tableScrollRef} className="results-table-scroll" onScroll={e=>{const offset=e.currentTarget.scrollTop;setTableScrollTop(old=>Math.floor(old/rowHeight)===Math.floor(offset/rowHeight)?old:offset);}}><table className="results-table"><thead><tr>{data.columns.map(c=><th key={c.kind} aria-sort={sort?.kind===c.kind?(sort.direction==='asc'?'ascending':'descending'):'none'}><button type="button" className="results-sort-button" onClick={()=>changeSort(c.kind)} title={`Sort ${c.label}`}>
           {c.label}{sort?.kind!==c.kind?<ArrowUpDown size={13}/>:sort.direction==='asc'?<ArrowUp size={13}/>:<ArrowDown size={13}/>}
-        </button></th>)}</tr></thead><tbody>{filtered.rows.map((row,i)=><tr key={`${page}-${i}`} tabIndex={0} aria-selected={selected===row.cells} onClick={()=>setSelected(row.cells)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setSelected(row.cells);}}} className={selected===row.cells?'selected':''}>{row.cells.map((cell,j)=><td key={j} title={cell}>{cell}</td>)}</tr>)}</tbody></table>{filtered.count===0&&<p className="results-no-matches">No matching rows.</p>}</div>
-        <div className="results-pagination"><span>Page {page+1} / {Math.max(1,Math.ceil(filtered.count/size))}</span><div><button className="button secondary small-btn" type="button" disabled={!page} onClick={()=>setPage(page-1)}>Previous</button><button className="button secondary small-btn" type="button" disabled={(page+1)*size>=filtered.count} onClick={()=>setPage(page+1)}>Next</button></div></div>
+        </button></th>)}</tr></thead><tbody>{firstRow>0&&<tr className="results-virtual-spacer" aria-hidden="true"><td colSpan={data.columns.length} style={{height:firstRow*rowHeight}}/></tr>}{windowRows.map((row,i)=><tr key={firstRow+i} tabIndex={0} aria-selected={selected===row.cells} onClick={()=>setSelected(row.cells)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setSelected(row.cells);}}} className={selected===row.cells?'selected':''}>{row.cells.map((cell,j)=><td key={j} title={cell}>{cell}</td>)}</tr>)}{bottomRows>0&&<tr className="results-virtual-spacer" aria-hidden="true"><td colSpan={data.columns.length} style={{height:bottomRows*rowHeight}}/></tr>}</tbody></table>{filtered.count===0&&<p className="results-no-matches">No matching rows.</p>}</div>
+        <p className="muted small results-scroll-note">Scroll to browse {fmt(filtered.count)} retained rows. The TSV reader caps searchable rows at {fmt(data.rows.length)}; full scored-workflow search is not yet implemented.</p>
         {selected&&<div className="results-detail"><div><h3>Selected feature</h3><button type="button" className="text-button" onClick={()=>setSelected(null)}>Close detail</button></div><dl>{data.columns.map((c,i)=><div key={c.kind}><dt>{c.label}</dt><dd>{selected[i]||'—'}</dd></div>)}</dl></div>}
       </section>
       {selected&&<LinkedTraceDock root={root} columns={data.columns} cells={selected} enabled={!!root&&!manualResults}/>}

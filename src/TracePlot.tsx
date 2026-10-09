@@ -1,11 +1,27 @@
 /** Shared, interactive, read-only XIC/XIM visualization. No quantification or rescoring. */
 import {useEffect,useId,useMemo,useRef,useState} from 'react';
 import type {PointerEvent} from 'react';
-import {Activity,Eye,EyeOff,RotateCcw,ZoomIn,ZoomOut,ScanSearch} from 'lucide-react';
-import {inspectNearest,restrictView} from './traceMath.ts';
+import {Activity,Eye,EyeOff,RotateCcw,ZoomIn,ZoomOut,ScanSearch,Download} from 'lucide-react';
+import {inspectNearest,nearestScreenPoint,restrictView} from './traceMath.ts';
 
 export type Trace={label:string;precursorId:number|null;transitionId:number|null;x:number[];y:number[]};
 export type TraceResponse={traces:Trace[];matchedRows:number;skippedRows:number;kind:string};
+export type LegendControls={keys:string[];hidden:string[];focused:string|null;hovered:string|null;toggle:(key:string)=>void;focus:(key:string)=>void;hover:(key:string|null)=>void};
+export function traceKeys(traces:Trace[]):string[]{return [...new Set(traces.map(t=>ionLabel(t.label)))];}
+export const traceColor=(key:string,keys:string[])=>COLORS[Math.max(0,keys.indexOf(key))%COLORS.length];
+export function TraceLegend({traces,controls,counts:overrideCounts}:{traces:Trace[];controls:LegendControls;counts?:Record<string,number>}){
+  const counts=new Map<string,number>();
+  for(const trace of traces){const key=ionLabel(trace.label);counts.set(key,(counts.get(key)??0)+1);}
+  if(overrideCounts)for(const [key,count] of Object.entries(overrideCounts))counts.set(key,count);
+  const highlighted=controls.hovered??controls.focused;
+  return <div className="trace-legend" aria-label="Ion trace legend">{[...counts].map(([key,count])=><div key={key} className={`trace-legend-entry ${controls.hidden.includes(key)?'is-hidden':''} ${highlighted!==null&&highlighted!==key?'is-faded':''}`}>
+    <button type="button" className="trace-legend-label" aria-pressed={controls.focused===key} title={`${key} · ${count} row${count===1?'':'s'} ${overrideCounts?'in one chart at most':'in this file'} · click to focus all matching traces`}
+      onMouseEnter={()=>controls.hover(key)} onMouseLeave={()=>controls.hover(null)} onFocus={()=>controls.hover(key)} onBlur={()=>controls.hover(null)} onClick={()=>controls.focus(key)}>
+      <i style={{background:traceColor(key,controls.keys)}}/>{key}{count>1&&<span className="trace-legend-count" title={`${count} saved rows share this ion annotation`}>×{count}</span>}
+    </button><button type="button" className="trace-legend-eye" aria-label={`${controls.hidden.includes(key)?'Show':'Hide'} ${key}`} onClick={()=>controls.toggle(key)}>{controls.hidden.includes(key)?<EyeOff size={14}/>:<Eye size={14}/>}</button>
+  </div>)}</div>;
+}
+
 export function ionLabel(full:string):string {
   // Rust labels are "MODIFIED_SEQUENCE · ANNOTATION"; keep the full name in tooltips.
   const marker=full.lastIndexOf(' · ');
@@ -17,7 +33,7 @@ type Bounds={min:number;max:number};
 const clamp=(v:number,min:number,max:number)=>Math.max(min,Math.min(max,v));
 const coord=(value:number)=>Number.isFinite(value) ? Number(value.toPrecision(6)).toLocaleString(undefined,{maximumFractionDigits:6}) : '—';
 const intensity=(value:number)=>value>=1e5?value.toExponential(2):value<1?coord(value):Math.round(value).toLocaleString();
-export default function TracePlot({result,compact=false}:{result:TraceResponse;compact?:boolean}){
+export default function TracePlot({result,compact=false,legend,title}:{result:TraceResponse;compact?:boolean;legend?:LegendControls;title?:string}){
   const traces=result.traces;
   const BOTTOM=compact?458:341;
   const HEIGHT=BOTTOM-TOP;
@@ -27,8 +43,9 @@ export default function TracePlot({result,compact=false}:{result:TraceResponse;c
   const [focus,setFocus]=useState<number|null>(null);
   const [hoverLegend,setHoverLegend]=useState<number|null>(null);
   const [view,setView]=useState<Bounds|null>(null);
-  const [cursor,setCursor]=useState<number|null>(null);
+  const [cursor,setCursor]=useState<{x:number;y:number;px:number;py:number}|null>(null);
   const [boxMode,setBoxMode]=useState(false);
+  const [exportError,setExportError]=useState('');
   const [box,setBox]=useState<{a:number;b:number}|null>(null);
   const drag=useRef<{start:number;bounds:Bounds;mode:'pan'|'box';origin:number}|null>(null);
   const svg=useRef<SVGSVGElement|null>(null);
@@ -40,9 +57,16 @@ export default function TracePlot({result,compact=false}:{result:TraceResponse;c
     return {min,max};
   },[traces]);
   useEffect(()=>{setView(null);setHidden([]);setFocus(null);setCursor(null);setBox(null);},[result]);
+  const keys=legend?.keys??traceKeys(traces);
+  const activeHidden=legend?.hidden??hidden.map(i=>ionLabel(traces[i]?.label??''));
+  const activeHighlight=legend?(legend.hovered??legend.focused):hoverLegend!==null?ionLabel(traces[hoverLegend]?.label??''):focus!==null?ionLabel(traces[focus]?.label??''):null;
+  const ownLegend:LegendControls={keys,hidden:activeHidden,focused:focus===null?null:ionLabel(traces[focus]?.label??''),hovered:hoverLegend===null?null:ionLabel(traces[hoverLegend]?.label??''),
+    toggle:(key)=>setHidden(old=>{const indices=traces.flatMap((t,i)=>ionLabel(t.label)===key?[i]:[]);return indices.every(i=>old.includes(i))?old.filter(i=>!indices.includes(i)):[...new Set([...old,...indices])];}),
+    focus:(key)=>setFocus(old=>old!==null&&ionLabel(traces[old]?.label??'')===key?null:traces.findIndex(t=>ionLabel(t.label)===key)),
+    hover:(key)=>setHoverLegend(key===null?null:traces.findIndex(t=>ionLabel(t.label)===key))};
   const current=view??full;
   const span=Math.max(1e-12,current.max-current.min);
-  const visible=useMemo(()=>traces.map((t,i)=>({...t,index:i})).filter(t=>!hidden.includes(t.index)),[traces,hidden]);
+  const visible=useMemo(()=>traces.map((t,i)=>({...t,index:i})).filter(t=>!activeHidden.includes(ionLabel(t.label))),[traces,activeHidden.join('\u0000')]);
   const yMax=useMemo(()=>{
     let max=0;
     for(const trace of visible){
@@ -55,7 +79,7 @@ export default function TracePlot({result,compact=false}:{result:TraceResponse;c
   },[visible,current.min,current.max]);
   const px=(x:number)=>LEFT+WIDTH*(x-current.min)/span;
   const py=(y:number)=>BOTTOM-HEIGHT*y/yMax;
-  const highlighted=hoverLegend??focus;
+  const highlighted=activeHighlight;
   const lines=useMemo(()=>visible.map(t=>{
     const pts:string[]=[];
     for(let j=0;j<t.x.length;j++){
@@ -64,25 +88,30 @@ export default function TracePlot({result,compact=false}:{result:TraceResponse;c
     }
     return {index:t.index,points:pts.join(' ')};
   }),[visible,current.min,current.max,span,yMax]);
-  const pointMarkers=useMemo(()=>visible.filter(t=>highlighted===null||highlighted===t.index).map(t=>{
+  const pointMarkers=useMemo(()=>visible.filter(t=>highlighted===null||highlighted===ionLabel(t.label)).map(t=>{
     const indices:number[]=[];
     for(let i=0;i<t.x.length;i++)if(t.x[i]>=current.min&&t.x[i]<=current.max)indices.push(i);
     // Every real data point is represented when zoomed; avoid thousands of SVG circles at overview scale.
-    const step=Math.max(1,Math.ceil(indices.length/(highlighted===t.index?160:55)));
+    const step=Math.max(1,Math.ceil(indices.length/(highlighted===ionLabel(t.label)?160:55)));
     return {index:t.index,indices:indices.filter((_,i)=>i%step===0||i===indices.length-1)};
   }),[visible,highlighted,current.min,current.max]);
   const observation=useMemo(()=>{
     if(cursor===null||!visible.length)return null;
-    let best:{trace:Trace;index:number;x:number;y:number}|null=null;
-    for(const t of visible){
-      if(highlighted!==null&&t.index!==highlighted)continue;
-      const n=inspectNearest(t,cursor);
-      if(n&&(!best||n.y>best.y))best={trace:t,index:t.index,x:n.x,y:n.y};
-    }
-    return best;
-  },[cursor,visible,highlighted]);
+    // Pick the nearest *measured* point in screen-space, not the tallest trace at this RT.
+    // Near misses do not claim a measurement; they still show exact cursor coordinates.
+    const candidate=visible.filter(t=>highlighted===null||ionLabel(t.label)===highlighted);
+    const nearest=nearestScreenPoint(candidate,cursor.x,cursor.px,cursor.py,(x,y)=>[px(x),py(y)]);
+    if(!nearest)return null;
+    const trace=candidate[nearest.traceIndex];
+    if(nearest.x<current.min||nearest.x>current.max)return null;
+    return {trace,index:trace.index,x:nearest.x,y:nearest.y};
+  },[cursor,visible,highlighted,current.min,current.max,yMax]);
   function zoom(factor:number,centre=(current.min+current.max)/2){
     setView(restrictView({min:centre-(centre-current.min)*factor,max:centre+(current.max-centre)*factor},full));
+  }
+  function pointerPosition(e:PointerEvent<SVGSVGElement>){
+    const rect=svg.current?.getBoundingClientRect();
+    return rect?{x:(e.clientX-rect.left)*900/rect.width,y:(e.clientY-rect.top)*900/rect.width}:{x:LEFT,y:TOP};
   }
   function eventX(e:PointerEvent<SVGSVGElement>){
     const rect=svg.current?.getBoundingClientRect();
@@ -102,7 +131,7 @@ export default function TracePlot({result,compact=false}:{result:TraceResponse;c
       const bounds=drag.current.bounds;
       const distance=(bounds.max-bounds.min)*delta;
       setView(restrictView({min:bounds.min-distance,max:bounds.max-distance},full));
-    } else setCursor(eventX(e));
+    } else {const screen=pointerPosition(e);setCursor({x:eventX(e),y:Math.max(0,(BOTTOM-screen.y)*yMax/HEIGHT),px:screen.x,py:screen.y});}
   }
   const zoomLatest=useRef(zoom);
   zoomLatest.current=zoom;
@@ -122,14 +151,55 @@ export default function TracePlot({result,compact=false}:{result:TraceResponse;c
     target.addEventListener('wheel',handle,{passive:false});
     return ()=>target.removeEventListener('wheel',handle);
   },[traces.length,result.kind]);
-  function toggle(i:number){setHidden(old=>old.includes(i)?old.filter(v=>v!==i):[...old,i]);if(focus===i)setFocus(null);}
+  async function savePlot(format:'svg'|'png'){
+    const element=svg.current;if(!element)return;
+    try{
+      setExportError('');
+      const clone=element.cloneNode(true) as SVGSVGElement;
+      clone.setAttribute('xmlns','http://www.w3.org/2000/svg');
+      const exportKeys=keys.filter(key=>!activeHidden.includes(key));
+      const exportHeight=viewHeight+48+24*Math.ceil(exportKeys.length/4);
+      clone.setAttribute('viewBox',`0 0 900 ${exportHeight}`);
+      clone.setAttribute('width','1200');clone.setAttribute('height',String(Math.round(exportHeight*1200/900)));
+      const svgNs='http://www.w3.org/2000/svg';
+      const footer=document.createElementNS(svgNs,'g');
+      const heading=document.createElementNS(svgNs,'text');heading.setAttribute('x','78');heading.setAttribute('y',String(viewHeight+17));heading.setAttribute('font-size','16');heading.setAttribute('font-family','sans-serif');heading.setAttribute('font-weight','600');heading.setAttribute('fill','#34536f');heading.textContent=title??(result.kind==='xic'?'Extracted ion chromatograms':'Ion mobilograms');footer.append(heading);
+      exportKeys.forEach((key,i)=>{
+        const x=78+(i%4)*205,y=viewHeight+38+Math.floor(i/4)*24;
+        const mark=document.createElementNS(svgNs,'circle');mark.setAttribute('cx',String(x));mark.setAttribute('cy',String(y-4));mark.setAttribute('r','5');mark.setAttribute('fill',traceColor(key,keys));footer.append(mark);
+        const name=document.createElementNS(svgNs,'text');name.setAttribute('x',String(x+11));name.setAttribute('y',String(y));name.setAttribute('font-size','14');name.setAttribute('font-family','sans-serif');name.setAttribute('fill','#466783');name.textContent=key.slice(0,20);footer.append(name);
+      });
+      clone.append(footer);
+      // SVG export must be self-contained; browser CSS does not accompany saved files.
+      const style=document.createElementNS('http://www.w3.org/2000/svg','style');
+      style.textContent='.trace-axis-tick{font:18px sans-serif;fill:#4a647c}.trace-axis-label{font:600 19px sans-serif;fill:#385a76}';
+      clone.insertBefore(style,clone.firstChild);
+      const data=new XMLSerializer().serializeToString(clone);
+      const blob=new Blob([data],{type:'image/svg+xml;charset=utf-8'});
+      const file=`opendia-${result.kind}-visible.${format}`;
+      function download(url:string){const anchor=document.createElement('a');anchor.href=url;anchor.download=file;document.body.append(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+      if(format==='svg'){download(URL.createObjectURL(blob));return;}
+      const url=URL.createObjectURL(blob);
+      const image=new Image();
+      try{await new Promise<void>((resolve,reject)=>{image.onload=()=>resolve();image.onerror=()=>reject(new Error('Cannot render SVG for PNG export'));image.src=url;});
+        const canvas=document.createElement('canvas');canvas.width=2400;canvas.height=Math.round(exportHeight*2400/900);
+        const context=canvas.getContext('2d');if(!context)throw Error('Canvas unavailable');
+        context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);context.drawImage(image,0,0,canvas.width,canvas.height);
+        const png=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('PNG encoding failed')),'image/png'));
+        download(URL.createObjectURL(png));
+      }finally{URL.revokeObjectURL(url);}
+    }catch(error){setExportError(String(error));}
+  }
+
   const axis=result.kind==='xic'?'Retention time (s)':'Ion mobility (1/K₀)';
   return <section className="trace-figure">
-    <div className="trace-figure-head"><div><h3><Activity size={17}/>{result.kind==='xic'?'Extracted ion chromatograms':'Ion mobilograms'}</h3><p className="muted small">Matching: {result.matchedRows.toLocaleString()} · Displayed: {traces.length} · Invalid: {result.skippedRows}</p></div>
+    <div className="trace-figure-head"><div><h3>{!title&&<Activity size={17}/>} {title??(result.kind==='xic'?'Extracted ion chromatograms':'Ion mobilograms')}</h3></div>
       <div className="trace-chart-actions" aria-label="Chart navigation">
         <button type="button" title="Zoom in" aria-label="Zoom in" onClick={()=>zoom(0.65)}><ZoomIn size={16}/></button>
         <button type="button" title="Zoom out" aria-label="Zoom out" onClick={()=>zoom(1/0.65)}><ZoomOut size={16}/></button>
         <button type="button" title="Drag a box to zoom" aria-label="Box zoom mode" aria-pressed={boxMode} className={boxMode?'active':''} onClick={()=>{setBoxMode(v=>!v);setBox(null);}}><ScanSearch size={16}/></button>
+        <button type="button" title="Save visible plot as SVG" aria-label="Save SVG" onClick={()=>void savePlot('svg')}><Download size={16}/> SVG</button>
+        <button type="button" title="Save visible plot as PNG" aria-label="Save PNG" onClick={()=>void savePlot('png')}><Download size={16}/> PNG</button>
         <button type="button" title="Reset axes" aria-label="Reset axes" onClick={()=>setView(null)}><RotateCcw size={16}/></button>
       </div>
     </div>
@@ -157,27 +227,24 @@ export default function TracePlot({result,compact=false}:{result:TraceResponse;c
         <text transform={`translate(16 ${TOP+HEIGHT/2}) rotate(-90)`} className="trace-axis-label" textAnchor="middle">Intensity</text>
         <text x={(LEFT+RIGHT)/2} y={viewHeight-7} textAnchor="middle" className="trace-axis-label">{axis}</text>
         <g clipPath={`url(#${clipId})`}>
-          {lines.map(line=><polyline key={line.index} fill="none" vectorEffect="non-scaling-stroke" stroke={COLORS[line.index%COLORS.length]}
-            strokeWidth={highlighted===line.index?2.6:1.55} opacity={highlighted!==null&&highlighted!==line.index?0.13:1} points={line.points}/>)}
-          {pointMarkers.map(item=>item.indices.map(i=><circle key={`${item.index}-${i}`} cx={px(traces[item.index].x[i])} cy={py(traces[item.index].y[i])} r={highlighted===item.index?4.5:3.6} fill="white" stroke={COLORS[item.index%COLORS.length]} strokeWidth="1.65" opacity={highlighted!==null&&highlighted!==item.index?0.1:0.9}/>))}
-          {observation&&<><line x1={px(observation.x)} x2={px(observation.x)} y1={TOP} y2={BOTTOM} stroke="#667e95" strokeDasharray="4 4"/><circle cx={px(observation.x)} cy={py(observation.y)} r="5" fill="white" stroke={COLORS[observation.index%COLORS.length]} strokeWidth="2"/></>}
+          {lines.map(line=><polyline key={line.index} fill="none" vectorEffect="non-scaling-stroke" stroke={traceColor(ionLabel(traces[line.index].label),keys)}
+            strokeWidth={highlighted===ionLabel(traces[line.index].label)?2.6:1.55} opacity={highlighted!==null&&highlighted!==ionLabel(traces[line.index].label)?0.13:1} points={line.points}/>)}
+          {pointMarkers.map(item=>item.indices.map(i=><circle key={`${item.index}-${i}`} cx={px(traces[item.index].x[i])} cy={py(traces[item.index].y[i])} r={highlighted===ionLabel(traces[item.index].label)?3:2.3} fill="white" stroke={traceColor(ionLabel(traces[item.index].label),keys)} strokeWidth="1.65" opacity={highlighted!==null&&highlighted!==ionLabel(traces[item.index].label)?0.1:0.9}/>))}
+          {cursor&&cursor.px>=LEFT&&cursor.px<=RIGHT&&cursor.py>=TOP&&cursor.py<=BOTTOM&&<><line x1={cursor.px} x2={cursor.px} y1={TOP} y2={BOTTOM} stroke="#667e95" strokeDasharray="4 4"/><line x1={LEFT} x2={RIGHT} y1={cursor.py} y2={cursor.py} stroke="#667e95" strokeDasharray="4 4"/></>}
+          {observation&&<circle cx={px(observation.x)} cy={py(observation.y)} r="4.5" fill="white" stroke={traceColor(ionLabel(observation.trace.label),keys)} strokeWidth="2"/>}
         </g>
         {box&&<rect className="trace-zoom-selection" x={px(Math.min(box.a,box.b))} y={TOP} width={Math.abs(px(box.b)-px(box.a))} height={HEIGHT} fill="#3a8ecd" fillOpacity="0.15" stroke="#247db6" strokeDasharray="6 4" pointerEvents="none"/>}
-        {observation&&!box&&<g className="trace-hover-box" transform={`translate(${clamp(px(observation.x)+12,LEFT,RIGHT-310)},${TOP+12})`}>
+        {cursor&&!box&&cursor.px>=LEFT&&cursor.px<=RIGHT&&cursor.py>=TOP&&cursor.py<=BOTTOM&&<g className="trace-hover-box" transform={`translate(${clamp(cursor.px+15,LEFT,RIGHT-310)},${clamp(cursor.py-117,TOP,BOTTOM-107)})`}>
           <rect x="0" y="0" width="310" height="101" rx="6" fill="#fff" stroke="#cbd8e5" opacity="0.98"/>
-          <text x="9" y="22" fontSize="19" fontWeight="600" fill="#324b64">{ionLabel(observation.trace.label).slice(0,43)}</text>
-          <text x="9" y="44" fontSize="17" fill="#47627a">{axis}: {coord(observation.x)}</text>
-          <text x="9" y="65" fontSize="17" fill="#47627a">Intensity: {intensity(observation.y)}</text>
-          <text x="9" y="88" fontSize="15" fill="#47627a">Precursor: {observation.trace.precursorId??'—'} · Transition: {observation.trace.transitionId??'MS1'}</text>
+          <text x="9" y="22" fontSize="19" fontWeight="600" fill="#324b64">{observation?ionLabel(observation.trace.label).slice(0,43):'Cursor position'}</text>
+          <text x="9" y="44" fontSize="17" fill="#47627a">{axis}: {coord(observation?.x??cursor.x)}</text>
+          <text x="9" y="65" fontSize="17" fill="#47627a">Intensity: {intensity(observation?.y??cursor.y)}</text>
+          <text x="9" y="88" fontSize="15" fill="#47627a">{observation?`Precursor: ${observation.trace.precursorId??'—'} · Transition: ${observation.trace.transitionId??'MS1'}`:'No measured point within cursor tolerance'}</text>
         </g>}
       </svg>
       <div className="trace-range muted small">{coord(current.min)}–{coord(current.max)} · Wheel to zoom · {boxMode?'Drag a box to zoom':'Drag to pan'} · Click a transition to focus · Eye to hide</div>
-      <div className="trace-legend" aria-label="Trace legend">{traces.map((t,i)=><div className={`trace-legend-entry ${hidden.includes(i)?'is-hidden':''} ${highlighted!==null&&highlighted!==i?'is-faded':''}`} key={i}>
-        <button type="button" className="trace-legend-label" aria-pressed={focus===i} title={`${t.label} · precursor ${t.precursorId??'—'} · transition ${t.transitionId??'MS1'} · click to focus`}
-          onMouseEnter={()=>setHoverLegend(i)} onMouseLeave={()=>setHoverLegend(null)} onFocus={()=>setHoverLegend(i)} onBlur={()=>setHoverLegend(null)} onClick={()=>{if(hidden.includes(i))setHidden(old=>old.filter(v=>v!==i));setFocus(old=>old===i?null:i);}}>
-          <i style={{background:COLORS[i%COLORS.length]}}/>{ionLabel(t.label)}
-        </button><button type="button" className="trace-legend-eye" title={hidden.includes(i)?`Show ${t.label}`:`Hide ${t.label}`} aria-label={hidden.includes(i)?`Show trace ${i+1}`:`Hide trace ${i+1}`} onClick={()=>toggle(i)}>{hidden.includes(i)?<EyeOff size={14}/>:<Eye size={14}/>}</button>
-      </div>)}</div>
+      {!legend&&<TraceLegend traces={traces} controls={ownLegend}/>}
+      {exportError&&<p className="inline-error" role="alert">{exportError}</p>}
     </>:<p className="muted small">No traces matched all identity constraints.</p>}
   </section>;
 }

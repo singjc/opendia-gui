@@ -18,3 +18,20 @@ export function restrictView(next:AxisRange,full:AxisRange):AxisRange {
   const min=Math.max(full.min,Math.min(full.max-length,next.min));
   return {min,max:min+length};
 }
+
+/** Locate the nearest actual measurement in 2D screen coordinates, within tolerance. */
+export function nearestScreenPoint(traces:TraceSamples[],x:number,screenX:number,screenY:number,
+  project:(x:number,y:number)=>[number,number],tolerance=28){
+  let best:{traceIndex:number;index:number;x:number;y:number;distance:number}|null=null;
+  for(let t=0;t<traces.length;t++){
+    const trace=traces[t];const nearest=inspectNearest(trace,x);
+    if(!nearest)continue;
+    for(const i of [nearest.index-1,nearest.index,nearest.index+1]){
+      if(i<0||i>=trace.x.length)continue;
+      const [px,py]=project(trace.x[i],trace.y[i]);
+      const distance=Math.hypot(px-screenX,py-screenY);
+      if(!best||distance<best.distance)best={traceIndex:t,index:i,x:trace.x[i],y:trace.y[i],distance};
+    }
+  }
+  return best&&best.distance<=tolerance?best:null;
+}

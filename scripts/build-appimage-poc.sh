@@ -67,11 +67,14 @@ from pathlib import Path
 p = Path(sys.argv[1])
 p.write_text(json.dumps({"bundle": {
     "externalBin": ["binaries/opendia-engine"],
-    "resources": {"bundle-assets/openms/": "openms/"}
+    "resources": {"bundle-assets/openms/": "openms/"},
+    "linux": {"appimage": {"bundleMediaFramework": True}}
 }}, indent=2) + "\n")
 PY
 else
-  printf '{"bundle":{"targets":["appimage"]}}\n' > "$CONFIG"
+  # WebKitGTK uses GStreamer's appsink even when the GUI plays no media.
+  # The default AppImage omits the plugin and can fail before the window appears.
+  printf '{"bundle":{"targets":["appimage"],"linux":{"appimage":{"bundleMediaFramework":true}}}}\n' > "$CONFIG"
 fi
 printf 'mode=%s\nconfig=%s\n' "$MODE" "$CONFIG"
 if [[ "$MODE" == full ]]; then

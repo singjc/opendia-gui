@@ -3,7 +3,7 @@ import {invoke,isTauri} from '@tauri-apps/api/core';
 import {Activity,ChevronDown,Columns2,ExternalLink} from 'lucide-react';
 import {WebviewWindow} from '@tauri-apps/api/webviewWindow';
 import type {ResultColumn} from './results.ts';
-import TracePlot from './TracePlot.tsx';
+import TracePlot,{TraceLegend,traceKeys,ionLabel} from './TracePlot.tsx';
 import type {TraceResponse} from './TracePlot.tsx';
 import {traceFileForRun,traceRequest,type TraceArtifact} from './traceLink.ts';
 
@@ -19,10 +19,14 @@ export default function LinkedTraceDock({root,columns,cells,enabled,popup=false}
   const [discoveryError,setDiscoveryError]=useState('');
   const [open,setOpen]=useState(true);
   const [sideBySide,setSideBySide]=useState(true);
+  const [hiddenIons,setHiddenIons]=useState<string[]>([]);
+  const [focusedIon,setFocusedIon]=useState<string|null>(null);
+  const [hoveredIon,setHoveredIon]=useState<string|null>(null);
   const [slots,setSlots]=useState<{xic:Slot;xim:Slot}>({xic:empty(),xim:empty()});
   const selection=useMemo(()=>traceRequest(columns,cells),[columns,cells]);
   const request=selection.request;
   const identityKey=JSON.stringify(request);
+  useEffect(()=>{setHiddenIons([]);setFocusedIon(null);setHoveredIon(null);},[identityKey]);
   useEffect(()=>{
     if(!enabled||!root||!isTauri())return;
     let cancelled=false;
@@ -68,6 +72,20 @@ export default function LinkedTraceDock({root,columns,cells,enabled,popup=false}
   const available=(['xic','xim'] as const).filter(kind=>traceFileForRun(files,request?.run??'',kind).file!==null);
   const both=available.length===2;
   const kinds:Kind[]=['xic','xim'];
+  const allTraces=[...(slots.xic.result?.traces??[]),...(slots.xim.result?.traces??[])];
+  const keys=traceKeys(allTraces);
+  // Multiple saved rows with one annotation are grouped in the legend, NEVER discarded.
+  // Counts reflect the largest multiplicity *within* one modality, not XIC + XIM combined.
+  const counts:Record<string,number>={};
+  for(const kind of kinds){const inKind:Record<string,number>={};for(const trace of slots[kind].result?.traces??[]){const key=ionLabel(trace.label);inKind[key]=(inKind[key]??0)+1;}for(const [key,count] of Object.entries(inKind))counts[key]=Math.max(counts[key]??0,count);}
+  const legend={keys,hidden:hiddenIons,focused:focusedIon,hovered:hoveredIon,
+    toggle:(key:string)=>setHiddenIons(old=>old.includes(key)?old.filter(v=>v!==key):[...old,key]),
+    focus:(key:string)=>setFocusedIon(old=>old===key?null:key),hover:setHoveredIon};
+  const peptideColumn=columns.findIndex(c=>c.kind==='peptide');
+  const peptide=request?.modifiedSequence??(peptideColumn>=0?cells[peptideColumn]:null);
+  const charge=request?.precursorCharge??(columns.findIndex(c=>c.kind==='charge')>=0?cells[columns.findIndex(c=>c.kind==='charge')]:null);
+  const plotTitle=`${peptide??'Selected precursor'}${charge?` · ${charge}+`:''}`;
+
   return <section className="work-card linked-trace-dock" aria-label="Selected feature chromatograms">
     <div className="linked-trace-head">
       <button type="button" className="linked-trace-collapse" aria-expanded={open} onClick={()=>setOpen(v=>!v)}><ChevronDown size={17} className={open?'':'collapsed'}/><Activity size={17}/><strong>Selected feature · chromatograms &amp; mobilograms</strong></button>
@@ -89,13 +107,14 @@ export default function LinkedTraceDock({root,columns,cells,enabled,popup=false}
           {kinds.map(kind=>{
             const slot=slots[kind];
             return <div className="linked-trace-panel" key={kind}>
-              <div className="linked-trace-panel-heading">{kind==='xic'?'Chromatograms (XIC)':'Mobilograms (XIM)'}</div>
-              {slot.result?.traces.length?<TracePlot result={slot.result} compact={both&&sideBySide}/>:slot.loading?<p className="muted small" role="status">Reading {kind.toUpperCase()} identities and traces…</p>:
+              <div className="linked-trace-panel-heading"><Activity size={16}/>{kind==='xic'?'Extracted ion chromatograms':'Ion mobilograms'}</div>
+              {slot.result?.traces.length?<TracePlot result={slot.result} compact={both&&sideBySide} title={plotTitle} legend={legend}/>:slot.loading?<p className="muted small" role="status">Reading {kind.toUpperCase()} identities and traces…</p>:
                 <p className="muted small">{slot.message||'No verified saved trace loaded.'}</p>}
               {(slot.result?.traces.length ?? 0)>0&&<p className="muted small trace-file-provenance" title={slot.message}>{slot.message}</p>}
             </div>;
           })}
         </div>
+        {allTraces.length>0&&<div className="shared-trace-legend"><p className="muted small">Shared ion legend · click an ion to focus; eye to hide in both charts. ×n means multiple saved rows share an annotation within a chart, not necessarily duplicate data.</p><TraceLegend traces={allTraces} controls={legend} counts={counts}/></div>}
       </>}
     </div>}
   </section>;

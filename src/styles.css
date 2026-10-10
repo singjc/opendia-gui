@@ -235,3 +235,12 @@ button.qc-bar-row:hover,button.qc-bar-row.selected{background:#eaf4fc;border-rad
 .scored-table{min-width:1260px}.scored-table th,.scored-table td{white-space:nowrap}
 .scored-pager{display:flex;justify-content:flex-end;align-items:center;gap:14px;padding:12px 16px}
 .fdr-qc-card{padding:16px}.fdr-reference-counts{display:flex;gap:18px;flex-wrap:wrap;font-size:13px;color:#42617b;margin:8px 0}
+
+/* v13.2: scored QC is visible without activating the feature-table query. */
+.score-overview-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:stretch}
+.score-overview-grid>.work-card{min-width:0;margin:0}
+.score-overview-grid .score-qc-svg{width:100%;height:auto}
+.score-overview-grid .fdr-qc-card h2{font-size:14px;margin:0 0 8px}
+.feature-source-toolbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#eaf4fd;border:1px solid #d5e7f5;border-radius:9px;padding:13px 16px;margin:20px 0 12px;font-size:12px;color:#325476}
+.feature-source-toolbar select{max-width:100%;min-width:min(370px,100%);width:auto;padding:9px;background:white;border:1px solid #c5d8e8;border-radius:6px}
+@media(max-width:1050px){.score-overview-grid{grid-template-columns:1fr}}

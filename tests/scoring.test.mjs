@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {scoreSeries} from '../src/scoring.ts';
+import {scoreSeries,scoreCutoffFraction} from '../src/scoring.ts';
 
 test('rank-1 target/decoy histogram normalizes each population independently',()=>{
   const qc={source:'sample',targetCount:8,decoyCount:2,missingScore:0,missingPrecursor:0,lower:0,upper:2,bins:[{x:0.5,target:4,decoy:1},{x:1.5,target:4,decoy:1}]};
@@ -18,4 +18,14 @@ test('stored scored candidate preserves 64-bit identity through existing trace l
   const cells=scoredTraceCells(candidate);
   assert.equal(traceRequest(SCORED_TRACE_COLUMNS,cells).request?.featureId,candidate.featureId);
   assert.deepEqual(selectedFeaturePeak(SCORED_TRACE_COLUMNS,cells),{left:193.818,right:214.876,apex:199.038});
+});
+
+test('stored 1% score threshold is only positioned when it lies on the displayed axis',()=>{
+  const qc={lower:-4,upper:4};
+  assert.equal(scoreCutoffFraction(qc,0),0.5);
+  assert.equal(scoreCutoffFraction(qc,4),1);
+  assert.equal(scoreCutoffFraction(qc,null),null);
+  assert.equal(scoreCutoffFraction(qc,NaN),null);
+  assert.equal(scoreCutoffFraction(qc,5),null);
+  assert.equal(scoreCutoffFraction({lower:2,upper:2},2),null);
 });

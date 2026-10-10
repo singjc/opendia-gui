@@ -15,6 +15,14 @@ export function scoreSeries(qc:ScoreQc, normalize:boolean):{x:number;target:numb
   }));
 }
 
+/** Position of an *existing stored* score cutoff on the clipped histogram axis.
+ * Null means unavailable or outside the displayed domain; never invent a value.
+ */
+export function scoreCutoffFraction(qc:ScoreQc,cutoff:number|null|undefined):number|null {
+  return cutoff!==null&&cutoff!==undefined&&Number.isFinite(cutoff)&&qc.upper>qc.lower
+    &&cutoff>=qc.lower&&cutoff<=qc.upper?(cutoff-qc.lower)/(qc.upper-qc.lower):null;
+}
+
 // All scientific confidence values are read from native OSW/OSWPQ; no FDR estimator lives here.
 export type ScoredFeature = {
   featureId:string; precursorId:string; run:string; runId:string; peptide:string|null; charge:number|null;

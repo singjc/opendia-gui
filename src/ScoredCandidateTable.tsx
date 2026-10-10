@@ -2,17 +2,16 @@ import {useEffect,useMemo,useState} from 'react';
 import type {ChangeEvent} from 'react';
 import {invoke,isTauri} from '@tauri-apps/api/core';
 import {ArrowLeft,ArrowRight,Search} from 'lucide-react';
-import type {ScoredFeature,ScoredFdr,ScoredPage,ScoredQuery} from './scoring.ts';
+import type {ScoredFeature,ScoredPage,ScoredQuery} from './scoring.ts';
 import {SCORED_TRACE_COLUMNS,scoredTraceCells} from './scoring.ts';
 import LinkedTraceDock from './LinkedTraceDock.tsx';
-import FdrCurve from './FdrCurve.tsx';
 
 const SIZE=100;
 const fmt=(n:number)=>n.toLocaleString();
 const display=(v:number|null)=>v===null?'—':Number(v).toPrecision(6);
 
 /** Native queries cover the complete scored source; never filter an arbitrary React page. */
-export default function ScoredCandidateTable({path,root,onFdr}:{path:string;root:string;onFdr:(value:ScoredFdr|null)=>void}) {
+export default function ScoredCandidateTable({path,root}:{path:string;root:string}) {
   const [search,setSearch]=useState('');
   const [run,setRun]=useState('');
   const [label,setLabel]=useState<'all'|'target'|'decoy'>('all');
@@ -25,22 +24,12 @@ export default function ScoredCandidateTable({path,root,onFdr}:{path:string;root
   const [page,setPage]=useState(0);
   const [data,setData]=useState<ScoredPage|null>(null);
   const [selected,setSelected]=useState<ScoredFeature|null>(null);
-  const [fdr,setFdr]=useState<ScoredFdr|null>(null);
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState('');
   // Debounce text input: each native query is cancellable at UI level.
   const [querySearch,setQuerySearch]=useState('');
   useEffect(()=>{const handle=setTimeout(()=>setQuerySearch(search),250);return ()=>clearTimeout(handle);},[search]);
   const reset=()=>{setPage(0);setSelected(null);};
-  useEffect(()=>{setSearch('');setRun('');setLabel('all');setMaxQ('');setMinScore('');setMaxScore('');setFeatureId('');setPrecursorId('');setPage(0);setData(null);setSelected(null);setFdr(null);onFdr(null);},[path]);
-  useEffect(()=>{
-    if(!path||!isTauri())return;
-    let cancelled=false;
-    setFdr(null);onFdr(null);
-    void invoke<ScoredFdr>('read_scored_fdr',{path}).then(result=>{if(!cancelled){setFdr(result);onFdr(result);}})
-      .catch(e=>{if(!cancelled)setError(`Stored q-value summary: ${String(e)}`);});
-    return ()=>{cancelled=true;};
-  },[path]);
   const query=useMemo<ScoredQuery>(()=>{
     const request:ScoredQuery={path,offset:page*SIZE,limit:SIZE,label,sort};
     if(querySearch.trim())request.search=querySearch.trim();
@@ -64,7 +53,6 @@ export default function ScoredCandidateTable({path,root,onFdr}:{path:string;root
   const set=(setter:(v:string)=>void)=>(event:ChangeEvent<HTMLInputElement|HTMLSelectElement>)=>{setter(event.target.value);reset();};
   const selectedCells=selected?scoredTraceCells(selected):null;
   return <div className="scored-explorer">
-    {fdr&&<FdrCurve data={fdr}/>}
     <section className="work-card results-table-card"><div className="results-table-header"><div><h2>All scored rank-1 candidates</h2><p>Target and decoy candidates, including those above the reporting threshold · native indexed, bounded queries</p></div></div>
       <div className="scored-filter-grid">
         <label><Search size={14}/> Text <input type="search" value={search} onChange={set(setSearch)} placeholder="Peptide / run"/></label>

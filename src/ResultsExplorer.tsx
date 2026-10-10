@@ -4,6 +4,7 @@ import {invoke, isTauri} from '@tauri-apps/api/core';
 import {open} from '@tauri-apps/plugin-dialog';
 import {ArrowDown, ArrowUp, ArrowUpDown, BarChart3, FileText, FolderOpen, Search, TriangleAlert} from 'lucide-react';
 import ScoreQCPlot from './ScoreQCPlot.tsx';
+import FdrCurve from './FdrCurve.tsx';
 import ScoredCandidateTable from './ScoredCandidateTable.tsx';
 import LinkedTraceDock from './LinkedTraceDock.tsx';
 import type {ScoreQc, ScoredFdr, WorkflowArtifact} from './scoring.ts';
@@ -80,7 +81,9 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
   const [scoreQc,setScoreQc] = useState<ScoreQc|null>(null);
   const [scorePath,setScorePath] = useState('');
   const [scoredFdr,setScoredFdr] = useState<ScoredFdr|null>(null);
-  const [showScored,setShowScored] = useState(false);
+  const [tableSource,setTableSource] = useState<'scored'|'exported'>('exported');
+  const [fdrBusy,setFdrBusy] = useState(false);
+  const [fdrError,setFdrError] = useState('');
   const [scoreFiles,setScoreFiles] = useState<WorkflowArtifact[]>([]);
   const [scoreError,setScoreError] = useState('');
   const [scoreBusy,setScoreBusy] = useState(false);
@@ -136,7 +139,7 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
   useEffect(()=>{
     if (!root || !isTauri()) return;
     let cancelled = false;
-    setScoreQc(null);setScorePath('');setScoreFiles([]);setScoreError('');setScoredFdr(null);setShowScored(false);
+    setScoreQc(null);setScorePath('');setScoreFiles([]);setScoreError('');setScoredFdr(null);setTableSource('exported');
     void (async()=>{
       const workflows=await invoke<WorkflowArtifact[]>('discover_scoring_workflows',{outputDir:root});
       if(cancelled)return;
@@ -147,7 +150,7 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
         setScoreBusy(true);
         try {
           const qc=await invoke<ScoreQc>('read_workflow_scores',{path:single.path});
-          if(!cancelled){setScoreQc(qc);setScorePath(single.path);}
+          if(!cancelled){setScoreQc(qc);setScorePath(single.path);setTableSource('scored');}
         } catch(e){if(!cancelled)setScoreError(String(e));}
         finally {if(!cancelled)setScoreBusy(false);}
       }
@@ -156,13 +159,26 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
   },[root,linkedRun?.jobId]);
 
   async function loadWorkflow(path:string) {
-    setScoreBusy(true);setScoreError('');setScoreQc(null);setScoredFdr(null);setShowScored(false);
+    setScoreBusy(true);setScoreError('');setScoreQc(null);setScorePath('');setScoredFdr(null);setTableSource('exported');
     try {
       const qc=await invoke<ScoreQc>('read_workflow_scores',{path});
-      setScoreQc(qc);setScorePath(path);
+      setScoreQc(qc);setScorePath(path);setTableSource('scored');
     } catch(e){setScoreError(String(e));}
     finally {setScoreBusy(false);}
   }
+  // Load stored-q-value QC whenever a scored source becomes active. It must not
+  // depend on whether the candidate table is visible.
+  useEffect(()=>{
+    if(!scorePath || !isTauri()){setScoredFdr(null);setFdrError('');setFdrBusy(false);return;}
+    let cancelled=false;
+    setScoredFdr(null);setFdrError('');setFdrBusy(true);
+    void invoke<ScoredFdr>('read_scored_fdr',{path:scorePath})
+      .then(result=>{if(!cancelled)setScoredFdr(result);})
+      .catch(e=>{if(!cancelled)setFdrError(String(e));})
+      .finally(()=>{if(!cancelled)setFdrBusy(false);});
+    return ()=>{cancelled=true;};
+  },[scorePath]);
+
   async function chooseWorkflow() {
     if (!isTauri()) {setScoreError('Workflow import requires the desktop application.');return;}
     try {
@@ -247,11 +263,20 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
       </div></div>
       {scoreBusy&&<div className="alert info" role="status">Reading rank-1 scores from the workflow…</div>}
       {scoreError&&<div className="alert amber" role="alert"><TriangleAlert size={16}/><span>{scoreError}</span></div>}
-      {scoreQc?<ScoreQCPlot qc={scoreQc} fdr={scoredFdr}/>:<p className="results-scoring-note">No scored intermediate loaded. Select an OSW or OSWPQ containing post-Percolator rank-1 scores. Intermediate files must be retained by the analysis; an extraction-only OSW may contain no scored features.</p>}
-      {scoreQc&&scorePath&&<><button type="button" className="button secondary" onClick={()=>setShowScored(v=>!v)}>{showScored?'Hide scored candidates':'Explore all scored rank-1 candidates & FDR'}</button>
-        {showScored&&<ScoredCandidateTable path={scorePath} root={root} onFdr={setScoredFdr}/>}
-      </>}
+      {scoreQc?<div className="score-overview-grid">
+        <ScoreQCPlot qc={scoreQc} fdr={scoredFdr}/>
+        {scoredFdr?<FdrCurve data={scoredFdr}/>:<section className="work-card fdr-qc-card" aria-live="polite"><h2>Target IDs versus FDR threshold</h2><p className="muted small">{fdrBusy?'Loading stored MS2 q-values from the scored workflow…':fdrError?`FDR summary unavailable: ${fdrError}`:'No stored q-value summary available.'}</p></section>}
+      </div>:<p className="results-scoring-note">No scored intermediate loaded. Select an OSW or OSWPQ containing post-Percolator rank-1 scores. Intermediate files must be retained by the analysis; an extraction-only OSW may contain no scored features.</p>}
     </div>
+    {(scoreQc||data)&&<div className="feature-source-toolbar">
+      <label htmlFor="feature-table-source"><strong>Feature table source</strong></label>
+      <select id="feature-table-source" value={scoreQc?tableSource:'exported'} onChange={e=>{setTableSource(e.target.value as 'scored'|'exported');setSelected(null);}}>
+        {scoreQc&&<option value="scored">All scored rank-1 candidates (OSW/OSWPQ)</option>}
+        {data&&<option value="exported">Exported identifications (results.tsv)</option>}
+      </select>
+      <span className="muted small">{scoreQc&&tableSource==='scored'?'Complete native scored index · includes decoys and candidates above FDR thresholds':'Filtered export · searchable retained TSV rows only'}</span>
+    </div>}
+    {scoreQc&&scorePath&&tableSource==='scored'&&<ScoredCandidateTable key={scorePath} path={scorePath} root={root}/>}
     {data&&<>
       <div className="results-file"><FileText size={16}/><strong>{fileName}</strong><span>{manualResults?'Manually loaded TSV · ':''}{fmt(data.totalRows)} exported feature rows · {data.sourceColumns} source columns</span><button type="button" className="text-button" onClick={()=>{setData(null);setFileName('');setSelectedResultPath('');}}>Close</button></div>
       {data.totalRows>data.rows.length&&<div className="alert amber"><TriangleAlert size={17}/>Plots summarise all {fmt(data.totalRows)} rows; table/search cover the first {fmt(data.rows.length)}.</div>}
@@ -262,7 +287,7 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
         <section className="work-card results-plot"><div className="results-plot-title"><BarChart3 size={18}/><div><h2>Exported positive feature intensities</h2><p>Histogram by log₁₀ decade; y-axis = filtered feature count</p></div></div>{data.intensityCount?<Histogram bins={data.intensityBins}/>:<p className="muted small">No positive intensity column.</p>}</section>
       </div>
 
-      <section className="work-card results-table-card"><div className="results-table-header"><div><h2>Filtered feature table</h2><p>{fmt(filtered.count)} matching rows{data.rows.length<data.totalRows?' in searchable subset':''}</p></div><label className="results-search"><Search size={16}/><input type="search" value={query} onChange={e=>{setQuery(e.target.value);setTableScrollTop(0);setSelected(null);}} placeholder="Find peptide, protein, run…" aria-label="Search identification rows"/></label></div>
+      {(!scoreQc||tableSource==='exported')&&<section className="work-card results-table-card"><div className="results-table-header"><div><h2>Exported identification feature table</h2><p>{fmt(filtered.count)} matching rows{data.rows.length<data.totalRows?' in searchable subset':''}</p></div><label className="results-search"><Search size={16}/><input type="search" value={query} onChange={e=>{setQuery(e.target.value);setTableScrollTop(0);setSelected(null);}} placeholder="Find peptide, protein, run…" aria-label="Search identification rows"/></label></div>
         <div className="results-filters"><select aria-label="Filter by run" value={run} onChange={e=>changeRun(e.target.value)}><option value="">All runs</option>{data.runs.map(r=><option key={r.label} value={r.label}>{r.label}</option>)}</select><select aria-label="Filter by q-value" disabled={!data.columns.some(c=>c.kind==='q')} value={maxQ===null?'all':String(maxQ)} onChange={e=>{setMaxQ(e.target.value==='all'?null:Number(e.target.value));setTableScrollTop(0);}}><option value="all">All exported q-values</option><option value="0.01">q ≤ 0.01</option><option value="0.05">q ≤ 0.05</option></select><button type="button" className="button secondary small-btn" onClick={()=>{setQuery('');changeRun('');setMaxQ(null);setColumnFilters({});setTableScrollTop(0);}}>Clear filters</button></div>
         <div ref={tableScrollRef} className="results-table-scroll" onScroll={e=>{const offset=e.currentTarget.scrollTop;setTableScrollTop(old=>Math.floor(old/rowHeight)===Math.floor(offset/rowHeight)?old:offset);}}><table className="results-table"><thead><tr>{data.columns.map(c=><th key={c.kind} aria-sort={sort?.kind===c.kind?(sort.direction==='asc'?'ascending':'descending'):'none'}><button type="button" className="results-sort-button" onClick={()=>changeSort(c.kind)} title={`Sort ${c.label}`}>
           {c.label}{sort?.kind!==c.kind?<ArrowUpDown size={13}/>:sort.direction==='asc'?<ArrowUp size={13}/>:<ArrowDown size={13}/>}
@@ -270,10 +295,10 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
           {NUMERIC_COLUMNS.has(c.kind)?<div className="results-column-range"><input type="number" step="any" aria-label={`${c.label} minimum`} placeholder="Min" value={columnFilters[c.kind]?.min??''} onChange={e=>updateColumn(c.kind,'min',e.target.value)}/><input type="number" step="any" aria-label={`${c.label} maximum`} placeholder="Max" value={columnFilters[c.kind]?.max??''} onChange={e=>updateColumn(c.kind,'max',e.target.value)}/></div>:c.kind==='decoy'?<select aria-label={`Filter ${c.label}`} value={columnFilters[c.kind]?.text??'all'} onChange={e=>updateColumn(c.kind,'text',e.target.value)}><option value="all">All</option><option value="0">Target (0)</option><option value="1">Decoy (1)</option><option value="[empty]">Missing</option><option value="[present]">Present</option></select>:<input type="search" aria-label={`Filter ${c.label}`} placeholder={c.kind==='featureId'||c.kind==='precursorId'?'Exact ID':'Filter / [empty]'} value={columnFilters[c.kind]?.text??''} onChange={e=>updateColumn(c.kind,'text',e.target.value)}/>}
           {(columnFilters[c.kind]?.text||columnFilters[c.kind]?.min||columnFilters[c.kind]?.max)&&<button type="button" className="results-column-clear" aria-label={`Clear ${c.label} filter`} onClick={()=>setColumnFilters(old=>{const next={...old};delete next[c.kind];return next;})}>Clear</button>}
         </th>)}</tr></thead><tbody>{firstRow>0&&<tr className="results-virtual-spacer" aria-hidden="true"><td colSpan={data.columns.length} style={{height:firstRow*rowHeight}}/></tr>}{windowRows.map((row,i)=><tr key={firstRow+i} tabIndex={0} aria-selected={selected===row.cells} onClick={()=>setSelected(row.cells)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setSelected(row.cells);}}} className={selected===row.cells?'selected':''}>{row.cells.map((cell,j)=><td key={j} title={cell}>{cell}</td>)}</tr>)}{bottomRows>0&&<tr className="results-virtual-spacer" aria-hidden="true"><td colSpan={data.columns.length} style={{height:bottomRows*rowHeight}}/></tr>}</tbody></table>{filtered.count===0&&<p className="results-no-matches">No matching rows.</p>}</div>
-        <p className="muted small results-scroll-note">Scroll to browse {fmt(filtered.count)} retained rows. The TSV reader caps searchable rows at {fmt(data.rows.length)}; full scored-workflow search is not yet implemented.</p>
+        <p className="muted small results-scroll-note">Scroll to browse {fmt(filtered.count)} retained TSV rows (maximum {fmt(data.rows.length)}). To search all rank-1 scored candidates, select the OSW/OSWPQ feature table above.</p>
         {selected&&<div className="results-detail"><div><h3>Selected feature</h3><button type="button" className="text-button" onClick={()=>setSelected(null)}>Close detail</button></div><dl>{data.columns.map((c,i)=><div key={c.kind}><dt>{c.label}</dt><dd>{selected[i]||'—'}</dd></div>)}</dl></div>}
-      </section>
-      {selected&&<LinkedTraceDock root={root} columns={data.columns} cells={selected} enabled={!!root&&!manualResults}/>}
+      </section>}
+      {selected&&(!scoreQc||tableSource==='exported')&&<LinkedTraceDock root={root} columns={data.columns} cells={selected} enabled={!!root&&!manualResults}/>}
     </>}
     {(matrices.protein||matrices.peptide)&&<section className="matrix-section"><div className="matrix-section-head"><div><h2>Quantification QC</h2><p>Run-level intensity and completeness diagnostics from exported matrices</p></div><select value={level} onChange={e=>setLevel(e.target.value as MatrixLevel)} aria-label="Quantification level">{matrices.protein&&<option value="protein">Protein matrix</option>}{matrices.peptide&&<option value="peptide">Peptide matrix</option>}</select></div>{matrix&&<><p className="muted small">{matrixNames[level]} · {fmt(matrix.rows)} rows · {fmt(matrix.samples.length)} runs{matrix.malformedRows?` · ${fmt(matrix.malformedRows)} malformed rows skipped`:''}</p><MatrixPlots matrix={matrix}/></>}</section>}
   </div>;

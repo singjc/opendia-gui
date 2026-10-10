@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import type {ScoredFdr} from './scoring.ts';
+import {tooltipAtPoint,type ScoredFdr} from './scoring.ts';
 
 const fmt=(n:number)=>n.toLocaleString();
 
@@ -14,6 +14,7 @@ export default function FdrCurve({data}:{data:ScoredFdr}) {
   const y=(n:number)=>bottom-(bottom-top)*n/max;
   const path=pts.map((p,i)=>`${i===0?'M':'H'}${x(p.qValue)} ${i===0?y(p.accepted):''}${i===0?'':`V${y(p.accepted)}`}`).join(' ');
   const at=hover===null?null:pts[hover];
+  const hint=at?tooltipAtPoint(x(at.qValue),y(at.accepted),184,46,left,right,top,bottom):null;
   return <section className="work-card fdr-qc-card">
     <div className="results-plot-title"><div><h2>Rank-1 target IDs versus stored q-value threshold</h2><p>Distinct (run, precursor) target pairs · source MS2 q-values · 0–10% threshold</p></div></div>
     <div className="fdr-reference-counts"><strong>1%: {fmt(data.countAt1pct)}</strong><span>5%: {fmt(data.countAt5pct)}</span><span>10%: {fmt(data.countAt10pct)}</span></div>
@@ -29,9 +30,9 @@ export default function FdrCurve({data}:{data:ScoredFdr}) {
       {at&&<g pointerEvents="none">
         <line x1={x(at.qValue)} x2={x(at.qValue)} y1={top} y2={bottom} stroke="#2a4665" strokeDasharray="5 4"/>
         <circle cx={x(at.qValue)} cy={y(at.accepted)} r="5" fill="#277fb7" stroke="white" strokeWidth="2"/>
-        <rect x={Math.max(left,Math.min(right-184,x(at.qValue)-92))} y={top+7} width="184" height="46" rx="5" fill="#13263d"/>
-        <text x={Math.max(left+8,Math.min(right-176,x(at.qValue)-84))} y={top+25} fill="white" fontSize="12">Threshold {(at.qValue*100).toFixed(2)}%</text>
-        <text x={Math.max(left+8,Math.min(right-176,x(at.qValue)-84))} y={top+43} fill="white" fontSize="12">Accepted IDs: {fmt(at.accepted)}</text>
+        <rect x={hint!.x} y={hint!.y} width="184" height="46" rx="5" fill="#13263d"/>
+        <text x={hint!.x+8} y={hint!.y+18} fill="white" fontSize="12">Threshold {(at.qValue*100).toFixed(2)}%</text>
+        <text x={hint!.x+8} y={hint!.y+36} fill="white" fontSize="12">Accepted IDs: {fmt(at.accepted)}</text>
       </g>}
       <text className="score-axis" x="402" y="276" textAnchor="middle">Stored MS2 q-value threshold</text>
     </svg>

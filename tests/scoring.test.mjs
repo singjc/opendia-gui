@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {scoreSeries,scoreCutoffFraction} from '../src/scoring.ts';
+import {scoreSeries,scoreCutoffFraction,scoredWindowOffset,tooltipAtPoint} from '../src/scoring.ts';
 
 test('rank-1 target/decoy histogram normalizes each population independently',()=>{
   const qc={source:'sample',targetCount:8,decoyCount:2,missingScore:0,missingPrecursor:0,lower:0,upper:2,bins:[{x:0.5,target:4,decoy:1},{x:1.5,target:4,decoy:1}]};
@@ -28,4 +28,28 @@ test('stored 1% score threshold is only positioned when it lies on the displayed
   assert.equal(scoreCutoffFraction(qc,NaN),null);
   assert.equal(scoreCutoffFraction(qc,5),null);
   assert.equal(scoreCutoffFraction({lower:2,upper:2},2),null);
+});
+
+test('virtual scored windows use bounded native queries without paging controls',()=>{
+  assert.equal(scoredWindowOffset(0),0);
+  assert.equal(scoredWindowOffset(49*35),0);
+  assert.equal(scoredWindowOffset(100*35),50);
+  assert.equal(scoredWindowOffset(129396*35),129300);
+});
+test('hover annotation remains beside its datapoint and within plot limits',()=>{
+  for (const [x,y] of [[55,20],[758,24],[400,160],[745,228]]) {
+    const tip=tooltipAtPoint(x,y,170,45,55,760,20,234);
+    assert.ok(tip.x>=55&&tip.x+170<=760);
+    assert.ok(tip.y>=20&&tip.y+45<=234);
+    assert.ok(tip.y!==20 || y < 75);
+  }
+});
+test('scored trace cells retain supplied peptide and exact IDs',()=>{
+  const row={run:'/data/RunA.mzML',runId:'7027848421607439534',featureId:'8815506927253494380',
+    precursorId:'40740',peptide:'PEPT(UniMod:35)IDEK',charge:2,decoy:false,rank:1,
+    score:2.4,qValue:0.02,rt:234.36,rtLeft:230.22,rtRight:240.148};
+  const cells=scoredTraceCells(row);
+  assert.equal(cells[1],'PEPT(UniMod:35)IDEK');
+  assert.equal(cells[4],row.featureId);
+  assert.equal(cells[0],row.run);
 });

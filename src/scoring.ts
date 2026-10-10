@@ -29,10 +29,20 @@ export type ScoredFeature = {
   decoy:boolean; rank:number; score:number|null; qValue:number|null;
   rt:number|null; rtLeft:number|null; rtRight:number|null;
 };
+export const SCORED_SORT_COLUMNS = ['run','feature_id','precursor_id','peptide','charge','decoy','score','q','rt','left','right'] as const;
+export type ScoredSortColumn = typeof SCORED_SORT_COLUMNS[number];
+export type ScoredSort = `${ScoredSortColumn}_${'asc'|'desc'}`;
+/** 200-row native windows with 50-row scroll steps. Never bulk-fetch 129k rows. */
+export function scoredWindowOffset(scrollTop:number,rowHeight=35):number {
+  return Math.max(0,Math.floor(Math.max(0,scrollTop)/rowHeight/50)*50-50);
+}
 export type ScoredQuery = {
-  path:string;offset:number;limit:number;search?:string;run?:string;label?:'all'|'target'|'decoy';
-  maxQ?:number;minScore?:number;maxScore?:number;featureId?:string;precursorId?:string;
-  sort?:'q_asc'|'q_desc'|'score_asc'|'score_desc'|'feature_id';
+  path:string;offset:number;limit:number;search?:string;run?:string;peptide?:string;
+  label?:'all'|'target'|'decoy';
+  maxQ?:number;minQ?:number;minScore?:number;maxScore?:number;
+  minCharge?:number;maxCharge?:number;minRt?:number;maxRt?:number;
+  minLeft?:number;maxLeft?:number;minRight?:number;maxRight?:number;
+  featureId?:string;precursorId?:string;sort?:ScoredSort;
 };
 export type ScoredPage = {total:number;rows:ScoredFeature[];offset:number;source:string};
 export type ScoredFdr = {
@@ -56,4 +66,11 @@ export function scoredTraceCells(feature:ScoredFeature):string[] {
   const maybe=(v:number|null)=>v===null?'':String(v);
   return [feature.run,feature.peptide??'',maybe(feature.charge),feature.precursorId,
     feature.featureId,maybe(feature.rt),maybe(feature.rtLeft),maybe(feature.rtRight)];
+}
+
+/** Keep a hover annotation immediately beside its actual point, inside plot bounds. */
+export function tooltipAtPoint(x:number,y:number,w:number,h:number,left:number,right:number,top:number,bottom:number):{x:number;y:number} {
+  const tooltipX=x+w+12<=right?x+12:x-w-12>=left?x-w-12:Math.max(left,Math.min(right-w,x-w/2));
+  const tooltipY=y-h-10>=top?y-h-10:y+10+h<=bottom?y+10:Math.max(top,Math.min(bottom-h,y-h/2));
+  return {x:tooltipX,y:tooltipY};
 }

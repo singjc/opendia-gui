@@ -244,3 +244,11 @@ button.qc-bar-row:hover,button.qc-bar-row.selected{background:#eaf4fc;border-rad
 .feature-source-toolbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#eaf4fd;border:1px solid #d5e7f5;border-radius:9px;padding:13px 16px;margin:20px 0 12px;font-size:12px;color:#325476}
 .feature-source-toolbar select{max-width:100%;min-width:min(370px,100%);width:auto;padding:9px;background:white;border:1px solid #c5d8e8;border-radius:6px}
 @media(max-width:1050px){.score-overview-grid{grid-template-columns:1fr}}
+
+/* v13.3: match the established virtualized TSV table, with filters fixed below sortable headings. */
+.scored-table-scroll{position:relative}
+.scored-table{min-width:1440px;table-layout:auto}
+.scored-table thead tr:first-child th{top:0;height:40px;box-sizing:border-box;white-space:nowrap}
+.scored-table thead tr.results-column-filters th{top:40px;z-index:2}
+.scored-table .results-column-filters input{min-width:85px}
+.scored-window-status{position:sticky;bottom:0;margin:0;padding:7px 12px;background:#edf6ff;color:#34536f;font-size:12px}

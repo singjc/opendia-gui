@@ -1,82 +1,110 @@
-import {useEffect,useMemo,useState} from 'react';
-import type {ChangeEvent} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {invoke,isTauri} from '@tauri-apps/api/core';
-import {ArrowLeft,ArrowRight,Search} from 'lucide-react';
-import type {ScoredFeature,ScoredPage,ScoredQuery} from './scoring.ts';
-import {SCORED_TRACE_COLUMNS,scoredTraceCells} from './scoring.ts';
+import {ArrowDown,ArrowUp,ArrowUpDown,Search} from 'lucide-react';
+import type {ScoredFeature,ScoredPage,ScoredQuery,ScoredSort,ScoredSortColumn} from './scoring.ts';
+import {SCORED_TRACE_COLUMNS,scoredTraceCells,scoredWindowOffset} from './scoring.ts';
 import LinkedTraceDock from './LinkedTraceDock.tsx';
 
-const SIZE=100;
+const WINDOW=200;
+const ROW_HEIGHT=35;
 const fmt=(n:number)=>n.toLocaleString();
 const display=(v:number|null)=>v===null?'—':Number(v).toPrecision(6);
+type Range={min:string;max:string};
+type Filters={search:string;run:string;peptide:string;featureId:string;precursorId:string;
+  label:'all'|'target'|'decoy';charge:Range;score:Range;q:Range;rt:Range;left:Range;right:Range};
+const empty=():Filters=>({search:'',run:'',peptide:'',featureId:'',precursorId:'',label:'all',
+  charge:{min:'',max:''},score:{min:'',max:''},q:{min:'',max:''},rt:{min:'',max:''},
+  left:{min:'',max:''},right:{min:'',max:''}});
+const HEADERS:{key:ScoredSortColumn;title:string}[]=[
+  {key:'run',title:'filename'},{key:'feature_id',title:'feature_id'},
+  {key:'precursor_id',title:'precursor_id'},{key:'peptide',title:'FullPeptideName'},
+  {key:'charge',title:'Charge'},{key:'decoy',title:'decoy'},
+  {key:'score',title:'d_score'},{key:'q',title:'m_score (MS2 q)'},
+  {key:'rt',title:'RT'},{key:'left',title:'leftWidth'},{key:'right',title:'rightWidth'},
+];
+const number=(v:string):number|undefined=>v.trim()&&Number.isFinite(Number(v))?Number(v):undefined;
+const exact=(v:string):string|undefined=>v.trim()||undefined;
+function asQuery(path:string,filters:Filters,sort:ScoredSort,offset:number):ScoredQuery {
+  return {path,offset,limit:WINDOW,sort,label:filters.label,
+    search:exact(filters.search),run:exact(filters.run),peptide:exact(filters.peptide),
+    featureId:exact(filters.featureId),precursorId:exact(filters.precursorId),
+    minQ:number(filters.q.min),maxQ:number(filters.q.max),
+    minScore:number(filters.score.min),maxScore:number(filters.score.max),
+    minCharge:number(filters.charge.min),maxCharge:number(filters.charge.max),
+    minRt:number(filters.rt.min),maxRt:number(filters.rt.max),
+    minLeft:number(filters.left.min),maxLeft:number(filters.left.max),
+    minRight:number(filters.right.min),maxRight:number(filters.right.max)};
+}
 
-/** Native queries cover the complete scored source; never filter an arbitrary React page. */
+/** Existing Results table presentation; native filtering/sorting precedes virtual scrolling. */
 export default function ScoredCandidateTable({path,root}:{path:string;root:string}) {
-  const [search,setSearch]=useState('');
-  const [run,setRun]=useState('');
-  const [label,setLabel]=useState<'all'|'target'|'decoy'>('all');
-  const [maxQ,setMaxQ]=useState('');
-  const [minScore,setMinScore]=useState('');
-  const [maxScore,setMaxScore]=useState('');
-  const [featureId,setFeatureId]=useState('');
-  const [precursorId,setPrecursorId]=useState('');
-  const [sort,setSort]=useState<ScoredQuery['sort']>('q_asc');
-  const [page,setPage]=useState(0);
+  const [filters,setFilters]=useState<Filters>(empty);
+  const [debounced,setDebounced]=useState<Filters>(filters);
+  const [sort,setSort]=useState<ScoredSort>('q_asc');
+  const [scrollTop,setScrollTop]=useState(0);
+  const scrollRef=useRef<HTMLDivElement|null>(null);
   const [data,setData]=useState<ScoredPage|null>(null);
   const [selected,setSelected]=useState<ScoredFeature|null>(null);
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState('');
-  // Debounce text input: each native query is cancellable at UI level.
-  const [querySearch,setQuerySearch]=useState('');
-  useEffect(()=>{const handle=setTimeout(()=>setQuerySearch(search),250);return ()=>clearTimeout(handle);},[search]);
-  const reset=()=>{setPage(0);setSelected(null);};
-  const query=useMemo<ScoredQuery>(()=>{
-    const request:ScoredQuery={path,offset:page*SIZE,limit:SIZE,label,sort};
-    if(querySearch.trim())request.search=querySearch.trim();
-    if(run.trim())request.run=run.trim();
-    if(maxQ.trim()&&Number.isFinite(Number(maxQ)))request.maxQ=Number(maxQ);
-    if(minScore.trim()&&Number.isFinite(Number(minScore)))request.minScore=Number(minScore);
-    if(maxScore.trim()&&Number.isFinite(Number(maxScore)))request.maxScore=Number(maxScore);
-    if(featureId.trim())request.featureId=featureId.trim();
-    if(precursorId.trim())request.precursorId=precursorId.trim();
-    return request;
-  },[path,page,label,sort,querySearch,run,maxQ,minScore,maxScore,featureId,precursorId]);
+  useEffect(()=>{const timer=setTimeout(()=>setDebounced(filters),250);return ()=>clearTimeout(timer);},[filters]);
+  const offset=scoredWindowOffset(scrollTop,ROW_HEIGHT);
+  const query=useMemo(()=>asQuery(path,debounced,sort,offset),[path,debounced,sort,offset]);
   useEffect(()=>{
     if(!path||!isTauri())return;
     let cancelled=false;
     setLoading(true);setError('');
-    void invoke<ScoredPage>('query_scored_features',{query}).then(result=>{if(!cancelled)setData(result);})
-      .catch(e=>{if(!cancelled){setData(null);setError(String(e));}})
+    void invoke<ScoredPage>('query_scored_features',{query})
+      .then(result=>{if(!cancelled)setData(result);})
+      .catch(e=>{if(!cancelled){setError(String(e));setData(null);}})
       .finally(()=>{if(!cancelled)setLoading(false);});
     return ()=>{cancelled=true;};
   },[query]);
-  const set=(setter:(v:string)=>void)=>(event:ChangeEvent<HTMLInputElement|HTMLSelectElement>)=>{setter(event.target.value);reset();};
+  function resetPosition(){setSelected(null);setScrollTop(0);if(scrollRef.current)scrollRef.current.scrollTop=0;}
+  function update<K extends keyof Filters>(key:K,value:Filters[K]){setFilters(old=>({...old,[key]:value}));resetPosition();}
+  function updateRange(key:'charge'|'score'|'q'|'rt'|'left'|'right',which:keyof Range,value:string){
+    setFilters(old=>({...old,[key]:{...old[key],[which]:value}}));resetPosition();
+  }
+  function orderBy(key:ScoredSortColumn){setSort(old=>old===`${key}_asc`?`${key}_desc`:`${key}_asc`);resetPosition();}
+  const current=data?.offset===offset&&debounced===filters;
+  // Keep the known total while a new window loads to avoid a collapsing scrollbar.
+  const total=data?.total??0;
+  const shown=current?data?.rows??[]:[];
+  const above=current?data!.offset:offset;
+  const below=Math.max(0,total-above-shown.length);
   const selectedCells=selected?scoredTraceCells(selected):null;
+  const range=(key:'charge'|'score'|'q'|'rt'|'left'|'right',title:string)=><div className="results-column-range">
+    <input type="number" step={key==='charge'?'1':'any'} aria-label={`${title} minimum`} placeholder="Min" value={filters[key].min} onChange={e=>updateRange(key,'min',e.target.value)}/>
+    <input type="number" step={key==='charge'?'1':'any'} aria-label={`${title} maximum`} placeholder="Max" value={filters[key].max} onChange={e=>updateRange(key,'max',e.target.value)}/>
+  </div>;
+  const filterCell=(key:ScoredSortColumn,title:string)=>{
+    if(key==='decoy')return <select aria-label={`Filter ${title}`} value={filters.label} onChange={e=>update('label',e.target.value as Filters['label'])}><option value="all">All</option><option value="target">Target</option><option value="decoy">Decoy</option></select>;
+    if(key==='charge'||key==='score'||key==='q'||key==='rt'||key==='left'||key==='right')return range(key,title);
+    const field=key==='feature_id'?'featureId':key==='precursor_id'?'precursorId':key;
+    return <input type="search" aria-label={`Filter ${title}`} placeholder={key==='feature_id'||key==='precursor_id'?'Exact ID':'Filter / [empty]'} value={filters[field]} onChange={e=>update(field,e.target.value)}/>;
+  };
   return <div className="scored-explorer">
-    <section className="work-card results-table-card"><div className="results-table-header"><div><h2>All scored rank-1 candidates</h2><p>Target and decoy candidates, including those above the reporting threshold · native indexed, bounded queries</p></div></div>
-      <div className="scored-filter-grid">
-        <label><Search size={14}/> Text <input type="search" value={search} onChange={set(setSearch)} placeholder="Peptide / run"/></label>
-        <label>Run (exact) <input value={run} onChange={set(setRun)} placeholder="Filename or run ID"/></label>
-        <label>Target / decoy <select value={label} onChange={e=>{setLabel(e.target.value as typeof label);reset();}}><option value="all">Both</option><option value="target">Targets</option><option value="decoy">Decoys</option></select></label>
-        <label>Max q-value <input type="number" min="0" max="1" step="any" value={maxQ} onChange={set(setMaxQ)} placeholder="No limit"/></label>
-        <label>Min d-score <input type="number" step="any" value={minScore} onChange={set(setMinScore)}/></label>
-        <label>Max d-score <input type="number" step="any" value={maxScore} onChange={set(setMaxScore)}/></label>
-        <label>Feature ID (exact) <input value={featureId} inputMode="numeric" onChange={set(setFeatureId)} placeholder="64-bit decimal"/></label>
-        <label>Precursor ID (exact) <input value={precursorId} inputMode="numeric" onChange={set(setPrecursorId)} placeholder="64-bit decimal"/></label>
-        <label>Sort <select value={sort} onChange={e=>{setSort(e.target.value as typeof sort);reset();}}><option value="q_asc">q ascending</option><option value="q_desc">q descending</option><option value="score_desc">Score descending</option><option value="score_asc">Score ascending</option><option value="feature_id">Feature ID</option></select></label>
-        <button className="button secondary small-btn" type="button" onClick={()=>{setSearch('');setRun('');setLabel('all');setMaxQ('');setMinScore('');setMaxScore('');setFeatureId('');setPrecursorId('');setSort('q_asc');reset();}}>Clear filters</button>
-      </div>
-      {loading&&<p role="status" className="muted small">Querying complete scored source…</p>}
+    <section className="work-card results-table-card">
+      <div className="results-table-header"><div><h2>All scored rank-1 candidates</h2><p>{fmt(total)} matching target and decoy candidates · complete native source</p></div><label className="results-search"><Search size={16}/><input type="search" value={filters.search} onChange={e=>update('search',e.target.value)} placeholder="Find peptide or run…" aria-label="Search scored candidates"/></label></div>
+      <div className="results-filters"><button type="button" className="button secondary small-btn" onClick={()=>{setFilters(empty());setSort('q_asc');resetPosition();}}>Clear filters</button><span className="muted small">Filter beneath each column · click a header to sort</span></div>
       {error&&<p role="alert" className="alert amber">{error}</p>}
-      {data&&<><p className="muted small">{fmt(data.total)} matching rank-1 scored candidates · page {page+1} of {Math.max(1,Math.ceil(data.total/SIZE))} · identifiers preserved as decimal text</p>
-        <div className="results-table-scroll"><table className="results-table scored-table"><thead><tr>{['Run','Feature ID','Precursor ID','Peptidoform','z','Target/decoy','d-score','MS2 q-value','RT','Left','Right'].map(c=><th key={c}>{c}</th>)}</tr></thead><tbody>{data.rows.map((row,i)=><tr key={`${row.run}:${row.featureId}:${i}`} tabIndex={0} aria-selected={selected===row} className={selected===row?'selected':''} onClick={()=>setSelected(row)} onKeyDown={e=>{if(e.key==='Enter'){setSelected(row);}}}>
-          <td title={`Source: ${row.run}; run ID: ${row.runId}`}>{row.run||'—'}</td><td>{row.featureId}</td><td>{row.precursorId}</td><td>{row.peptide||'—'}</td><td>{row.charge??'—'}</td><td>{row.decoy?'Decoy':'Target'}</td><td>{display(row.score)}</td><td>{display(row.qValue)}</td><td>{display(row.rt)}</td><td>{display(row.rtLeft)}</td><td>{display(row.rtRight)}</td>
-        </tr>)}</tbody></table>{data.rows.length===0&&<p className="results-no-matches">No matching scored candidates.</p>}</div>
-        <div className="scored-pager"><button type="button" className="button secondary small-btn" disabled={page===0||loading} onClick={()=>{setPage(p=>p-1);setSelected(null);}}><ArrowLeft size={15}/> Previous</button><span>{fmt(Math.min(data.total,page*SIZE+1))}–{fmt(Math.min(data.total,(page+1)*SIZE))} of {fmt(data.total)}</span><button type="button" className="button secondary small-btn" disabled={loading||(page+1)*SIZE>=data.total} onClick={()=>{setPage(p=>p+1);setSelected(null);}}>Next <ArrowRight size={15}/></button></div>
-      </>}
-      {selected&&<div className="results-detail"><div><h3>Selected scored candidate</h3><button className="text-button" type="button" onClick={()=>setSelected(null)}>Close</button></div><p>Stored rank {selected.rank}, {selected.decoy?'decoy':'target'}. A scored candidate is not an accepted identification solely because it has a discriminant score. {selected.qValue===null?'No valid stored q-value.':`Stored MS2 q-value ${selected.qValue}.`}</p></div>}
+      <div ref={scrollRef} className="results-table-scroll scored-table-scroll" onScroll={e=>setScrollTop(e.currentTarget.scrollTop)}>
+        <table className="results-table scored-table"><thead><tr>{HEADERS.map(h=><th key={h.key} aria-sort={sort===`${h.key}_asc`?'ascending':sort===`${h.key}_desc`?'descending':'none'}><button type="button" className="results-sort-button" onClick={()=>orderBy(h.key)} title={`Sort ${h.title}`}>
+          {h.title}{sort===`${h.key}_asc`?<ArrowUp size={13}/>:sort===`${h.key}_desc`?<ArrowDown size={13}/>:<ArrowUpDown size={13}/>}
+        </button></th>)}</tr><tr className="results-column-filters">{HEADERS.map(h=><th key={h.key}>{filterCell(h.key,h.title)}</th>)}</tr></thead>
+        <tbody>{above>0&&<tr className="results-virtual-spacer" aria-hidden="true"><td colSpan={HEADERS.length} style={{height:above*ROW_HEIGHT}}/></tr>}
+          {shown.map((row,i)=><tr key={`${row.runId}:${row.featureId}:${above+i}`} tabIndex={0} aria-selected={selected?.runId===row.runId&&selected?.featureId===row.featureId} onClick={()=>setSelected(row)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setSelected(row);}}} className={selected?.runId===row.runId&&selected?.featureId===row.featureId?'selected':''}>
+            <td title={`${row.run} · run ID: ${row.runId}`}>{row.run}</td><td>{row.featureId}</td><td>{row.precursorId}</td><td title={row.peptide??'No library modified sequence'}>{row.peptide||'—'}</td><td>{row.charge??'—'}</td><td>{row.decoy?'Decoy':'Target'}</td><td>{display(row.score)}</td><td>{display(row.qValue)}</td><td>{display(row.rt)}</td><td>{display(row.rtLeft)}</td><td>{display(row.rtRight)}</td>
+          </tr>)}
+          {below>0&&<tr className="results-virtual-spacer" aria-hidden="true"><td colSpan={HEADERS.length} style={{height:below*ROW_HEIGHT}}/></tr>}
+        </tbody></table>
+        {loading&&<p role="status" className="scored-window-status">Loading scored feature rows…</p>}
+        {!loading&&total===0&&<p className="results-no-matches">No matching scored candidates.</p>}
+      </div>
+      <p className="muted small results-scroll-note">Scroll to browse {fmt(total)} scored rows. Native queries filter and sort all candidates before displaying at most {WINDOW} rows. Feature and precursor IDs remain exact decimal strings.</p>
+      {selected&&<div className="results-detail"><div><h3>Selected scored candidate</h3><button className="text-button" type="button" onClick={()=>setSelected(null)}>Close detail</button></div><p>Rank {selected.rank} · {selected.decoy?'Decoy':'Target'} · {selected.qValue===null?'No stored MS2 q-value':`Stored MS2 q-value ${selected.qValue}`}. Scored candidates are not automatically accepted identifications.</p></div>}
     </section>
     {selectedCells&&<LinkedTraceDock root={root} columns={SCORED_TRACE_COLUMNS} cells={selectedCells} enabled={!!root}/>}
-    {!root&&<p className="muted small">To link a scored candidate to saved XIC/XIM, select its corresponding OpenDIA output directory above.</p>}
+    {!root&&<p className="muted small">Select the matching OpenDIA output directory to link saved XIC/XIM.</p>}
   </div>;
 }

@@ -7,7 +7,9 @@ use runner::{
     cancel_analysis, discover_result_artifacts, export_log, get_bundled_opendia, get_opendia_help,
     load_manifest, load_profile, read_result_artifact, save_profile, start_analysis, AppState,
 };
-use scoring::{discover_scoring_workflows, read_workflow_scores, query_scored_features, read_scored_fdr};
+use scoring::{
+    discover_scoring_workflows, query_scored_features, read_scored_fdr, read_workflow_scores,
+};
 use traces::{discover_saved_traces, read_linked_traces, read_saved_traces};
 
 /// Write only an explicitly requested SVG/PNG export to a user-chosen absolute path.
@@ -27,8 +29,9 @@ fn save_plot_file(path: String, format: String, bytes: Vec<u8>) -> Result<(), St
     }
     let valid = match format.as_str() {
         "png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
-        "svg" => std::str::from_utf8(&bytes)
-            .is_ok_and(|s| s.contains("<svg") && s.contains("</svg>")),
+        "svg" => {
+            std::str::from_utf8(&bytes).is_ok_and(|s| s.contains("<svg") && s.contains("</svg>"))
+        }
         _ => false,
     };
     if !valid {

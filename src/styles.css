@@ -225,3 +225,13 @@ button.qc-bar-row:hover,button.qc-bar-row.selected{background:#eaf4fc;border-rad
 .results-column-filters input:focus-visible{outline:2px solid #2884b9;outline-offset:1px}
 
 .results-column-clear{display:block;border:0;background:none;color:#28678e;font-size:11px;padding:3px 1px;cursor:pointer}
+
+/* Scored candidates use the established Results table; only the bounded-query controls differ. */
+.scored-explorer{display:grid;gap:14px;margin-top:15px}
+.scored-filter-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;padding:12px 16px}
+.scored-filter-grid label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--muted,#64748b)}
+.scored-filter-grid label svg{display:inline}
+.scored-filter-grid input,.scored-filter-grid select{width:100%;min-width:0;padding:8px;border:1px solid #d9e2ed;border-radius:5px;background:var(--surface,#fff);color:inherit}
+.scored-table{min-width:1260px}.scored-table th,.scored-table td{white-space:nowrap}
+.scored-pager{display:flex;justify-content:flex-end;align-items:center;gap:14px;padding:12px 16px}
+.fdr-qc-card{padding:16px}.fdr-reference-counts{display:flex;gap:18px;flex-wrap:wrap;font-size:13px;color:#42617b;margin:8px 0}

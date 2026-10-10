@@ -4,8 +4,9 @@ import {invoke, isTauri} from '@tauri-apps/api/core';
 import {open} from '@tauri-apps/plugin-dialog';
 import {ArrowDown, ArrowUp, ArrowUpDown, BarChart3, FileText, FolderOpen, Search, TriangleAlert} from 'lucide-react';
 import ScoreQCPlot from './ScoreQCPlot.tsx';
+import ScoredCandidateTable from './ScoredCandidateTable.tsx';
 import LinkedTraceDock from './LinkedTraceDock.tsx';
-import type {ScoreQc, WorkflowArtifact} from './scoring.ts';
+import type {ScoreQc, ScoredFdr, WorkflowArtifact} from './scoring.ts';
 import {filterResultRows, readResults, type ResultBin, type ResultData, type ResultSort, NUMERIC_COLUMNS, type ColumnFilters, type ColumnFilter} from './results.ts';
 import {readMatrix, type MatrixLevel, type MatrixQC} from './matrix.ts';
 
@@ -78,6 +79,8 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
   const [selected,setSelected] = useState<string[]|null>(null);
   const [scoreQc,setScoreQc] = useState<ScoreQc|null>(null);
   const [scorePath,setScorePath] = useState('');
+  const [scoredFdr,setScoredFdr] = useState<ScoredFdr|null>(null);
+  const [showScored,setShowScored] = useState(false);
   const [scoreFiles,setScoreFiles] = useState<WorkflowArtifact[]>([]);
   const [scoreError,setScoreError] = useState('');
   const [scoreBusy,setScoreBusy] = useState(false);
@@ -133,7 +136,7 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
   useEffect(()=>{
     if (!root || !isTauri()) return;
     let cancelled = false;
-    setScoreQc(null);setScorePath('');setScoreFiles([]);setScoreError('');
+    setScoreQc(null);setScorePath('');setScoreFiles([]);setScoreError('');setScoredFdr(null);setShowScored(false);
     void (async()=>{
       const workflows=await invoke<WorkflowArtifact[]>('discover_scoring_workflows',{outputDir:root});
       if(cancelled)return;
@@ -153,7 +156,7 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
   },[root,linkedRun?.jobId]);
 
   async function loadWorkflow(path:string) {
-    setScoreBusy(true);setScoreError('');setScoreQc(null);
+    setScoreBusy(true);setScoreError('');setScoreQc(null);setScoredFdr(null);setShowScored(false);
     try {
       const qc=await invoke<ScoreQc>('read_workflow_scores',{path});
       setScoreQc(qc);setScorePath(path);
@@ -244,7 +247,10 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
       </div></div>
       {scoreBusy&&<div className="alert info" role="status">Reading rank-1 scores from the workflow…</div>}
       {scoreError&&<div className="alert amber" role="alert"><TriangleAlert size={16}/><span>{scoreError}</span></div>}
-      {scoreQc?<ScoreQCPlot qc={scoreQc}/>:<p className="results-scoring-note">No scored intermediate loaded. Select an OSW or OSWPQ containing post-Percolator rank-1 scores. Intermediate files must be retained by the analysis; an extraction-only OSW may contain no scored features.</p>}
+      {scoreQc?<ScoreQCPlot qc={scoreQc} fdr={scoredFdr}/>:<p className="results-scoring-note">No scored intermediate loaded. Select an OSW or OSWPQ containing post-Percolator rank-1 scores. Intermediate files must be retained by the analysis; an extraction-only OSW may contain no scored features.</p>}
+      {scoreQc&&scorePath&&<><button type="button" className="button secondary" onClick={()=>setShowScored(v=>!v)}>{showScored?'Hide scored candidates':'Explore all scored rank-1 candidates & FDR'}</button>
+        {showScored&&<ScoredCandidateTable path={scorePath} root={root} onFdr={setScoredFdr}/>}
+      </>}
     </div>
     {data&&<>
       <div className="results-file"><FileText size={16}/><strong>{fileName}</strong><span>{manualResults?'Manually loaded TSV · ':''}{fmt(data.totalRows)} exported feature rows · {data.sourceColumns} source columns</span><button type="button" className="text-button" onClick={()=>{setData(null);setFileName('');setSelectedResultPath('');}}>Close</button></div>

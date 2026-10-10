@@ -7,7 +7,7 @@ use runner::{
     cancel_analysis, discover_result_artifacts, export_log, get_bundled_opendia, get_opendia_help,
     load_manifest, load_profile, read_result_artifact, save_profile, start_analysis, AppState,
 };
-use scoring::{discover_scoring_workflows, read_workflow_scores};
+use scoring::{discover_scoring_workflows, read_workflow_scores, query_scored_features, read_scored_fdr};
 use traces::{discover_saved_traces, read_linked_traces, read_saved_traces};
 
 /// Write only an explicitly requested SVG/PNG export to a user-chosen absolute path.
@@ -55,6 +55,8 @@ pub fn run() {
             read_result_artifact,
             discover_scoring_workflows,
             read_workflow_scores,
+            query_scored_features,
+            read_scored_fdr,
             read_saved_traces,
             read_linked_traces,
             discover_saved_traces,

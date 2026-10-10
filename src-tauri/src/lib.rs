@@ -1,8 +1,10 @@
+mod assistant;
 mod numpress;
 mod runner;
 mod scoring;
 mod traces;
 
+use assistant::assistant_chat;
 use runner::{
     cancel_analysis, discover_result_artifacts, export_log, get_bundled_opendia, get_opendia_help,
     load_manifest, load_profile, read_result_artifact, save_profile, start_analysis, AppState,
@@ -63,7 +65,8 @@ pub fn run() {
             read_saved_traces,
             read_linked_traces,
             discover_saved_traces,
-            save_plot_file
+            save_plot_file,
+            assistant_chat
         ])
         .run(tauri::generate_context!())
         .expect("Error starting OpenDIA GUI");

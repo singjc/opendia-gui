@@ -16,6 +16,8 @@ tauri-plugin-dialog = "2"
 tokio = { version = "1", features = ["process", "io-util", "sync", "macros", "rt-multi-thread", "time"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# The preexisting lock already contains reqwest 0.13; use it for native-only model transport.
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 shlex = "1"
 tempfile = "3"
 flate2 = "1"

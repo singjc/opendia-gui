@@ -5,7 +5,7 @@ import {WebviewWindow} from '@tauri-apps/api/webviewWindow';
 import type {ResultColumn} from './results.ts';
 import TracePlot,{TraceLegend,traceKeys,ionLabel} from './TracePlot.tsx';
 import type {TraceResponse} from './TracePlot.tsx';
-import {traceFileForRun,traceRequest,selectedFeaturePeak,type TraceArtifact} from './traceLink.ts';
+import {traceFileForRun,traceRequest,selectedFeaturePeak,selectedFeatureImPeak,type TraceArtifact} from './traceLink.ts';
 
 type Kind='xic'|'xim';
 type Slot={result:TraceResponse|null;message:string;loading:boolean};
@@ -26,6 +26,7 @@ export default function LinkedTraceDock({root,columns,cells,enabled,popup=false}
   const selection=useMemo(()=>traceRequest(columns,cells),[columns,cells]);
   const request=selection.request;
   const featurePeak=useMemo(()=>selectedFeaturePeak(columns,cells),[columns,cells]);
+  const mobilityPeak=useMemo(()=>selectedFeatureImPeak(columns,cells),[columns,cells]);
   const identityKey=JSON.stringify(request);
   useEffect(()=>{setHiddenIons([]);setFocusedIon(null);setHoveredIon(null);},[identityKey]);
   useEffect(()=>{
@@ -109,7 +110,7 @@ export default function LinkedTraceDock({root,columns,cells,enabled,popup=false}
             const slot=slots[kind];
             return <div className="linked-trace-panel" key={kind}>
               <div className="linked-trace-panel-heading"><Activity size={16}/>{kind==='xic'?'Extracted ion chromatograms':'Ion mobilograms'}</div>
-              {slot.result?.traces.length?<TracePlot result={slot.result} compact={both&&sideBySide} title={plotTitle} legend={legend} peak={kind==='xic'?featurePeak:null}/>:slot.loading?<p className="muted small" role="status">Reading {kind.toUpperCase()} identities and traces…</p>:
+              {slot.result?.traces.length?<TracePlot result={slot.result} compact={both&&sideBySide} title={plotTitle} legend={legend} peak={kind==='xic'?featurePeak:mobilityPeak}/>:slot.loading?<p className="muted small" role="status">Reading {kind.toUpperCase()} identities and traces…</p>:
                 <p className="muted small">{slot.message||'No verified saved trace loaded.'}</p>}
               {(slot.result?.traces.length ?? 0)>0&&<p className="muted small trace-file-provenance" title={slot.message}>{slot.message}</p>}
             </div>;

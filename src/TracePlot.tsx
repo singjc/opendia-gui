@@ -246,12 +246,12 @@ export default function TracePlot({result,compact=false,legend,title,peak}:{resu
         <text transform={`translate(16 ${TOP+HEIGHT/2}) rotate(-90)`} className="trace-axis-label" textAnchor="middle">Intensity</text>
         <text x={(LEFT+RIGHT)/2} y={viewHeight-7} textAnchor="middle" className="trace-axis-label">{axis}</text>
         <g clipPath={`url(#${clipId})`}>
-          {result.kind==='xic'&&peak&&<g aria-label="Scored feature RT boundaries">
+          {peak&&<g aria-label={`Scored feature ${result.kind==='xic'?'RT':'IM'} boundaries`}>
             <rect x={px(peak.left)} y={TOP} width={px(peak.right)-px(peak.left)} height={HEIGHT} fill="#5a99ce" fillOpacity="0.14"/>
             <line x1={px(peak.left)} x2={px(peak.left)} y1={TOP} y2={BOTTOM} stroke="#357fac" strokeDasharray="5 4"/>
             <line x1={px(peak.right)} x2={px(peak.right)} y1={TOP} y2={BOTTOM} stroke="#357fac" strokeDasharray="5 4"/>
-            <line x1={px(peak.apex)} x2={px(peak.apex)} y1={TOP} y2={BOTTOM} stroke="#246796" strokeWidth="1.7"/>
-            <title>{`Scored feature RT: ${peak.left}–${peak.right} s · apex ${peak.apex} s`}</title>
+            {peak.apex!==null&&<line x1={px(peak.apex)} x2={px(peak.apex)} y1={TOP} y2={BOTTOM} stroke="#246796" strokeWidth="1.7"/>}
+            <title>{`Scored feature ${result.kind==='xic'?'RT':'IM'}: ${peak.left}–${peak.right} ${result.kind==='xic'?'s':'1/K₀'}${peak.apex===null?'':` · apex ${peak.apex}`}`}</title>
           </g>}
           {lines.map(line=><polyline key={line.index} fill="none" vectorEffect="non-scaling-stroke" stroke={traceColor(ionLabel(traces[line.index].label),keys)}
             strokeWidth={highlighted===ionLabel(traces[line.index].label)?2.6:1.55} opacity={highlighted!==null&&highlighted!==ionLabel(traces[line.index].label)?0.13:1} points={line.points}/>)}
@@ -268,7 +268,7 @@ export default function TracePlot({result,compact=false,legend,title,peak}:{resu
           <text x="9" y="88" fontSize="15" fill="#47627a">{observation?`Precursor: ${observation.trace.precursorId??'—'} · Transition: ${observation.trace.transitionId??'MS1'}`:'No measured point within cursor tolerance'}</text>
         </g>}
       </svg>
-      {result.kind==='xic'&&peak&&<p className="muted small">Scored feature RT {coord(peak.left)}–{coord(peak.right)} s · apex {coord(peak.apex)} s</p>}
+      {peak&&<p className="muted small">Scored feature {result.kind==='xic'?'RT':'IM'} {coord(peak.left)}–{coord(peak.right)} {result.kind==='xic'?'s':'1/K₀'}{peak.apex===null?'':` · apex ${coord(peak.apex)} ${result.kind==='xic'?'s':'1/K₀'}`}</p>}
       <div className="trace-range muted small">{coord(current.min)}–{coord(current.max)} · Wheel to zoom · {boxMode?'Drag a box to zoom':'Drag to pan'} · Click a transition to focus · Eye to hide</div>
       {!legend&&<TraceLegend traces={traces} controls={ownLegend}/>}
       {exportError&&<p className="inline-error" role="alert">{exportError}</p>}

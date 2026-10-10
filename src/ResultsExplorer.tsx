@@ -73,6 +73,7 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
   const [query,setQuery] = useState('');
   const [run,setRun] = useState('');
   const [maxQ,setMaxQ] = useState<number|null>(null);
+  const [summaryQ,setSummaryQ] = useState<'0.01'|'0.05'|'all'>('0.01');
   const [tableScrollTop,setTableScrollTop] = useState(0);
   const tableScrollRef = useRef<HTMLDivElement>(null);
   const [sort,setSort] = useState<ResultSort>(null);
@@ -276,15 +277,38 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
       </select>
       <span className="muted small">{scoreQc&&tableSource==='scored'?'Complete native scored index · includes decoys and candidates above FDR thresholds':'Filtered export · searchable retained TSV rows only'}</span>
     </div>}
+    {scoreQc&&scorePath&&tableSource==='scored'&&scoredFdr&&<>
+      <div className="results-metrics" aria-label="Stored q-value identification counts">
+        <div className="work-card results-metric"><span>Target IDs · q ≤ 1%</span><strong>{fmt(scoredFdr.countAt1pct)}</strong></div>
+        <div className="work-card results-metric"><span>Target IDs · q ≤ 5%</span><strong>{fmt(scoredFdr.countAt5pct)}</strong></div>
+        <div className="work-card results-metric"><span>Target IDs · q ≤ 10%</span><strong>{fmt(scoredFdr.countAt10pct)}</strong></div>
+        <div className="work-card results-metric"><span>Scored runs</span><strong>{fmt(scoredFdr.runs)}</strong></div>
+      </div>
+      <p className="muted small">Stored MS2 q-value counts represent unique target (run, precursor) pairs, not all scored target/decoy rows. Unfiltered row totals are shown in the table.</p>
+    </>}
     {scoreQc&&scorePath&&tableSource==='scored'&&<ScoredCandidateTable key={scorePath} path={scorePath} root={root}/>}
     {data&&<>
       <div className="results-file"><FileText size={16}/><strong>{fileName}</strong><span>{manualResults?'Manually loaded TSV · ':''}{fmt(data.totalRows)} exported feature rows · {data.sourceColumns} source columns</span><button type="button" className="text-button" onClick={()=>{setData(null);setFileName('');setSelectedResultPath('');}}>Close</button></div>
       {data.totalRows>data.rows.length&&<div className="alert amber"><TriangleAlert size={17}/>Plots summarise all {fmt(data.totalRows)} rows; table/search cover the first {fmt(data.rows.length)}.</div>}
       {data.malformedRows>0&&<div className="alert amber"><TriangleAlert size={17}/>{fmt(data.malformedRows)} malformed result rows were skipped.</div>}
-      <div className="results-metrics"><div className="work-card results-metric"><span>Filtered feature rows</span><strong>{fmt(data.totalRows)}</strong></div><div className="work-card results-metric"><span>Unique peptide labels</span><strong>{data.peptideCount===null?'—':fmt(data.peptideCount)}</strong></div><div className="work-card results-metric"><span>Unique protein labels</span><strong>{data.proteinCount===null?'—':fmt(data.proteinCount)}</strong></div><div className="work-card results-metric"><span>Runs</span><strong>{data.columns.some(c=>c.kind==='run')?fmt(data.runs.length):'—'}</strong></div></div>
+      {(!scoreQc||tableSource==='exported')&&<>
+        <div className="results-summary-head"><strong>Exported TSV summary</strong><label>Confidence threshold <select aria-label="Summary q-value threshold" value={data.thresholdCounts?summaryQ:'all'} disabled={!data.thresholdCounts} onChange={e=>setSummaryQ(e.target.value as '0.01'|'0.05'|'all')}>
+          <option value="0.01">q ≤ 1%</option><option value="0.05">q ≤ 5%</option><option value="all">All exported rows</option>
+        </select></label></div>
+        {(()=>{
+          const stats=summaryQ==='all'||!data.thresholdCounts?null:data.thresholdCounts[summaryQ==='0.01'?'at1pct':'at5pct'];
+          return <div className="results-metrics">
+            <div className="work-card results-metric"><span>{stats?'Feature rows at threshold':'All exported feature rows'}</span><strong>{fmt(stats?.rows??data.totalRows)}</strong></div>
+            <div className="work-card results-metric"><span>Unique peptide labels</span><strong>{(stats?stats.peptides:data.peptideCount)===null?'—':fmt((stats?stats.peptides:data.peptideCount)!)}</strong></div>
+            <div className="work-card results-metric"><span>Unique protein labels</span><strong>{(stats?stats.proteins:data.proteinCount)===null?'—':fmt((stats?stats.proteins:data.proteinCount)!)}</strong></div>
+            <div className="work-card results-metric"><span>Runs</span><strong>{!data.columns.some(c=>c.kind==='run')?'—':fmt(stats?.runs??data.runs.length)}</strong></div>
+          </div>;
+        })()}
+        <p className="muted small">Counts are source-wide, before table search/column filters. At q-value thresholds, only rows with valid stored q-values are counted{data.columns.some(c=>c.kind==='decoy')?', excluding decoys':''}. Peptide and protein figures count distinct labels, not FDR-controlled peptide/protein identifications. {fmt(data.totalRows)} total exported feature rows. A prefiltered TSV cannot recover higher-q rows that were not exported; use the scored OSW/OSWPQ for complete confidence counts.</p>
+      </>}
       <div className="results-plots results-main-plots">
         <section className="work-card results-plot"><div className="results-plot-title"><BarChart3 size={18}/><div><h2>Exported features by run</h2><p>Click run to filter the identification table · post-export filtering</p></div></div>{data.columns.some(c=>c.kind==='run')?<RunBars items={data.runs} selected={run} onSelect={changeRun}/>:<p className="muted small">Run column unavailable.</p>}</section>
-        <section className="work-card results-plot"><div className="results-plot-title"><BarChart3 size={18}/><div><h2>Exported positive feature intensities</h2><p>Histogram by log₁₀ decade; y-axis = filtered feature count</p></div></div>{data.intensityCount?<Histogram bins={data.intensityBins}/>:<p className="muted small">No positive intensity column.</p>}</section>
+        <section className="work-card results-plot"><div className="results-plot-title"><BarChart3 size={18}/><div><h2>Exported positive feature intensities</h2><p>Histogram by log₁₀ decade; y-axis = all exported feature rows</p></div></div>{data.intensityCount?<Histogram bins={data.intensityBins}/>:<p className="muted small">No positive intensity column.</p>}</section>
       </div>
 
       {(!scoreQc||tableSource==='exported')&&<section className="work-card results-table-card"><div className="results-table-header"><div><h2>Exported identification feature table</h2><p>{fmt(filtered.count)} matching rows{data.rows.length<data.totalRows?' in searchable subset':''}</p></div><label className="results-search"><Search size={16}/><input type="search" value={query} onChange={e=>{setQuery(e.target.value);setTableScrollTop(0);setSelected(null);}} placeholder="Find peptide, protein, run…" aria-label="Search identification rows"/></label></div>

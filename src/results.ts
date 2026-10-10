@@ -2,8 +2,10 @@
 export type ResultColumn = { kind: string; label: string; sourceIndex: number };
 export type ResultRow = { cells: string[]; run: string; q: number | null };
 export type ResultBin = { label: string; count: number };
+export type ThresholdSummary = {rows:number;peptides:number|null;proteins:number|null;runs:number};
 export type ResultData = {
   totalRows: number;
+  thresholdCounts: {at1pct:ThresholdSummary;at5pct:ThresholdSummary} | null;
   rows: ResultRow[];
   columns: ResultColumn[];
   runs: ResultBin[];
@@ -74,6 +76,7 @@ export async function readResults(file: Blob, tableLimit = TABLE_LIMIT): Promise
   const runCounts = new Map<string, number>();
   const peptides = new Set<string>();
   const proteins = new Set<string>();
+  const thresholdStats = [0.01,0.05].map(()=>({rows:0,peptides:new Set<string>(),proteins:new Set<string>(),runs:new Set<string>()}));
   const qCounts = new Array<number>(qLabels.length).fill(0);
   const intensityCounts = new Array<number>(intensityLabels.length).fill(0);
   let totalRows = 0, malformedRows = 0, qCount = 0, intensityCount = 0, sourceColumns = 0;
@@ -103,6 +106,17 @@ export async function readResults(file: Blob, tableLimit = TABLE_LIMIT): Promise
     if (lookup('protein')) proteins.add(lookup('protein'));
     const q = numberValue(lookup('q'));
     if (q !== null && q >= 0 && q <= 1) {
+      // Keep source-wide identification-threshold summaries separate from the
+      // potentially unfiltered (100%-FDR) exported row count.
+      const label=lookup('decoy').trim().toLowerCase();
+      const target=indexes.decoy===undefined || ['0','false','target'].includes(label);
+      if(target) thresholdStats.forEach((bucket,i)=>{
+        if(q>[0.01,0.05][i])return;
+        bucket.rows++;
+        if(lookup('peptide'))bucket.peptides.add(lookup('peptide'));
+        if(lookup('protein'))bucket.proteins.add(lookup('protein'));
+        bucket.runs.add(run);
+      });
       qCount++;
       const i = qEdges.findIndex((edge, j) => j > 0 && q <= edge);
       if (i > 0) qCounts[i-1]++;
@@ -137,6 +151,12 @@ export async function readResults(file: Blob, tableLimit = TABLE_LIMIT): Promise
   if (!headers) throw new Error('Results file is empty.');
   return {
     totalRows, rows, columns, sourceColumns, malformedRows,
+    thresholdCounts:indexes.q===undefined||qCount===0?null:{
+      at1pct:{rows:thresholdStats[0].rows,peptides:indexes.peptide===undefined?null:thresholdStats[0].peptides.size,
+        proteins:indexes.protein===undefined?null:thresholdStats[0].proteins.size,runs:thresholdStats[0].runs.size},
+      at5pct:{rows:thresholdStats[1].rows,peptides:indexes.peptide===undefined?null:thresholdStats[1].peptides.size,
+        proteins:indexes.protein===undefined?null:thresholdStats[1].proteins.size,runs:thresholdStats[1].runs.size},
+    },
     peptideCount: indexes.peptide === undefined ? null : peptides.size,
     proteinCount: indexes.protein === undefined ? null : proteins.size,
     qCount, intensityCount,

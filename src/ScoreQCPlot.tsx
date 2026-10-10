@@ -16,7 +16,7 @@ export default function ScoreQCPlot({qc,fdr}:{qc:ScoreQc;fdr?:ScoredFdr|null}) {
   const cutoffX=fraction===null?null:left+fraction*(right-left);
   const y=(v:number)=>bottom-(bottom-top)*v/max;
   const hoverPoint=hover===null?null:{x:left+(hover+0.5)*width,y:y(Math.max(data[hover].target,data[hover].decoy))};
-  const hint=hoverPoint?tooltipAtPoint(hoverPoint.x,hoverPoint.y,170,45,left,right,top,bottom):null;
+  const hint=hoverPoint?tooltipAtPoint(hoverPoint.x,hoverPoint.y,254,64,left,right,top,bottom):null;
   return <section className="work-card score-qc-card">
     <div className="score-qc-head"><div className="results-plot-title"><BarChart3 size={18}/><div><h2>Rank-1 target–decoy MS2 scores</h2><p>Unfiltered, before result export · source: <strong>{qc.source}</strong></p></div></div>
       <label className="score-qc-normalize"><input type="checkbox" checked={normalized} onChange={e=>setNormalized(e.target.checked)}/> Normalize groups (%)</label>
@@ -34,7 +34,7 @@ export default function ScoreQCPlot({qc,fdr}:{qc:ScoreQc;fdr?:ScoredFdr|null}) {
       })}
       {cutoffX!==null&&<g pointerEvents="none"><line x1={cutoffX} x2={cutoffX} y1={top} y2={bottom} stroke="#b42318" strokeDasharray="6 4" strokeWidth="2.5"/><title>{`Stored q ≤ 1% score boundary: ${cutoff}`}</title><text x={Math.max(left+5,Math.min(right-5,cutoffX+6))} y={top+12} textAnchor={cutoffX>right-140?'end':'start'} fill="#b42318" fontSize="12" fontWeight="700">1% FDR · {cutoff?.toPrecision(4)}</text></g>}
       {hover!==null && <line x1={left+(hover+0.5)*width} x2={left+(hover+0.5)*width} y1={top} y2={bottom} stroke="#314b65" strokeDasharray="5 4" strokeWidth="1.5" pointerEvents="none"/>}
-      {hover!==null && hint && <g pointerEvents="none"><circle cx={hoverPoint!.x} cy={hoverPoint!.y} r="4" fill="#13263d" stroke="white" strokeWidth="1.5"/><rect x={hint.x} y={hint.y} width="170" height="45" rx="6" fill="#13263d"/><text x={hint.x+8} y={hint.y+17} fill="white" fontSize="11">{`MS2 score ${(qc.lower+hover*(qc.upper-qc.lower)/data.length).toFixed(2)} – ${(qc.lower+(hover+1)*(qc.upper-qc.lower)/data.length).toFixed(2)}`}</text><text x={hint.x+8} y={hint.y+34} fill="#e9f5ff" fontSize="10">{`Targets ${qc.bins[hover].target.toLocaleString()} · Decoys ${qc.bins[hover].decoy.toLocaleString()}`}</text></g>}
+      {hover!==null && hint && <g pointerEvents="none"><circle cx={hoverPoint!.x} cy={hoverPoint!.y} r="4" fill="#13263d" stroke="white" strokeWidth="1.5"/><rect x={hint.x} y={hint.y} width="254" height="64" rx="6" fill="#13263d"/><text x={hint.x+12} y={hint.y+25} fill="white" fontSize="16">{`MS2 score ${(qc.lower+hover*(qc.upper-qc.lower)/data.length).toFixed(2)} – ${(qc.lower+(hover+1)*(qc.upper-qc.lower)/data.length).toFixed(2)}`}</text><text x={hint.x+12} y={hint.y+49} fill="#e9f5ff" fontSize="15">{`Targets ${qc.bins[hover].target.toLocaleString()} · Decoys ${qc.bins[hover].decoy.toLocaleString()}`}</text></g>}
       {Array.from({length:6},(_,i)=>{const v=qc.lower+(qc.upper-qc.lower)*i/5;return <text key={i} x={left+(right-left)*i/5} y="255" textAnchor="middle" className="score-axis">{v.toFixed(2)}</text>;})}
       <text x="408" y="277" textAnchor="middle" className="score-axis">MS2 rank-1 score (source value)</text>
     </svg>

@@ -69,3 +69,21 @@ test('column filters apply before numeric sorting and virtual slicing, with exac
   assert.equal(matchesColumnFilters(['1','NaN','ABC','0'],columns,{q:{min:'0'}}),false);
   assert.equal(matchesColumnFilters(['1','','ABC','0'],columns,{q:{min:'0'}}),false);
 });
+
+test('100%-q TSV summary uses full-source 1%/5% thresholds rather than total rows',async()=>{
+  const tsv=['filename\tFullPeptideName\tProteinName\tm_score\tdecoy',
+    'A\tPEP1\tP1\t0.000\t0',
+    'A\tPEP1\tP1\t0.010\t0',
+    'B\tPEP2\tP2\t0.050\tfalse',
+    'B\tDECOY\tP3\t0.001\t1',
+    'B\tPEP3\tP4\t0.75\t0',
+    'B\tPEP4\tP5\t\t0',
+  ].join('\n');
+  const data=await readResults(new Blob([tsv]),1);
+  assert.equal(data.totalRows,6);
+  assert.equal(data.rows.length,1);
+  assert.deepEqual(data.thresholdCounts?.at1pct,{rows:2,peptides:1,proteins:1,runs:1});
+  assert.deepEqual(data.thresholdCounts?.at5pct,{rows:3,peptides:2,proteins:2,runs:2});
+  const noQ=await readResults(new Blob([['filename\tSequence','A\tPEPTIDE'].join('\n')]));
+  assert.equal(noQ.thresholdCounts,null);
+});

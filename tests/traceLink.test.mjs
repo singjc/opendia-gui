@@ -1,4 +1,4 @@
-import {selectedFeaturePeak} from '../src/traceLink.ts';
+import {selectedFeaturePeak,selectedFeatureImPeak} from '../src/traceLink.ts';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {runKey,traceRunKey,traceRequest,traceFileForRun} from '../src/traceLink.ts';
@@ -49,4 +49,17 @@ test('selected RT peak requires exact feature, run and valid bounds; IM zero nev
   assert.equal(selectedFeaturePeak(columns,['runA','1','175.810','0','0','0','0']),null);
   assert.equal(selectedFeaturePeak(columns,['runA','1','175.810','176','182','0','0']),null);
   assert.equal(selectedFeaturePeak(columns,['runA','1','NaN','170','182','0','0']),null);
+});
+
+test('IM peak region uses exact selected feature and positive ordered 1/K0 boundaries',()=>{
+  const cols=['run','featureId','imApex','imLeft','imRight'].map((kind,i)=>({kind,label:kind,sourceIndex:i}));
+  const valid=['run.d','7326193046122187822','1.021089072303252','1.007575800000001','1.057468200000001'];
+  assert.deepEqual(selectedFeatureImPeak(cols,valid),{left:1.007575800000001,right:1.057468200000001,apex:1.021089072303252});
+  assert.equal(selectedFeatureImPeak(cols,['run.d','1','1.02','0','0']),null);
+  assert.equal(selectedFeatureImPeak(cols,['run.d','1','1.02','1.03','1.03']),null);
+  assert.equal(selectedFeatureImPeak(cols,['run.d','1','1.02','1.07','1.03']),null);
+  assert.equal(selectedFeatureImPeak(cols,['run.d','1','NaN','1.0','1.1'])?.apex,null);
+  assert.equal(selectedFeatureImPeak(cols,['run.d','','1.02','1','1.1']),null);
+  assert.equal(selectedFeatureImPeak(cols,['','1','1.02','1','1.1']),null);
+  assert.equal(selectedFeatureImPeak(cols,['run.d','1','','1','1.1'])?.apex,null);
 });

@@ -252,3 +252,8 @@ button.qc-bar-row:hover,button.qc-bar-row.selected{background:#eaf4fc;border-rad
 .scored-table thead tr.results-column-filters th{top:40px;z-index:2}
 .scored-table .results-column-filters input{min-width:85px}
 .scored-window-status{position:sticky;bottom:0;margin:0;padding:7px 12px;background:#edf6ff;color:#34536f;font-size:12px}
+
+/* v13.4: confidence summary belongs to the source, not the retained table window. */
+.results-summary-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:18px 0 10px;color:#233e59}
+.results-summary-head label{display:flex;align-items:center;gap:9px;font-size:12px;color:#5d7187}
+.results-summary-head select{border:1px solid #d7e3ed;border-radius:7px;padding:8px;background:#fff;color:#28455e}

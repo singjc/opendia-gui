@@ -28,6 +28,7 @@ export type ScoredFeature = {
   featureId:string; precursorId:string; run:string; runId:string; peptide:string|null; charge:number|null;
   decoy:boolean; rank:number; score:number|null; qValue:number|null;
   rt:number|null; rtLeft:number|null; rtRight:number|null;
+  imApex:number|null; imLeft:number|null; imRight:number|null;
 };
 export const SCORED_SORT_COLUMNS = ['run','feature_id','precursor_id','peptide','charge','decoy','score','q','rt','left','right'] as const;
 export type ScoredSortColumn = typeof SCORED_SORT_COLUMNS[number];
@@ -61,11 +62,15 @@ export const SCORED_TRACE_COLUMNS = [
   {kind:'rt',label:'RT',sourceIndex:5},
   {kind:'rtLeft',label:'leftWidth',sourceIndex:6},
   {kind:'rtRight',label:'rightWidth',sourceIndex:7},
+  {kind:'imApex',label:'EXP_IM',sourceIndex:8},
+  {kind:'imLeft',label:'IM_leftWidth',sourceIndex:9},
+  {kind:'imRight',label:'IM_rightWidth',sourceIndex:10},
 ];
 export function scoredTraceCells(feature:ScoredFeature):string[] {
-  const maybe=(v:number|null)=>v===null?'':String(v);
+  const maybe=(v:number|null|undefined)=>v==null?'':String(v);
   return [feature.run,feature.peptide??'',maybe(feature.charge),feature.precursorId,
-    feature.featureId,maybe(feature.rt),maybe(feature.rtLeft),maybe(feature.rtRight)];
+    feature.featureId,maybe(feature.rt),maybe(feature.rtLeft),maybe(feature.rtRight),
+    maybe(feature.imApex),maybe(feature.imLeft),maybe(feature.imRight)];
 }
 
 /** Keep a hover annotation immediately beside its actual point, inside plot bounds. */

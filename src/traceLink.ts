@@ -50,10 +50,8 @@ export function traceFileForRun(artifacts:TraceArtifact[], run:string, kind:'xic
   return {file:null,error:`No exact ${kind.toUpperCase()} file matches this run in the selected analysis output.`};
 }
 
-/** Feature-level RT metadata from this *exact* selected TSV row only.
- * XIM boundaries deliberately remain disabled pending verification of IM units.
- */
-export type FeaturePeak = {left:number;right:number;apex:number};
+/** Feature boundaries belong to this exact selected run and feature, never a reconstructed trace peak. */
+export type FeaturePeak = {left:number;right:number;apex:number|null};
 export function selectedFeaturePeak(columns:ResultColumn[],cells:string[]):FeaturePeak|null {
   const lookup=(kind:string)=>{
     const index=columns.findIndex(c=>c.kind===kind);
@@ -65,4 +63,20 @@ export function selectedFeaturePeak(columns:ResultColumn[],cells:string[]):Featu
   const [l,r,a]=[left,right,apex].map(Number);
   return Number.isFinite(l)&&Number.isFinite(r)&&Number.isFinite(a)&&l>=0&&l<r&&a>=l&&a<=r
     ?{left:l,right:r,apex:a}:null;
+}
+
+/** The OpenMS IM_leftWidth/IM_rightWidth values share the inverse-mobility axis
+ * with saved XIM. Reject zero placeholders and unbounded/nonpositive values.
+ * EXP_IM can be absent; never infer an apex from the mobilogram signal.
+ */
+export function selectedFeatureImPeak(columns:ResultColumn[],cells:string[]):FeaturePeak|null {
+  const get=(kind:string)=>{const i=columns.findIndex(c=>c.kind===kind);return i<0?'':(cells[i]??'').trim();};
+  if(!/^(0|[1-9]\d*)$/.test(get('featureId'))||!get('run'))return null;
+  const left=get('imLeft'),right=get('imRight');
+  if(!left||!right)return null;
+  const l=Number(left),rr=Number(right);
+  if(!Number.isFinite(l)||!Number.isFinite(rr)||l<=0||l>=rr)return null;
+  const rawApex=get('imApex');
+  const a=rawApex?Number(rawApex):NaN;
+  return {left:l,right:rr,apex:Number.isFinite(a)&&a>=l&&a<=rr?a:null};
 }

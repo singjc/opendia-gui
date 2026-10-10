@@ -83,6 +83,7 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
   const [scorePath,setScorePath] = useState('');
   const [scoredFdr,setScoredFdr] = useState<ScoredFdr|null>(null);
   const [tableSource,setTableSource] = useState<'scored'|'exported'>('exported');
+  const [scoredMetricQ,setScoredMetricQ] = useState<'1'|'5'|'10'>('1');
   const [fdrBusy,setFdrBusy] = useState(false);
   const [fdrError,setFdrError] = useState('');
   const [scoreFiles,setScoreFiles] = useState<WorkflowArtifact[]>([]);
@@ -284,7 +285,17 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
         <div className="work-card results-metric"><span>Target IDs · q ≤ 10%</span><strong>{fmt(scoredFdr.countAt10pct)}</strong></div>
         <div className="work-card results-metric"><span>Scored runs</span><strong>{fmt(scoredFdr.runs)}</strong></div>
       </div>
-      <p className="muted small">Stored MS2 q-value counts represent unique target (run, precursor) pairs, not all scored target/decoy rows. Unfiltered row totals are shown in the table.</p>
+      <div className="results-summary-head"><strong>Unique library labels among accepted target precursors</strong>
+        <label>Stored MS2 q-value threshold <select aria-label="Scored label q-value threshold" value={scoredMetricQ} onChange={e=>setScoredMetricQ(e.target.value as '1'|'5'|'10')}>
+          <option value="1">q ≤ 1%</option><option value="5">q ≤ 5%</option><option value="10">q ≤ 10%</option>
+        </select></label></div>
+      {(()=>{const counts=scoredMetricQ==='1'?scoredFdr.labelsAt1pct:scoredMetricQ==='5'?scoredFdr.labelsAt5pct:scoredFdr.labelsAt10pct;
+        return <div className="results-metrics">
+          <div className="work-card results-metric"><span>Unique peptide sequences</span><strong>{counts.peptides===null?'—':fmt(counts.peptides)}</strong></div>
+          <div className="work-card results-metric"><span>Unique peptidoforms</span><strong>{counts.peptidoforms===null?'—':fmt(counts.peptidoforms)}</strong></div>
+          <div className="work-card results-metric"><span>Unique protein accessions</span><strong>{counts.proteins===null?'—':fmt(counts.proteins)}</strong></div>
+        </div>;})()}
+      <p className="muted small">Stored MS2 q-value counts represent unique target (run, precursor) pairs, not all scored target/decoy rows. Label counts are distinct known library sequences/accessions among target precursors at the selected MS2 threshold (— means unavailable). They are descriptive and do not establish peptide- or protein-level FDR. Unfiltered row totals are shown in the table.</p>
     </>}
     {scoreQc&&scorePath&&tableSource==='scored'&&<ScoredCandidateTable key={scorePath} path={scorePath} root={root}/>}
     {data&&<>
@@ -299,12 +310,13 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
           const stats=summaryQ==='all'||!data.thresholdCounts?null:data.thresholdCounts[summaryQ==='0.01'?'at1pct':'at5pct'];
           return <div className="results-metrics">
             <div className="work-card results-metric"><span>{stats?'Feature rows at threshold':'All exported feature rows'}</span><strong>{fmt(stats?.rows??data.totalRows)}</strong></div>
-            <div className="work-card results-metric"><span>Unique peptide labels</span><strong>{(stats?stats.peptides:data.peptideCount)===null?'—':fmt((stats?stats.peptides:data.peptideCount)!)}</strong></div>
+            <div className="work-card results-metric"><span>Unique peptide sequences</span><strong>{(stats?stats.sequences:data.sequenceCount)===null?'—':fmt((stats?stats.sequences:data.sequenceCount)!)}</strong></div>
+            <div className="work-card results-metric"><span>Unique peptidoform labels</span><strong>{(stats?stats.peptides:data.peptideCount)===null?'—':fmt((stats?stats.peptides:data.peptideCount)!)}</strong></div>
             <div className="work-card results-metric"><span>Unique protein labels</span><strong>{(stats?stats.proteins:data.proteinCount)===null?'—':fmt((stats?stats.proteins:data.proteinCount)!)}</strong></div>
             <div className="work-card results-metric"><span>Runs</span><strong>{!data.columns.some(c=>c.kind==='run')?'—':fmt(stats?.runs??data.runs.length)}</strong></div>
           </div>;
         })()}
-        <p className="muted small">Counts are source-wide, before table search/column filters. At q-value thresholds, only rows with valid stored q-values are counted{data.columns.some(c=>c.kind==='decoy')?', excluding decoys':''}. Peptide and protein figures count distinct labels, not FDR-controlled peptide/protein identifications. {fmt(data.totalRows)} total exported feature rows. A prefiltered TSV cannot recover higher-q rows that were not exported; use the scored OSW/OSWPQ for complete confidence counts.</p>
+        <p className="muted small">Counts are source-wide, before table search/column filters. At q-value thresholds, only rows with valid stored q-values are counted{data.columns.some(c=>c.kind==='decoy')?', excluding decoys':''}. Sequence, peptidoform and protein figures count distinct available labels, not FDR-controlled peptide/protein identifications. {fmt(data.totalRows)} total exported feature rows. A prefiltered TSV cannot recover higher-q rows that were not exported; use the scored OSW/OSWPQ for complete confidence counts.</p>
       </>}
       <div className="results-plots results-main-plots">
         <section className="work-card results-plot"><div className="results-plot-title"><BarChart3 size={18}/><div><h2>Exported features by run</h2><p>Click run to filter the identification table · post-export filtering</p></div></div>{data.columns.some(c=>c.kind==='run')?<RunBars items={data.runs} selected={run} onSelect={changeRun}/>:<p className="muted small">Run column unavailable.</p>}</section>

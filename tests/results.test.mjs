@@ -82,8 +82,21 @@ test('100%-q TSV summary uses full-source 1%/5% thresholds rather than total row
   const data=await readResults(new Blob([tsv]),1);
   assert.equal(data.totalRows,6);
   assert.equal(data.rows.length,1);
-  assert.deepEqual(data.thresholdCounts?.at1pct,{rows:2,peptides:1,proteins:1,runs:1});
-  assert.deepEqual(data.thresholdCounts?.at5pct,{rows:3,peptides:2,proteins:2,runs:2});
+  assert.deepEqual(data.thresholdCounts?.at1pct,{rows:2,sequences:null,peptides:1,proteins:1,runs:1});
+  assert.deepEqual(data.thresholdCounts?.at5pct,{rows:3,sequences:null,peptides:2,proteins:2,runs:2});
   const noQ=await readResults(new Blob([['filename\tSequence','A\tPEPTIDE'].join('\n')]));
   assert.equal(noQ.thresholdCounts,null);
+});
+
+test('unmodified peptide sequences and modified peptidoforms are counted separately across full TSV',async()=>{
+  const raw=['filename\tSequence\tFullPeptideName\tProteinName\tm_score',
+    'runA\tPEPTIDEK\tPEPT(UniMod:35)IDEK\tP1\t0.005',
+    'runA\tPEPTIDEK\tPEPTIDEK\tP2\t0.009',
+    'runB\tOTHERK\tOTHERK\tP3\t0.04'];
+  const data=await readResults(new Blob([raw.join('\n')]),1);
+  assert.equal(data.rows.length,1);
+  assert.deepEqual(data.thresholdCounts?.at1pct,{rows:2,sequences:1,peptides:2,proteins:2,runs:1});
+  assert.deepEqual(data.thresholdCounts?.at5pct,{rows:3,sequences:2,peptides:3,proteins:3,runs:2});
+  assert.equal(data.sequenceCount,2);
+  assert.equal(data.peptideCount,3);
 });

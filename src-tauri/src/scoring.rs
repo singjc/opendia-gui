@@ -383,12 +383,11 @@ pub async fn read_workflow_scores(path: String) -> Result<ScoreQc, String> {
     .map_err(|e| format!("Workflow reader error: {e}"))?
 }
 
-
 // v13.1: A source-keyed, read-only, queryable projection of *stored* scored candidates.
 // The index holds exact IDs as decimal TEXT; React never receives IEEE-754 IDs.
 // ponytail: the first OSWPQ query builds a disk index once; subsequent filtering and
 // pagination use SQLite. Invalidate on source size/mtime change (same QC cache policy).
-const SCORE_INDEX_VERSION: i32 = 3;
+const SCORE_INDEX_VERSION: i32 = 4;
 const PAGE_LIMIT: usize = 200;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -455,9 +454,22 @@ pub struct FdrPoint {
     pub accepted: usize,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabelCounts {
+    // Known library labels at the MS2 precursor/run q-value threshold;
+    // these are NOT peptide/protein-level inferred FDR counts.
+    pub peptides: Option<usize>,
+    pub peptidoforms: Option<usize>,
+    pub proteins: Option<usize>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScoredFdr {
+    pub labels_at_1pct: LabelCounts,
+    pub labels_at_5pct: LabelCounts,
+    pub labels_at_10pct: LabelCounts,
     pub points: Vec<FdrPoint>,
     pub count_at_1pct: usize,
     pub count_at_5pct: usize,
@@ -471,69 +483,138 @@ pub struct ScoredFdr {
 
 fn source_index_path(path: &Path) -> Result<PathBuf, String> {
     use std::hash::{Hash, Hasher};
-    let md=fs::metadata(path).map_err(|e| e.to_string())?;
-    let mut hash=std::collections::hash_map::DefaultHasher::new();
+    let md = fs::metadata(path).map_err(|e| e.to_string())?;
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
     path.hash(&mut hash);
     md.len().hash(&mut hash);
     md.modified().ok().hash(&mut hash);
-    Ok(std::env::temp_dir().join(format!("opendia-scored-index-v{SCORE_INDEX_VERSION}-{:x}.sqlite", hash.finish())))
+    Ok(std::env::temp_dir().join(format!(
+        "opendia-scored-index-v{SCORE_INDEX_VERSION}-{:x}.sqlite",
+        hash.finish()
+    )))
 }
 
-fn valid_workflow_path(path: &Path) -> Result<(),String> {
+fn valid_workflow_path(path: &Path) -> Result<(), String> {
     if !path.is_absolute() || !path.is_file() || !is_workflow(path) {
         return Err("Choose an absolute scored .osw or .oswpq file".into());
     }
     Ok(())
 }
 
-fn finite(v:Option<f64>)->Option<f64>{v.filter(|x|x.is_finite())}
-fn q_value(v:Option<f64>)->Option<f64>{finite(v).filter(|x| (0.0..=1.0).contains(x))}
+fn finite(v: Option<f64>) -> Option<f64> {
+    v.filter(|x| x.is_finite())
+}
+fn q_value(v: Option<f64>) -> Option<f64> {
+    finite(v).filter(|x| (0.0..=1.0).contains(x))
+}
 
-fn create_index(conn:&Connection)->Result<(),String>{
+fn create_index(conn: &Connection) -> Result<(), String> {
     conn.execute_batch("CREATE TABLE scored (
         feature_id TEXT NOT NULL, precursor_id TEXT NOT NULL, run TEXT NOT NULL, run_id TEXT NOT NULL,
         peptide TEXT, charge INTEGER, decoy INTEGER NOT NULL, rank INTEGER NOT NULL,
         score REAL, q_value REAL, rt REAL, rt_left REAL, rt_right REAL,
         im_apex REAL, im_left REAL, im_right REAL
+    );
+    CREATE TABLE precursor_labels (
+        precursor_id TEXT PRIMARY KEY, unmodified_sequence TEXT, modified_sequence TEXT
+    );
+    CREATE TABLE precursor_proteins (
+        precursor_id TEXT NOT NULL, accession TEXT NOT NULL,
+        PRIMARY KEY (precursor_id, accession)
     );").map_err(|e|e.to_string())
 }
 
-fn insert_index(conn:&Connection, row:&ScoredFeature)->Result<(),String>{
-    conn.execute("INSERT INTO scored VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)",
-        rusqlite::params![row.feature_id,row.precursor_id,row.run,row.run_id,row.peptide,row.charge,
-            i64::from(row.decoy),row.rank,row.score,row.q_value,row.rt,row.rt_left,row.rt_right,
-            row.im_apex,row.im_left,row.im_right])
-      .map_err(|e| e.to_string())?;
+fn insert_index(conn: &Connection, row: &ScoredFeature) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO scored VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)",
+        rusqlite::params![
+            row.feature_id,
+            row.precursor_id,
+            row.run,
+            row.run_id,
+            row.peptide,
+            row.charge,
+            i64::from(row.decoy),
+            row.rank,
+            row.score,
+            row.q_value,
+            row.rt,
+            row.rt_left,
+            row.rt_right,
+            row.im_apex,
+            row.im_left,
+            row.im_right
+        ],
+    )
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
-fn osw_column(conn:&Connection,table:&str,column:&str)->Result<bool,String>{
+fn osw_column(conn: &Connection, table: &str, column: &str) -> Result<bool, String> {
     // Table and column names are static internal constants, never user supplied.
-    let mut statement=conn.prepare(&format!("PRAGMA table_info({table})")).map_err(|e|e.to_string())?;
-    let values=statement.query_map([],|r|r.get::<_,String>(1)).map_err(|e|e.to_string())?;
-    for value in values {if value.map_err(|e|e.to_string())?.eq_ignore_ascii_case(column){return Ok(true);}}
+    let mut statement = conn
+        .prepare(&format!("PRAGMA table_info({table})"))
+        .map_err(|e| e.to_string())?;
+    let values = statement
+        .query_map([], |r| r.get::<_, String>(1))
+        .map_err(|e| e.to_string())?;
+    for value in values {
+        if value
+            .map_err(|e| e.to_string())?
+            .eq_ignore_ascii_case(column)
+        {
+            return Ok(true);
+        }
+    }
     Ok(false)
 }
 
-fn index_osw(path:&Path,out:&Connection)->Result<(),String>{
-    let source=Connection::open_with_flags(path,OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX).map_err(|e|e.to_string())?;
-    for (table,col) in [("FEATURE","ID"),("FEATURE","RUN_ID"),("FEATURE","PRECURSOR_ID"),
-      ("PRECURSOR","ID"),("PRECURSOR","DECOY"),("SCORE_MS2","FEATURE_ID"),("SCORE_MS2","RANK"),("SCORE_MS2","SCORE")] {
-        if !osw_column(&source,table,col)? {return Err(format!("Scored OSW requires {table}.{col}"));}
+fn index_osw(path: &Path, out: &Connection) -> Result<(), String> {
+    let source = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|e| e.to_string())?;
+    for (table, col) in [
+        ("FEATURE", "ID"),
+        ("FEATURE", "RUN_ID"),
+        ("FEATURE", "PRECURSOR_ID"),
+        ("PRECURSOR", "ID"),
+        ("PRECURSOR", "DECOY"),
+        ("SCORE_MS2", "FEATURE_ID"),
+        ("SCORE_MS2", "RANK"),
+        ("SCORE_MS2", "SCORE"),
+    ] {
+        if !osw_column(&source, table, col)? {
+            return Err(format!("Scored OSW requires {table}.{col}"));
+        }
     }
-    let optional=|table:&str,col:&str,expr:&str|->Result<String,String>{
-        Ok(if osw_column(&source,table,col)?{expr.to_owned()}else{"NULL".into()})
+    let optional = |table: &str, col: &str, expr: &str| -> Result<String, String> {
+        Ok(if osw_column(&source, table, col)? {
+            expr.to_owned()
+        } else {
+            "NULL".into()
+        })
     };
-    let run=if osw_column(&source,"RUN","FILENAME")? {
+    let run = if osw_column(&source, "RUN", "FILENAME")? {
         "COALESCE(NULLIF(r.FILENAME,''),CAST(f.RUN_ID AS TEXT))"
-    }else {"CAST(f.RUN_ID AS TEXT)"};
-    let run_join=if osw_column(&source,"RUN","FILENAME")?{"LEFT JOIN RUN r ON r.ID=f.RUN_ID"}else{""};
-    let pep=if osw_column(&source,"PEPTIDE","MODIFIED_SEQUENCE")?
-        && osw_column(&source,"PEPTIDE","ID")?
-        && osw_column(&source,"PRECURSOR_PEPTIDE_MAPPING","PEPTIDE_ID")?
-        && osw_column(&source,"PRECURSOR_PEPTIDE_MAPPING","PRECURSOR_ID")? {
+    } else {
+        "CAST(f.RUN_ID AS TEXT)"
+    };
+    let run_join = if osw_column(&source, "RUN", "FILENAME")? {
+        "LEFT JOIN RUN r ON r.ID=f.RUN_ID"
+    } else {
+        ""
+    };
+    let pep = if osw_column(&source, "PEPTIDE", "MODIFIED_SEQUENCE")?
+        && osw_column(&source, "PEPTIDE", "ID")?
+        && osw_column(&source, "PRECURSOR_PEPTIDE_MAPPING", "PEPTIDE_ID")?
+        && osw_column(&source, "PRECURSOR_PEPTIDE_MAPPING", "PRECURSOR_ID")?
+    {
         "(SELECT CASE WHEN COUNT(DISTINCT pep.MODIFIED_SEQUENCE)=1 THEN MIN(pep.MODIFIED_SEQUENCE) ELSE NULL END FROM PEPTIDE pep JOIN PRECURSOR_PEPTIDE_MAPPING pm ON pm.PEPTIDE_ID=pep.ID WHERE pm.PRECURSOR_ID=f.PRECURSOR_ID)"
-    }else{"NULL"};
+    } else {
+        "NULL"
+    };
     let sql=format!("SELECT CAST(f.ID AS TEXT),CAST(f.PRECURSOR_ID AS TEXT),{run},CAST(f.RUN_ID AS TEXT),{pep},{charge},p.DECOY,s.RANK,s.SCORE,{q},{rt},{left},{right},{im},{im_left},{im_right}
      FROM SCORE_MS2 s JOIN FEATURE f ON f.ID=s.FEATURE_ID JOIN PRECURSOR p ON p.ID=f.PRECURSOR_ID {run_join} WHERE s.RANK=1",
       charge=optional("PRECURSOR","CHARGE","p.CHARGE")?,
@@ -544,173 +625,394 @@ fn index_osw(path:&Path,out:&Connection)->Result<(),String>{
       im=optional("FEATURE","EXP_IM","f.EXP_IM")?,
       im_left=optional("FEATURE","EXP_IM_LEFTWIDTH","f.EXP_IM_LEFTWIDTH")?,
       im_right=optional("FEATURE","EXP_IM_RIGHTWIDTH","f.EXP_IM_RIGHTWIDTH")?);
-    let mut stmt=source.prepare(&sql).map_err(|e|format!("Scored OSW schema: {e}"))?;
-    let mut rows=stmt.query([]).map_err(|e|e.to_string())?;
-    let mut count=0;
-    while let Some(r)=rows.next().map_err(|e|e.to_string())? {
-        let row=ScoredFeature {
-          feature_id:r.get(0).map_err(|e|e.to_string())?, precursor_id:r.get(1).map_err(|e|e.to_string())?,
-          run:r.get(2).map_err(|e|e.to_string())?,run_id:r.get(3).map_err(|e|e.to_string())?,
-          peptide:r.get(4).map_err(|e|e.to_string())?,
-          charge:r.get(5).map_err(|e|e.to_string())?, decoy:r.get::<_,i64>(6).map_err(|e|e.to_string())?!=0,
-          rank:1,score:finite(r.get(8).map_err(|e|e.to_string())?),
-          q_value:q_value(r.get(9).map_err(|e|e.to_string())?),
-          rt:finite(r.get(10).map_err(|e|e.to_string())?),
-          rt_left:finite(r.get(11).map_err(|e|e.to_string())?),
-          rt_right:finite(r.get(12).map_err(|e|e.to_string())?),
-          im_apex:finite(r.get(13).map_err(|e|e.to_string())?),
-          im_left:finite(r.get(14).map_err(|e|e.to_string())?),
-          im_right:finite(r.get(15).map_err(|e|e.to_string())?),
+    let mut stmt = source
+        .prepare(&sql)
+        .map_err(|e| format!("Scored OSW schema: {e}"))?;
+    let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
+    let mut count = 0;
+    while let Some(r) = rows.next().map_err(|e| e.to_string())? {
+        let row = ScoredFeature {
+            feature_id: r.get(0).map_err(|e| e.to_string())?,
+            precursor_id: r.get(1).map_err(|e| e.to_string())?,
+            run: r.get(2).map_err(|e| e.to_string())?,
+            run_id: r.get(3).map_err(|e| e.to_string())?,
+            peptide: r.get(4).map_err(|e| e.to_string())?,
+            charge: r.get(5).map_err(|e| e.to_string())?,
+            decoy: r.get::<_, i64>(6).map_err(|e| e.to_string())? != 0,
+            rank: 1,
+            score: finite(r.get(8).map_err(|e| e.to_string())?),
+            q_value: q_value(r.get(9).map_err(|e| e.to_string())?),
+            rt: finite(r.get(10).map_err(|e| e.to_string())?),
+            rt_left: finite(r.get(11).map_err(|e| e.to_string())?),
+            rt_right: finite(r.get(12).map_err(|e| e.to_string())?),
+            im_apex: finite(r.get(13).map_err(|e| e.to_string())?),
+            im_left: finite(r.get(14).map_err(|e| e.to_string())?),
+            im_right: finite(r.get(15).map_err(|e| e.to_string())?),
         };
-        insert_index(out,&row)?;
-        count+=1;
-        if count>MAX_ROWS {return Err("OSW rank-1 feature index exceeds safety limit".into());}
+        insert_index(out, &row)?;
+        count += 1;
+        if count > MAX_ROWS {
+            return Err("OSW rank-1 feature index exceeds safety limit".into());
+        }
     }
-    if count==0{return Err("OSW contains no rank-1 scored candidates".into());}
+    if count == 0 {
+        return Err("OSW contains no rank-1 scored candidates".into());
+    }
+    // Attach library sequence/protein metadata once per precursor, never by
+    // inferring a sequence from a modified display string.
+    let mapping = osw_column(&source, "PRECURSOR_PEPTIDE_MAPPING", "PEPTIDE_ID")?
+        && osw_column(&source, "PRECURSOR_PEPTIDE_MAPPING", "PRECURSOR_ID")?
+        && osw_column(&source, "PEPTIDE", "ID")?;
+    if mapping {
+        let unmodified = if osw_column(&source, "PEPTIDE", "UNMODIFIED_SEQUENCE")? {
+            "CASE WHEN COUNT(DISTINCT pep.UNMODIFIED_SEQUENCE)=1 THEN MIN(pep.UNMODIFIED_SEQUENCE) END"
+        } else {
+            "NULL"
+        };
+        let modified = if osw_column(&source, "PEPTIDE", "MODIFIED_SEQUENCE")? {
+            "CASE WHEN COUNT(DISTINCT pep.MODIFIED_SEQUENCE)=1 THEN MIN(pep.MODIFIED_SEQUENCE) END"
+        } else {
+            "NULL"
+        };
+        let sql=format!("SELECT CAST(pm.PRECURSOR_ID AS TEXT),{unmodified},{modified} FROM PRECURSOR_PEPTIDE_MAPPING pm JOIN PEPTIDE pep ON pep.ID=pm.PEPTIDE_ID GROUP BY pm.PRECURSOR_ID");
+        let mut stmt = source.prepare(&sql).map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            let (id, unmodified, modified) = row.map_err(|e| e.to_string())?;
+            out.execute(
+                "INSERT OR REPLACE INTO precursor_labels VALUES (?1,?2,?3)",
+                rusqlite::params![id, unmodified, modified],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        if [
+            ("PEPTIDE_PROTEIN_MAPPING", "PEPTIDE_ID"),
+            ("PEPTIDE_PROTEIN_MAPPING", "PROTEIN_ID"),
+            ("PROTEIN", "ID"),
+            ("PROTEIN", "PROTEIN_ACCESSION"),
+        ]
+        .iter()
+        .map(|(table, col)| osw_column(&source, table, col))
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .all(|v| v)
+        {
+            let mut stmt=source.prepare("SELECT DISTINCT CAST(pm.PRECURSOR_ID AS TEXT),prot.PROTEIN_ACCESSION FROM PRECURSOR_PEPTIDE_MAPPING pm JOIN PEPTIDE_PROTEIN_MAPPING ppm ON ppm.PEPTIDE_ID=pm.PEPTIDE_ID JOIN PROTEIN prot ON prot.ID=ppm.PROTEIN_ID WHERE prot.PROTEIN_ACCESSION IS NOT NULL AND prot.PROTEIN_ACCESSION<>''")
+                .map_err(|e|e.to_string())?;
+            let rows = stmt
+                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                .map_err(|e| e.to_string())?;
+            for row in rows {
+                let (id, accession) = row.map_err(|e| e.to_string())?;
+                out.execute(
+                    "INSERT OR IGNORE INTO precursor_proteins VALUES (?1,?2)",
+                    rusqlite::params![id, accession],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+        }
+    }
     Ok(())
 }
 
-fn field_string(field:&Field)->Option<String>{
-    match field {Field::Str(s)=>Some(s.clone()),_=>None}
+fn field_string(field: &Field) -> Option<String> {
+    match field {
+        Field::Str(s) => Some(s.clone()),
+        _ => None,
+    }
 }
-fn optional_field_num(cols:&[(&str,&Field)],name:&str)->Option<f64>{column(cols,name).and_then(field_number).and_then(|v|finite(Some(v)))}
-fn optional_field_text(cols:&[(&str,&Field)],name:&str)->Option<String>{column(cols,name).and_then(field_string)}
+// OpenMS allows a scalar accession string or a Parquet list of strings.
+// Never count a concatenated list as one protein.
+fn accession_labels(field: &Field) -> Vec<String> {
+    let items = match field {
+        Field::Str(value) => vec![value.clone()],
+        Field::ListInternal(values) => values.elements().iter().filter_map(field_string).collect(),
+        _ => Vec::new(),
+    };
+    items
+        .into_iter()
+        .flat_map(|item| {
+            if item.starts_with('[') {
+                // Some producers encode the optional list as a JSON string.
+                if let Ok(parsed) = serde_json::from_str::<Vec<String>>(&item) {
+                    return parsed;
+                }
+                return Vec::new(); // Malformed metadata must not become an invented accession.
+            }
+            item.split([';', ','])
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+fn optional_field_num(cols: &[(&str, &Field)], name: &str) -> Option<f64> {
+    column(cols, name)
+        .and_then(field_number)
+        .and_then(|v| finite(Some(v)))
+}
+fn optional_field_text(cols: &[(&str, &Field)], name: &str) -> Option<String> {
+    column(cols, name).and_then(field_string)
+}
 
-fn index_oswpq(path:&Path,out:&Connection)->Result<(),String>{
-    let mut archive=zip::ZipArchive::new(File::open(path).map_err(|e|e.to_string())?)
-      .map_err(|e|format!("OSWPQ cannot be opened: {e}"))?;
-    let scratch=tempfile::tempdir().map_err(|e|e.to_string())?;
-    let library=extract_member(&mut archive,"library/precursors.parquet",scratch.path())?;
+fn index_oswpq(path: &Path, out: &Connection) -> Result<(), String> {
+    let mut archive = zip::ZipArchive::new(File::open(path).map_err(|e| e.to_string())?)
+        .map_err(|e| format!("OSWPQ cannot be opened: {e}"))?;
+    let scratch = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let library = extract_member(&mut archive, "library/precursors.parquet", scratch.path())?;
     // Modified sequences belong to the library precursor, not to run features.
-    let mut precursor:HashMap<i64,(bool,Option<i64>,Option<String>)>=HashMap::new();
-    parquet_rows(&library,|cols|{
-        let id=column(cols,"precursor_id").and_then(field_integer).ok_or("Missing library precursor_id")?;
-        let decoy=column(cols,"decoy").and_then(field_integer).ok_or("Missing library decoy")?!=0;
-        let charge=column(cols,"charge").or_else(||column(cols,"precursor_charge")).and_then(field_integer);
-        let peptide=optional_field_text(cols,"modified_sequence").filter(|v|!v.is_empty());
-        precursor.insert(id,(decoy,charge,peptide));
+    let mut precursor: HashMap<i64, (bool, Option<i64>, Option<String>)> = HashMap::new();
+    parquet_rows(&library, |cols| {
+        let id = column(cols, "precursor_id")
+            .and_then(field_integer)
+            .ok_or("Missing library precursor_id")?;
+        let decoy = column(cols, "decoy")
+            .and_then(field_integer)
+            .ok_or("Missing library decoy")?
+            != 0;
+        let charge = column(cols, "charge")
+            .or_else(|| column(cols, "precursor_charge"))
+            .and_then(field_integer);
+        let peptide = optional_field_text(cols, "modified_sequence").filter(|v| !v.is_empty());
+        let unmodified = optional_field_text(cols, "unmodified_sequence").filter(|v| !v.is_empty());
+        out.execute(
+            "INSERT OR REPLACE INTO precursor_labels VALUES (?1,?2,?3)",
+            rusqlite::params![id.to_string(), unmodified, peptide],
+        )
+        .map_err(|e| e.to_string())?;
+        if let Some(field) = column(cols, "protein_accessions") {
+            for protein in accession_labels(field) {
+                out.execute(
+                    "INSERT OR IGNORE INTO precursor_proteins VALUES (?1,?2)",
+                    rusqlite::params![id.to_string(), protein],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+        }
+        precursor.insert(id, (decoy, charge, peptide));
         Ok(())
     })?;
     // The feature partition stores run_id; its filename is resolved from the
     // authoritative run metadata. Keep numeric IDs for exact trace matching.
-    let mut runs:HashMap<i64,String>=HashMap::new();
-    if archive.file_names().any(|n|n=="runs/runs.parquet") {
-        let file=extract_member(&mut archive,"runs/runs.parquet",scratch.path())?;
-        parquet_rows(&file,|cols|{
-            if let (Some(id),Some(name))=(column(cols,"run_id").and_then(field_integer),
-              optional_field_text(cols,"filename").filter(|v|!v.trim().is_empty())) {
-                runs.insert(id,name);
+    let mut runs: HashMap<i64, String> = HashMap::new();
+    if archive.file_names().any(|n| n == "runs/runs.parquet") {
+        let file = extract_member(&mut archive, "runs/runs.parquet", scratch.path())?;
+        parquet_rows(&file, |cols| {
+            if let (Some(id), Some(name)) = (
+                column(cols, "run_id").and_then(field_integer),
+                optional_field_text(cols, "filename").filter(|v| !v.trim().is_empty()),
+            ) {
+                runs.insert(id, name);
             }
             Ok(())
         })?;
-        fs::remove_file(file).map_err(|e|e.to_string())?;
+        fs::remove_file(file).map_err(|e| e.to_string())?;
     }
-    let names:Vec<String>=archive.file_names().filter(|n|n.starts_with("runs/")&&n.ends_with("/features.parquet")).map(str::to_owned).collect();
-    if names.is_empty()||names.len()>256{return Err("Expected 1–256 OSWPQ runs/*/features.parquet members".into());}
-    let mut count=0usize;
+    let names: Vec<String> = archive
+        .file_names()
+        .filter(|n| n.starts_with("runs/") && n.ends_with("/features.parquet"))
+        .map(str::to_owned)
+        .collect();
+    if names.is_empty() || names.len() > 256 {
+        return Err("Expected 1–256 OSWPQ runs/*/features.parquet members".into());
+    }
+    let mut count = 0usize;
     for name in names {
-        let feature=extract_member(&mut archive,&name,scratch.path())?;
-        parquet_rows(&feature,|cols|{
-            if column(cols,"score_ms2_peak_group_rank").and_then(field_integer)!=Some(1){return Ok(());}
-            let precursor_id=column(cols,"precursor_id").and_then(field_integer).ok_or("Scored Parquet row lacks precursor_id")?;
-            let (decoy,charge,peptide)=precursor.get(&precursor_id).ok_or("Scored Parquet precursor has no library target/decoy label")?;
-            let feature_id=column(cols,"feature_id").and_then(field_integer).ok_or("Scored Parquet row lacks feature_id")?;
-            let partition_id=name.trim_start_matches("runs/run_id=").trim_end_matches("/features.parquet");
-            let numeric_run=column(cols,"run_id").and_then(field_integer)
-                .or_else(||partition_id.parse::<i64>().ok());
-            let run_id=numeric_run.map(|id|id.to_string())
-                .unwrap_or_else(||format!("partition:{partition_id}"));
-            let run=optional_field_text(cols,"filename").filter(|v|!v.trim().is_empty())
-                .or_else(||numeric_run.and_then(|id|runs.get(&id).cloned()))
-                .unwrap_or_else(||run_id.clone());
-            let row=ScoredFeature{
-                feature_id:feature_id.to_string(),precursor_id:precursor_id.to_string(),run,run_id,
-                peptide:peptide.clone(),charge:*charge,decoy:*decoy,rank:1,
-                score:optional_field_num(cols,"score_ms2_score"),
-                q_value:q_value(optional_field_num(cols,"score_ms2_qvalue")),
-                rt:optional_field_num(cols,"exp_rt"),rt_left:optional_field_num(cols,"left_width"),
-                rt_right:optional_field_num(cols,"right_width"),
-                im_apex:optional_field_num(cols,"exp_im"),
-                im_left:optional_field_num(cols,"exp_im_leftwidth"),
-                im_right:optional_field_num(cols,"exp_im_rightwidth"),
+        let feature = extract_member(&mut archive, &name, scratch.path())?;
+        parquet_rows(&feature, |cols| {
+            if column(cols, "score_ms2_peak_group_rank").and_then(field_integer) != Some(1) {
+                return Ok(());
+            }
+            let precursor_id = column(cols, "precursor_id")
+                .and_then(field_integer)
+                .ok_or("Scored Parquet row lacks precursor_id")?;
+            let (decoy, charge, peptide) = precursor
+                .get(&precursor_id)
+                .ok_or("Scored Parquet precursor has no library target/decoy label")?;
+            let feature_id = column(cols, "feature_id")
+                .and_then(field_integer)
+                .ok_or("Scored Parquet row lacks feature_id")?;
+            let partition_id = name
+                .trim_start_matches("runs/run_id=")
+                .trim_end_matches("/features.parquet");
+            let numeric_run = column(cols, "run_id")
+                .and_then(field_integer)
+                .or_else(|| partition_id.parse::<i64>().ok());
+            let run_id = numeric_run
+                .map(|id| id.to_string())
+                .unwrap_or_else(|| format!("partition:{partition_id}"));
+            let run = optional_field_text(cols, "filename")
+                .filter(|v| !v.trim().is_empty())
+                .or_else(|| numeric_run.and_then(|id| runs.get(&id).cloned()))
+                .unwrap_or_else(|| run_id.clone());
+            let row = ScoredFeature {
+                feature_id: feature_id.to_string(),
+                precursor_id: precursor_id.to_string(),
+                run,
+                run_id,
+                peptide: peptide.clone(),
+                charge: *charge,
+                decoy: *decoy,
+                rank: 1,
+                score: optional_field_num(cols, "score_ms2_score"),
+                q_value: q_value(optional_field_num(cols, "score_ms2_qvalue")),
+                rt: optional_field_num(cols, "exp_rt"),
+                rt_left: optional_field_num(cols, "left_width"),
+                rt_right: optional_field_num(cols, "right_width"),
+                im_apex: optional_field_num(cols, "exp_im"),
+                im_left: optional_field_num(cols, "exp_im_leftwidth"),
+                im_right: optional_field_num(cols, "exp_im_rightwidth"),
             };
-            insert_index(out,&row)?;
-            count+=1;
-            if count>MAX_ROWS{return Err("OSWPQ rank-1 feature index exceeds safety limit".into());}
+            insert_index(out, &row)?;
+            count += 1;
+            if count > MAX_ROWS {
+                return Err("OSWPQ rank-1 feature index exceeds safety limit".into());
+            }
             Ok(())
         })?;
-        fs::remove_file(feature).map_err(|e|e.to_string())?;
+        fs::remove_file(feature).map_err(|e| e.to_string())?;
     }
-    if count==0{return Err("OSWPQ contains no rank-1 scored candidates".into());}
+    if count == 0 {
+        return Err("OSWPQ contains no rank-1 scored candidates".into());
+    }
     Ok(())
 }
 
-fn scored_index(path:&Path)->Result<Connection,String>{
+fn scored_index(path: &Path) -> Result<Connection, String> {
     valid_workflow_path(path)?;
     // ponytail: serialize index builds inside one GUI process. Concurrent FDR
     // and table requests must not both decompress and publish the same archive.
     static BUILD_MUTEX: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
-    let mutex=BUILD_MUTEX.get_or_init(||std::sync::Mutex::new(()));
-    let _guard=mutex.lock().map_err(|e|format!("Scored index lock: {e}"))?;
-    let cache=source_index_path(path)?;
+    let mutex = BUILD_MUTEX.get_or_init(|| std::sync::Mutex::new(()));
+    let _guard = mutex
+        .lock()
+        .map_err(|e| format!("Scored index lock: {e}"))?;
+    let cache = source_index_path(path)?;
     if cache.is_file() {
-        if let Ok(conn)=Connection::open_with_flags(&cache,OpenFlags::SQLITE_OPEN_READ_ONLY) {
-            let valid=conn.query_row("PRAGMA user_version",[],|r|r.get::<_,i32>(0)).unwrap_or(0);
-            if valid==SCORE_INDEX_VERSION {return Ok(conn);}
+        if let Ok(conn) = Connection::open_with_flags(&cache, OpenFlags::SQLITE_OPEN_READ_ONLY) {
+            let valid = conn
+                .query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
+                .unwrap_or(0);
+            if valid == SCORE_INDEX_VERSION {
+                return Ok(conn);
+            }
         }
     }
     // Create privately, then atomically publish a complete indexed DB. Partial failures
     // never become a valid cache; collisions don't expose incomplete SQLite content.
-    let tmp=tempfile::Builder::new().suffix(".sqlite").tempfile_in(std::env::temp_dir()).map_err(|e|e.to_string())?;
-    let mut out=Connection::open(tmp.path()).map_err(|e|e.to_string())?;
+    let tmp = tempfile::Builder::new()
+        .suffix(".sqlite")
+        .tempfile_in(std::env::temp_dir())
+        .map_err(|e| e.to_string())?;
+    let mut out = Connection::open(tmp.path()).map_err(|e| e.to_string())?;
     create_index(&out)?;
-    let tx=out.transaction().map_err(|e|e.to_string())?;
-    if path.extension().and_then(|x|x.to_str()).is_some_and(|x|x.eq_ignore_ascii_case("oswpq")) {
-        index_oswpq(path,&tx)?;
-    } else {index_osw(path,&tx)?;}
-    tx.commit().map_err(|e|e.to_string())?;
-    out.execute_batch("CREATE INDEX scored_q ON scored(q_value); CREATE INDEX scored_ids ON scored(precursor_id,feature_id); CREATE INDEX scored_run ON scored(run); PRAGMA user_version=2;").map_err(|e|e.to_string())?;
+    let tx = out.transaction().map_err(|e| e.to_string())?;
+    if path
+        .extension()
+        .and_then(|x| x.to_str())
+        .is_some_and(|x| x.eq_ignore_ascii_case("oswpq"))
+    {
+        index_oswpq(path, &tx)?;
+    } else {
+        index_osw(path, &tx)?;
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    out.execute_batch("CREATE INDEX scored_q ON scored(q_value); CREATE INDEX scored_ids ON scored(precursor_id,feature_id); CREATE INDEX scored_run ON scored(run); CREATE INDEX scored_decoy_q ON scored(decoy,q_value); CREATE INDEX scored_score ON scored(score);").map_err(|e|e.to_string())?;
+    // Keep the schema version and its stored marker in sync for every new index.
+    out.pragma_update(None, "user_version", SCORE_INDEX_VERSION)
+        .map_err(|e| e.to_string())?;
     drop(out);
-    fs::rename(tmp.path(),&cache).map_err(|e|format!("Cannot publish scored index: {e}"))?;
-    Connection::open_with_flags(cache,OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e|e.to_string())
+    fs::rename(tmp.path(), &cache).map_err(|e| format!("Cannot publish scored index: {e}"))?;
+    Connection::open_with_flags(cache, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())
 }
 
-fn valid_decimal_id(v:&str)->bool{!v.is_empty()&&v.len()<=20&&v.bytes().all(|b|b.is_ascii_digit())}
+fn valid_decimal_id(v: &str) -> bool {
+    !v.is_empty() && v.len() <= 20 && v.bytes().all(|b| b.is_ascii_digit())
+}
 
-fn query_index(conn:&Connection,q:&ScoredQuery)->Result<ScoredPage,String>{
-    if q.limit==0||q.limit>PAGE_LIMIT||q.offset>MAX_ROWS{return Err("Use a window of 1–200 rows and a bounded offset".into());}
-    let label=q.label.as_deref().unwrap_or("all");
-    if !matches!(label,"all"|"target"|"decoy") {return Err("Invalid target/decoy filter".into());}
+fn query_index(conn: &Connection, q: &ScoredQuery) -> Result<ScoredPage, String> {
+    if q.limit == 0 || q.limit > PAGE_LIMIT || q.offset > MAX_ROWS {
+        return Err("Use a window of 1–200 rows and a bounded offset".into());
+    }
+    let label = q.label.as_deref().unwrap_or("all");
+    if !matches!(label, "all" | "target" | "decoy") {
+        return Err("Invalid target/decoy filter".into());
+    }
     // Static SQL allowlist. Query text never becomes SQL identifiers or ORDER BY.
-    let order=match q.sort.as_deref().unwrap_or("q_asc") {
-        "q_asc"=>"q_value IS NULL,q_value ASC",
-        "q_desc"=>"q_value IS NULL,q_value DESC",
-        "score_asc"=>"score IS NULL,score ASC", "score_desc"=>"score IS NULL,score DESC",
-        "run_asc"=>"run COLLATE NOCASE ASC", "run_desc"=>"run COLLATE NOCASE DESC",
-        "peptide_asc"=>"peptide IS NULL,peptide COLLATE NOCASE ASC", "peptide_desc"=>"peptide IS NULL,peptide COLLATE NOCASE DESC",
-        "feature_id_asc"=>"LENGTH(feature_id),feature_id ASC",
-        "feature_id_desc"=>"LENGTH(feature_id) DESC,feature_id DESC",
-        "precursor_id_asc"=>"LENGTH(precursor_id),precursor_id ASC",
-        "precursor_id_desc"=>"LENGTH(precursor_id) DESC,precursor_id DESC",
-        "charge_asc"=>"charge IS NULL,charge ASC", "charge_desc"=>"charge IS NULL,charge DESC",
-        "decoy_asc"=>"decoy ASC", "decoy_desc"=>"decoy DESC",
-        "rt_asc"=>"rt IS NULL,rt ASC", "rt_desc"=>"rt IS NULL,rt DESC",
-        "left_asc"=>"rt_left IS NULL,rt_left ASC", "left_desc"=>"rt_left IS NULL,rt_left DESC",
-        "right_asc"=>"rt_right IS NULL,rt_right ASC", "right_desc"=>"rt_right IS NULL,rt_right DESC",
-        _=>return Err("Unsupported scored sort order".into()),
+    let order = match q.sort.as_deref().unwrap_or("q_asc") {
+        "q_asc" => "q_value IS NULL,q_value ASC",
+        "q_desc" => "q_value IS NULL,q_value DESC",
+        "score_asc" => "score IS NULL,score ASC",
+        "score_desc" => "score IS NULL,score DESC",
+        "run_asc" => "run COLLATE NOCASE ASC",
+        "run_desc" => "run COLLATE NOCASE DESC",
+        "peptide_asc" => "peptide IS NULL,peptide COLLATE NOCASE ASC",
+        "peptide_desc" => "peptide IS NULL,peptide COLLATE NOCASE DESC",
+        "feature_id_asc" => "LENGTH(feature_id),feature_id ASC",
+        "feature_id_desc" => "LENGTH(feature_id) DESC,feature_id DESC",
+        "precursor_id_asc" => "LENGTH(precursor_id),precursor_id ASC",
+        "precursor_id_desc" => "LENGTH(precursor_id) DESC,precursor_id DESC",
+        "charge_asc" => "charge IS NULL,charge ASC",
+        "charge_desc" => "charge IS NULL,charge DESC",
+        "decoy_asc" => "decoy ASC",
+        "decoy_desc" => "decoy DESC",
+        "rt_asc" => "rt IS NULL,rt ASC",
+        "rt_desc" => "rt IS NULL,rt DESC",
+        "left_asc" => "rt_left IS NULL,rt_left ASC",
+        "left_desc" => "rt_left IS NULL,rt_left DESC",
+        "right_asc" => "rt_right IS NULL,rt_right ASC",
+        "right_desc" => "rt_right IS NULL,rt_right DESC",
+        _ => return Err("Unsupported scored sort order".into()),
     };
-    for id in [q.feature_id.as_deref(),q.precursor_id.as_deref()].into_iter().flatten() {
-        if !valid_decimal_id(id){return Err("Feature/precursor IDs must be exact decimal strings".into());}
+    for id in [q.feature_id.as_deref(), q.precursor_id.as_deref()]
+        .into_iter()
+        .flatten()
+    {
+        if !valid_decimal_id(id) {
+            return Err("Feature/precursor IDs must be exact decimal strings".into());
+        }
     }
-    for value in [q.max_q,q.min_q,q.min_score,q.max_score,q.min_rt,q.max_rt,q.min_left,q.max_left,q.min_right,q.max_right].into_iter().flatten(){
-        if !value.is_finite(){return Err("Non-finite numeric filter".into());}
+    for value in [
+        q.max_q,
+        q.min_q,
+        q.min_score,
+        q.max_score,
+        q.min_rt,
+        q.max_rt,
+        q.min_left,
+        q.max_left,
+        q.min_right,
+        q.max_right,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if !value.is_finite() {
+            return Err("Non-finite numeric filter".into());
+        }
     }
-    for value in [q.min_q,q.max_q].into_iter().flatten(){if !(0.0..=1.0).contains(&value){return Err("q-value threshold outside [0,1]".into());}}
-    let search=q.search.as_deref().unwrap_or("").trim();
-    let run=q.run.as_deref().unwrap_or("").trim();
-    let peptide=q.peptide.as_deref().unwrap_or("").trim();
-    if search.len()>256||peptide.len()>256||run.len()>512 {return Err("Text filter too long".into());}
-    let clauses="(?1='' OR instr(lower(coalesce(peptide,'')),lower(?1))>0 OR instr(lower(run),lower(?1))>0)
+    for value in [q.min_q, q.max_q].into_iter().flatten() {
+        if !(0.0..=1.0).contains(&value) {
+            return Err("q-value threshold outside [0,1]".into());
+        }
+    }
+    let search = q.search.as_deref().unwrap_or("").trim();
+    let run = q.run.as_deref().unwrap_or("").trim();
+    let peptide = q.peptide.as_deref().unwrap_or("").trim();
+    if search.len() > 256 || peptide.len() > 256 || run.len() > 512 {
+        return Err("Text filter too long".into());
+    }
+    let clauses =
+        "(?1='' OR instr(lower(coalesce(peptide,'')),lower(?1))>0 OR instr(lower(run),lower(?1))>0)
       AND (?2='' OR instr(lower(run),lower(?2))>0 OR instr(run_id,?2)>0)
       AND (?3='all' OR decoy=CASE WHEN ?3='decoy' THEN 1 ELSE 0 END)
       AND (?4 IS NULL OR q_value<=?4) AND (?5 IS NULL OR score>=?5)
@@ -724,79 +1026,242 @@ fn query_index(conn:&Connection,q:&ScoredQuery)->Result<ScoredPage,String>{
       AND (?13 IS NULL OR rt>=?13) AND (?14 IS NULL OR rt<=?14)
       AND (?15 IS NULL OR rt_left>=?15) AND (?16 IS NULL OR rt_left<=?16)
       AND (?17 IS NULL OR rt_right>=?17) AND (?18 IS NULL OR rt_right<=?18)";
-    let params=rusqlite::params![search,run,label,q.max_q,q.min_score,q.max_score,q.feature_id,q.precursor_id,
-        peptide,q.min_q,q.min_charge,q.max_charge,q.min_rt,q.max_rt,q.min_left,q.max_left,q.min_right,q.max_right];
-    let count:i64=conn.query_row(&format!("SELECT count(*) FROM scored WHERE {clauses}"),params,|r|r.get(0)).map_err(|e|e.to_string())?;
+    let params = rusqlite::params![
+        search,
+        run,
+        label,
+        q.max_q,
+        q.min_score,
+        q.max_score,
+        q.feature_id,
+        q.precursor_id,
+        peptide,
+        q.min_q,
+        q.min_charge,
+        q.max_charge,
+        q.min_rt,
+        q.max_rt,
+        q.min_left,
+        q.max_left,
+        q.min_right,
+        q.max_right
+    ];
+    let count: i64 = conn
+        .query_row(
+            &format!("SELECT count(*) FROM scored WHERE {clauses}"),
+            params,
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
     let sql=format!("SELECT feature_id,precursor_id,run,run_id,peptide,charge,decoy,rank,score,q_value,rt,rt_left,rt_right,im_apex,im_left,im_right FROM scored WHERE {clauses} ORDER BY {order},run_id ASC,feature_id ASC LIMIT ?19 OFFSET ?20");
-    let mut stmt=conn.prepare(&sql).map_err(|e|e.to_string())?;
-    let rows=stmt.query_map(rusqlite::params![search,run,label,q.max_q,q.min_score,q.max_score,q.feature_id,q.precursor_id,
-        peptide,q.min_q,q.min_charge,q.max_charge,q.min_rt,q.max_rt,q.min_left,q.max_left,q.min_right,q.max_right,
-        q.limit as i64,q.offset as i64],|r|{
-        Ok(ScoredFeature{feature_id:r.get(0)?,precursor_id:r.get(1)?,run:r.get(2)?,run_id:r.get(3)?,peptide:r.get(4)?,charge:r.get(5)?,decoy:r.get::<_,i64>(6)?!=0,rank:r.get(7)?,score:r.get(8)?,q_value:r.get(9)?,rt:r.get(10)?,rt_left:r.get(11)?,rt_right:r.get(12)?,im_apex:r.get(13)?,im_left:r.get(14)?,im_right:r.get(15)?})
-    }).map_err(|e|e.to_string())?;
-    let mut result=Vec::new();for row in rows{result.push(row.map_err(|e|e.to_string())?);}
-    Ok(ScoredPage{total:count,rows:result,offset:q.offset,source:"Stored MS2 rank-1 candidates".into()})
+    let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(
+            rusqlite::params![
+                search,
+                run,
+                label,
+                q.max_q,
+                q.min_score,
+                q.max_score,
+                q.feature_id,
+                q.precursor_id,
+                peptide,
+                q.min_q,
+                q.min_charge,
+                q.max_charge,
+                q.min_rt,
+                q.max_rt,
+                q.min_left,
+                q.max_left,
+                q.min_right,
+                q.max_right,
+                q.limit as i64,
+                q.offset as i64
+            ],
+            |r| {
+                Ok(ScoredFeature {
+                    feature_id: r.get(0)?,
+                    precursor_id: r.get(1)?,
+                    run: r.get(2)?,
+                    run_id: r.get(3)?,
+                    peptide: r.get(4)?,
+                    charge: r.get(5)?,
+                    decoy: r.get::<_, i64>(6)? != 0,
+                    rank: r.get(7)?,
+                    score: r.get(8)?,
+                    q_value: r.get(9)?,
+                    rt: r.get(10)?,
+                    rt_left: r.get(11)?,
+                    rt_right: r.get(12)?,
+                    im_apex: r.get(13)?,
+                    im_left: r.get(14)?,
+                    im_right: r.get(15)?,
+                })
+            },
+        )
+        .map_err(|e| e.to_string())?;
+    let mut result = Vec::new();
+    for row in rows {
+        result.push(row.map_err(|e| e.to_string())?);
+    }
+    Ok(ScoredPage {
+        total: count,
+        rows: result,
+        offset: q.offset,
+        source: "Stored MS2 rank-1 candidates".into(),
+    })
 }
 
-fn fdr_index(conn:&Connection)->Result<ScoredFdr,String>{
+fn label_counts(conn: &Connection, threshold: f64) -> Result<LabelCounts, String> {
+    // Use distinct target precursors meeting stored q-values. Library mappings
+    // are source-level: count each sequence/accession only once across runs.
+    let sql = "WITH accepted AS (
+        SELECT DISTINCT precursor_id FROM scored WHERE decoy=0 AND q_value<=?1
+    ) SELECT COUNT(DISTINCT l.unmodified_sequence),
+             COUNT(DISTINCT l.modified_sequence),COUNT(DISTINCT p.accession)
+        FROM accepted a LEFT JOIN precursor_labels l ON l.precursor_id=a.precursor_id
+        LEFT JOIN precursor_proteins p ON p.precursor_id=a.precursor_id";
+    let (peptides, peptidoforms, proteins): (usize, usize, usize) = conn
+        .query_row(sql, [threshold], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .map_err(|e| e.to_string())?;
+    // Absent schema metadata should be shown as unavailable, not zero IDs.
+    Ok(LabelCounts {
+        peptides: (peptides > 0).then_some(peptides),
+        peptidoforms: (peptidoforms > 0).then_some(peptidoforms),
+        proteins: (proteins > 0).then_some(proteins),
+    })
+}
+
+fn fdr_index(conn: &Connection) -> Result<ScoredFdr, String> {
     // One target identification is one distinct (run, precursor) with at least
     // one scored rank-1 candidate meeting the threshold. Duplicate rank-1 rows
     // are collapsed by their minimum *stored* q-value, never recalculated.
-    let missing_q:usize=conn.query_row("SELECT count(*) FROM scored WHERE decoy=0 AND q_value IS NULL",[],|r|r.get(0)).map_err(|e|e.to_string())?;
-    let total:i64=conn.query_row("SELECT count(*) FROM scored WHERE decoy=0",[],|r|r.get(0)).map_err(|e|e.to_string())?;
+    let missing_q: usize = conn
+        .query_row(
+            "SELECT count(*) FROM scored WHERE decoy=0 AND q_value IS NULL",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    let total: i64 = conn
+        .query_row("SELECT count(*) FROM scored WHERE decoy=0", [], |r| {
+            r.get(0)
+        })
+        .map_err(|e| e.to_string())?;
     let groups:i64=conn.query_row("SELECT count(*) FROM (SELECT 1 FROM scored WHERE decoy=0 GROUP BY run_id,precursor_id)",[],|r|r.get(0)).map_err(|e|e.to_string())?;
-    let runs:usize=conn.query_row("SELECT count(DISTINCT run_id) FROM scored",[],|r|r.get(0)).map_err(|e|e.to_string())?;
+    let runs: usize = conn
+        .query_row("SELECT count(DISTINCT run_id) FROM scored", [], |r| {
+            r.get(0)
+        })
+        .map_err(|e| e.to_string())?;
     let mut statement=conn.prepare("SELECT MIN(q_value) FROM scored WHERE decoy=0 AND q_value IS NOT NULL GROUP BY run_id,precursor_id ORDER BY 1").map_err(|e|e.to_string())?;
-    let mut ordered=statement.query([]).map_err(|e|e.to_string())?;
-    let mut next=ordered.next().map_err(|e|e.to_string())?
-        .map(|r|r.get::<_,f64>(0)).transpose().map_err(|e|e.to_string())?;
-    let mut accepted=0usize;
-    let mut points=Vec::with_capacity(201);
+    let mut ordered = statement.query([]).map_err(|e| e.to_string())?;
+    let mut next = ordered
+        .next()
+        .map_err(|e| e.to_string())?
+        .map(|r| r.get::<_, f64>(0))
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    let mut accepted = 0usize;
+    let mut points = Vec::with_capacity(201);
     // Stream sorted, grouped stored q-values. Even multi-million-row sources
     // retain only one source q-value and 201 plotted count points in RAM.
     for i in 0..=200 {
-        let threshold=i as f64/2000.0;
-        while next.is_some_and(|q|q<=threshold) {
-            accepted+=1;
-            next=ordered.next().map_err(|e|e.to_string())?
-                .map(|r|r.get::<_,f64>(0)).transpose().map_err(|e|e.to_string())?;
+        let threshold = i as f64 / 2000.0;
+        while next.is_some_and(|q| q <= threshold) {
+            accepted += 1;
+            next = ordered
+                .next()
+                .map_err(|e| e.to_string())?
+                .map(|r| r.get::<_, f64>(0))
+                .transpose()
+                .map_err(|e| e.to_string())?;
         }
-        points.push(FdrPoint{q_value:threshold,accepted});
+        points.push(FdrPoint {
+            q_value: threshold,
+            accepted,
+        });
     }
-    let (at_one,at_five,at_ten)=(points[20].accepted,points[100].accepted,points[200].accepted);
+    let (at_one, at_five, at_ten) = (
+        points[20].accepted,
+        points[100].accepted,
+        points[200].accepted,
+    );
     // No pooled threshold is implied across multiple runs/scoring contexts.
     // A score boundary is defensible only if *all* scored target rows have a
     // q-value, single-run, and the observed accepted/rejected scores separate.
-    let mut cutoff=None;
+    let mut cutoff = None;
     let mut explanation="1% score cutoff unavailable: missing q-values/scores or multiple scoring runs; only stored q-value counts are shown.".to_string();
-    let missing_score:i64=conn.query_row("SELECT count(*) FROM scored WHERE decoy=0 AND score IS NULL",[],|r|r.get(0)).map_err(|e|e.to_string())?;
-    if runs==1&&missing_q==0&&missing_score==0 {
-        let accepted:Option<f64>=conn.query_row("SELECT MIN(score) FROM scored WHERE decoy=0 AND q_value<=0.01",[],|r|r.get(0)).map_err(|e|e.to_string())?;
-        let rejected:Option<f64>=conn.query_row("SELECT MAX(score) FROM scored WHERE decoy=0 AND q_value>0.01",[],|r|r.get(0)).map_err(|e|e.to_string())?;
-        if let (Some(a),Some(b))=(accepted,rejected) {
-            if a.is_finite()&&b.is_finite()&&a>b {
-                cutoff=Some(a);
+    let missing_score: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM scored WHERE decoy=0 AND score IS NULL",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if runs == 1 && missing_q == 0 && missing_score == 0 {
+        let accepted: Option<f64> = conn
+            .query_row(
+                "SELECT MIN(score) FROM scored WHERE decoy=0 AND q_value<=0.01",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        let rejected: Option<f64> = conn
+            .query_row(
+                "SELECT MAX(score) FROM scored WHERE decoy=0 AND q_value>0.01",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if let (Some(a), Some(b)) = (accepted, rejected) {
+            if a.is_finite() && b.is_finite() && a > b {
+                cutoff = Some(a);
                 explanation="Observed minimum discriminant score of accepted targets at stored q ≤ 0.01 (single run; higher scores better).".into();
-            }else{explanation="No unique discriminant cutoff: stored q-values and score ordering overlap or have ties.".into();}
-        }else{explanation="No score cutoff: accepted and rejected scored target groups are not both present.".into();}
+            } else {
+                explanation="No unique discriminant cutoff: stored q-values and score ordering overlap or have ties.".into();
+            }
+        } else {
+            explanation =
+                "No score cutoff: accepted and rejected scored target groups are not both present."
+                    .into();
+        }
     }
-    Ok(ScoredFdr{points,count_at_1pct:at_one,count_at_5pct:at_five,count_at_10pct:at_ten,missing_q,duplicate_rank1:(total-groups).max(0) as usize,runs,score_cutoff_1pct:cutoff,cutoff_explanation:explanation})
+    Ok(ScoredFdr {
+        labels_at_1pct: label_counts(conn, 0.01)?,
+        labels_at_5pct: label_counts(conn, 0.05)?,
+        labels_at_10pct: label_counts(conn, 0.10)?,
+        points,
+        count_at_1pct: at_one,
+        count_at_5pct: at_five,
+        count_at_10pct: at_ten,
+        missing_q,
+        duplicate_rank1: (total - groups).max(0) as usize,
+        runs,
+        score_cutoff_1pct: cutoff,
+        cutoff_explanation: explanation,
+    })
 }
 
 #[command]
-pub async fn query_scored_features(query:ScoredQuery)->Result<ScoredPage,String>{
-    tokio::task::spawn_blocking(move||{
-        let conn=scored_index(Path::new(&query.path))?;
-        query_index(&conn,&query)
-    }).await.map_err(|e|format!("Scored query task: {e}"))?
+pub async fn query_scored_features(query: ScoredQuery) -> Result<ScoredPage, String> {
+    tokio::task::spawn_blocking(move || {
+        let conn = scored_index(Path::new(&query.path))?;
+        query_index(&conn, &query)
+    })
+    .await
+    .map_err(|e| format!("Scored query task: {e}"))?
 }
 
 #[command]
-pub async fn read_scored_fdr(path:String)->Result<ScoredFdr,String>{
-    tokio::task::spawn_blocking(move||{
-        let conn=scored_index(Path::new(&path))?;
+pub async fn read_scored_fdr(path: String) -> Result<ScoredFdr, String> {
+    tokio::task::spawn_blocking(move || {
+        let conn = scored_index(Path::new(&path))?;
         fdr_index(&conn)
-    }).await.map_err(|e|format!("Scored FDR task: {e}"))?
+    })
+    .await
+    .map_err(|e| format!("Scored FDR task: {e}"))?
 }
 
 #[cfg(test)]
@@ -835,9 +1300,9 @@ mod tests {
 
     #[test]
     fn osw_index_preserves_large_ids_and_includes_missing_q_and_decoys() {
-        let dir=tempfile::tempdir().unwrap();
-        let path=dir.path().join("scored.osw");
-        let source=Connection::open(&path).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("scored.osw");
+        let source = Connection::open(&path).unwrap();
         source.execute_batch(r#"
            CREATE TABLE RUN(ID INTEGER PRIMARY KEY,FILENAME TEXT);
            CREATE TABLE PRECURSOR(ID INTEGER PRIMARY KEY,DECOY INTEGER,CHARGE INTEGER);
@@ -866,71 +1331,304 @@ mod tests {
              (9007199254741001,1,0.1,NULL);
         "#).unwrap();
         drop(source);
-        let target=Connection::open_in_memory().unwrap();
+        let target = Connection::open_in_memory().unwrap();
         create_index(&target).unwrap();
-        index_osw(&path,&target).unwrap();
-        let query=ScoredQuery{
-          path:path.to_string_lossy().to_string(),offset:0,limit:2,
-          search:None,run:None,label:None,max_q:None,min_score:None,max_score:None,
-          feature_id:Some("9007199254740993".into()),precursor_id:None,sort:None,
-          min_q:None,peptide:None,min_charge:None,max_charge:None,min_rt:None,max_rt:None,
-          min_left:None,max_left:None,min_right:None,max_right:None,
+        index_osw(&path, &target).unwrap();
+        let query = ScoredQuery {
+            path: path.to_string_lossy().to_string(),
+            offset: 0,
+            limit: 2,
+            search: None,
+            run: None,
+            label: None,
+            max_q: None,
+            min_score: None,
+            max_score: None,
+            feature_id: Some("9007199254740993".into()),
+            precursor_id: None,
+            sort: None,
+            min_q: None,
+            peptide: None,
+            min_charge: None,
+            max_charge: None,
+            min_rt: None,
+            max_rt: None,
+            min_left: None,
+            max_left: None,
+            min_right: None,
+            max_right: None,
         };
-        let page=query_index(&target,&query).unwrap();
-        assert_eq!(page.total,1);
-        assert_eq!(page.rows[0].feature_id,"9007199254740993");
-        assert_eq!(page.rows[0].run,"run_5.mzML");
-        assert_eq!(page.rows[0].run_id,"5");
-        assert_eq!(page.rows[0].rt_left,Some(170.0));
-        assert_eq!(page.rows[0].im_apex,Some(1.021));
-        assert_eq!(page.rows[0].im_left,Some(1.007));
-        assert_eq!(page.rows[0].im_right,Some(1.057));
-        let mut filtered=query.clone();
-        filtered.feature_id=None;filtered.precursor_id=Some("1".into());
-        filtered.max_q=Some(0.01);filtered.sort=Some("score_desc".into());
-        assert_eq!(query_index(&target,&filtered).unwrap().total,1);
-        filtered.max_q=None;filtered.min_rt=Some(176.0);
-        assert_eq!(query_index(&target,&filtered).unwrap().total,1);
-        let summary=fdr_index(&target).unwrap();
-        assert_eq!((summary.count_at_1pct,summary.count_at_5pct,summary.count_at_10pct),(1,1,2));
-        assert_eq!(summary.duplicate_rank1,1);
-        assert_eq!(summary.missing_q,1);
-        assert_eq!(summary.score_cutoff_1pct,None);
+        let page = query_index(&target, &query).unwrap();
+        assert_eq!(page.total, 1);
+        assert_eq!(page.rows[0].feature_id, "9007199254740993");
+        assert_eq!(page.rows[0].run, "run_5.mzML");
+        assert_eq!(page.rows[0].run_id, "5");
+        assert_eq!(page.rows[0].rt_left, Some(170.0));
+        assert_eq!(page.rows[0].im_apex, Some(1.021));
+        assert_eq!(page.rows[0].im_left, Some(1.007));
+        assert_eq!(page.rows[0].im_right, Some(1.057));
+        let mut filtered = query.clone();
+        filtered.feature_id = None;
+        filtered.precursor_id = Some("1".into());
+        filtered.max_q = Some(0.01);
+        filtered.sort = Some("score_desc".into());
+        assert_eq!(query_index(&target, &filtered).unwrap().total, 1);
+        filtered.max_q = None;
+        filtered.min_rt = Some(176.0);
+        assert_eq!(query_index(&target, &filtered).unwrap().total, 1);
+        let summary = fdr_index(&target).unwrap();
+        assert_eq!(
+            (
+                summary.count_at_1pct,
+                summary.count_at_5pct,
+                summary.count_at_10pct
+            ),
+            (1, 1, 2)
+        );
+        assert_eq!(summary.duplicate_rank1, 1);
+        assert_eq!(summary.missing_q, 1);
+        assert_eq!(summary.score_cutoff_1pct, None);
+        // Regression: completed source index is reusable, not rebuilt forever.
+        let cached = scored_index(&path).unwrap();
+        assert_eq!(
+            cached
+                .query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
+                .unwrap(),
+            SCORE_INDEX_VERSION
+        );
+        assert_eq!(
+            scored_index(&path)
+                .unwrap()
+                .query_row("SELECT COUNT(*) FROM scored", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            5
+        );
     }
 
     #[test]
     fn oswpq_library_metadata_fields_come_from_precursors_and_runs() {
-        let precursor_id=Field::Long(58110);
-        let decoy=Field::Int(0);
-        let charge=Field::Int(2);
-        let peptide=Field::Str("GALQNIIPASTGAAK".into());
-        let precursor=[("precursor_id",&precursor_id),("decoy",&decoy),
-            ("charge",&charge),("modified_sequence",&peptide)];
-        assert_eq!(column(&precursor,"precursor_id").and_then(field_integer),Some(58110));
-        assert_eq!(optional_field_text(&precursor,"modified_sequence"),Some("GALQNIIPASTGAAK".into()));
-        assert_eq!(column(&precursor,"charge").and_then(field_integer),Some(2));
-        let run_id=Field::Long(7027848421607439534);
-        let filename=Field::Str("20200505_Evosep_sample.mzML".into());
-        let run=[("run_id",&run_id),("filename",&filename)];
-        assert_eq!(column(&run,"run_id").and_then(field_integer),Some(7027848421607439534));
-        assert_eq!(optional_field_text(&run,"filename"),Some("20200505_Evosep_sample.mzML".into()));
+        let precursor_id = Field::Long(58110);
+        let decoy = Field::Int(0);
+        let charge = Field::Int(2);
+        let peptide = Field::Str("GALQNIIPASTGAAK".into());
+        let precursor = [
+            ("precursor_id", &precursor_id),
+            ("decoy", &decoy),
+            ("charge", &charge),
+            ("modified_sequence", &peptide),
+        ];
+        assert_eq!(
+            column(&precursor, "precursor_id").and_then(field_integer),
+            Some(58110)
+        );
+        assert_eq!(
+            optional_field_text(&precursor, "modified_sequence"),
+            Some("GALQNIIPASTGAAK".into())
+        );
+        assert_eq!(
+            column(&precursor, "charge").and_then(field_integer),
+            Some(2)
+        );
+        let run_id = Field::Long(7027848421607439534);
+        let filename = Field::Str("20200505_Evosep_sample.mzML".into());
+        let run = [("run_id", &run_id), ("filename", &filename)];
+        assert_eq!(
+            column(&run, "run_id").and_then(field_integer),
+            Some(7027848421607439534)
+        );
+        assert_eq!(
+            optional_field_text(&run, "filename"),
+            Some("20200505_Evosep_sample.mzML".into())
+        );
         // Run feature tables do not need to repeat library peptide metadata.
-        assert_eq!(optional_field_text(&run,"modified_sequence"),None);
+        assert_eq!(optional_field_text(&run, "modified_sequence"), None);
+    }
+
+    #[test]
+    fn index_version_and_target_decoy_sort_are_consistent() {
+        assert_eq!(SCORE_INDEX_VERSION, 4);
+        assert_eq!(
+            accession_labels(&Field::Str("P12345;Q9ABC1".into())),
+            vec!["P12345", "Q9ABC1"]
+        );
+        assert_eq!(
+            accession_labels(&Field::Str("[\"P12345\",\"Q9ABC1\"]".into())),
+            vec!["P12345", "Q9ABC1"]
+        );
+        let conn = Connection::open_in_memory().unwrap();
+        create_index(&conn).unwrap();
+        for (id, decoy, score) in [
+            ("9007199254740993", false, 2.0),
+            ("9007199254740994", true, 5.0),
+            ("9007199254740995", true, 1.0),
+        ] {
+            insert_index(
+                &conn,
+                &ScoredFeature {
+                    feature_id: id.into(),
+                    precursor_id: id.into(),
+                    run: "run".into(),
+                    run_id: "1".into(),
+                    peptide: Some("PEPTIDE".into()),
+                    charge: Some(2),
+                    decoy,
+                    rank: 1,
+                    score: Some(score),
+                    q_value: Some(0.05),
+                    rt: None,
+                    rt_left: None,
+                    rt_right: None,
+                    im_apex: None,
+                    im_left: None,
+                    im_right: None,
+                },
+            )
+            .unwrap();
+        }
+        let q = ScoredQuery {
+            path: String::new(),
+            offset: 0,
+            limit: 200,
+            search: None,
+            run: None,
+            label: Some("decoy".into()),
+            max_q: None,
+            min_score: None,
+            max_score: None,
+            feature_id: None,
+            precursor_id: None,
+            sort: Some("score_desc".into()),
+            min_q: None,
+            peptide: None,
+            min_charge: None,
+            max_charge: None,
+            min_rt: None,
+            max_rt: None,
+            min_left: None,
+            max_left: None,
+            min_right: None,
+            max_right: None,
+        };
+        let page = query_index(&conn, &q).unwrap();
+        assert_eq!(page.total, 2);
+        assert!(page.rows.iter().all(|row| row.decoy));
+        assert_eq!(
+            page.rows
+                .iter()
+                .map(|row| row.score.unwrap())
+                .collect::<Vec<_>>(),
+            vec![5.0, 1.0]
+        );
+        assert_eq!(
+            query_index(
+                &conn,
+                &ScoredQuery {
+                    label: Some("target".into()),
+                    ..q
+                }
+            )
+            .unwrap()
+            .total,
+            1
+        );
+    }
+
+    #[test]
+    fn library_counts_are_distinct_and_use_stored_q_values() {
+        let conn = Connection::open_in_memory().unwrap();
+        create_index(&conn).unwrap();
+        for (id, precursor, decoy, q) in [
+            ("1", "10", false, 0.005),
+            ("2", "10", false, 0.005),
+            ("3", "11", false, 0.04),
+            ("4", "12", true, 0.001),
+        ] {
+            insert_index(
+                &conn,
+                &ScoredFeature {
+                    feature_id: id.into(),
+                    precursor_id: precursor.into(),
+                    run: "r".into(),
+                    run_id: "1".into(),
+                    peptide: None,
+                    charge: Some(2),
+                    decoy,
+                    rank: 1,
+                    score: Some(2.0),
+                    q_value: Some(q),
+                    rt: None,
+                    rt_left: None,
+                    rt_right: None,
+                    im_apex: None,
+                    im_left: None,
+                    im_right: None,
+                },
+            )
+            .unwrap();
+        }
+        for (id, unmod, modified) in [
+            ("10", "PEPTIDE", "PEPT(UniMod:35)IDE"),
+            ("11", "PEPTIDE", "PEPTIDE"),
+        ] {
+            conn.execute(
+                "INSERT INTO precursor_labels VALUES (?1,?2,?3)",
+                rusqlite::params![id, unmod, modified],
+            )
+            .unwrap();
+        }
+        for (id, protein) in [("10", "P1"), ("10", "P2"), ("11", "P1")] {
+            conn.execute(
+                "INSERT INTO precursor_proteins VALUES (?1,?2)",
+                rusqlite::params![id, protein],
+            )
+            .unwrap();
+        }
+        let at1 = label_counts(&conn, 0.01).unwrap();
+        let at5 = label_counts(&conn, 0.05).unwrap();
+        assert_eq!(
+            (at1.peptides, at1.peptidoforms, at1.proteins),
+            (Some(1), Some(1), Some(2))
+        );
+        assert_eq!(
+            (at5.peptides, at5.peptidoforms, at5.proteins),
+            (Some(1), Some(2), Some(2))
+        );
     }
 
     #[test]
     fn cutoff_is_defined_only_with_complete_non_overlapping_scores() {
-        let conn=Connection::open_in_memory().unwrap();
+        let conn = Connection::open_in_memory().unwrap();
         create_index(&conn).unwrap();
-        for (id,score,q) in [("9007199254740993",4.0,0.005),("9007199254740995",2.0,0.03)] {
-            insert_index(&conn,&ScoredFeature{
-                feature_id:id.into(),precursor_id:id.into(),run:"single".into(),run_id:"5".into(),
-                peptide:None,charge:None,decoy:false,rank:1,score:Some(score),q_value:Some(q),
-                rt:None,rt_left:None,rt_right:None,im_apex:None,im_left:None,im_right:None,
-            }).unwrap();
+        for (id, score, q) in [
+            ("9007199254740993", 4.0, 0.005),
+            ("9007199254740995", 2.0, 0.03),
+        ] {
+            insert_index(
+                &conn,
+                &ScoredFeature {
+                    feature_id: id.into(),
+                    precursor_id: id.into(),
+                    run: "single".into(),
+                    run_id: "5".into(),
+                    peptide: None,
+                    charge: None,
+                    decoy: false,
+                    rank: 1,
+                    score: Some(score),
+                    q_value: Some(q),
+                    rt: None,
+                    rt_left: None,
+                    rt_right: None,
+                    im_apex: None,
+                    im_left: None,
+                    im_right: None,
+                },
+            )
+            .unwrap();
         }
-        assert_eq!(fdr_index(&conn).unwrap().score_cutoff_1pct,Some(4.0));
-        conn.execute("UPDATE scored SET score=5 WHERE q_value>0.01",[]).unwrap();
-        assert_eq!(fdr_index(&conn).unwrap().score_cutoff_1pct,None);
+        assert_eq!(fdr_index(&conn).unwrap().score_cutoff_1pct, Some(4.0));
+        conn.execute("UPDATE scored SET score=5 WHERE q_value>0.01", [])
+            .unwrap();
+        assert_eq!(fdr_index(&conn).unwrap().score_cutoff_1pct, None);
     }
 }

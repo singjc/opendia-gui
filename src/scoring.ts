@@ -46,7 +46,9 @@ export type ScoredQuery = {
   featureId?:string;precursorId?:string;sort?:ScoredSort;
 };
 export type ScoredPage = {total:number;rows:ScoredFeature[];offset:number;source:string};
+export type LabelCounts = {peptides:number|null;peptidoforms:number|null;proteins:number|null};
 export type ScoredFdr = {
+  labelsAt1pct:LabelCounts;labelsAt5pct:LabelCounts;labelsAt10pct:LabelCounts;
   points:{qValue:number;accepted:number}[];countAt1pct:number;countAt5pct:number;
   countAt10pct:number;missingQ:number;duplicateRank1:number;runs:number;
   scoreCutoff1pct:number|null;cutoffExplanation:string;

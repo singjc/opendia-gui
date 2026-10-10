@@ -43,34 +43,49 @@ export default function ScoredCandidateTable({path,root}:{path:string;root:strin
   const [sort,setSort]=useState<ScoredSort>('q_asc');
   const [scrollTop,setScrollTop]=useState(0);
   const scrollRef=useRef<HTMLDivElement|null>(null);
-  const [data,setData]=useState<ScoredPage|null>(null);
+  const scrollTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+  const [response,setResponse]=useState<{key:string;page:ScoredPage}|null>(null);
   const [selected,setSelected]=useState<ScoredFeature|null>(null);
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState('');
   useEffect(()=>{const timer=setTimeout(()=>setDebounced(filters),250);return ()=>clearTimeout(timer);},[filters]);
+  useEffect(()=>()=>{if(scrollTimer.current!==null)clearTimeout(scrollTimer.current);},[]);
   const offset=scoredWindowOffset(scrollTop,ROW_HEIGHT);
   const query=useMemo(()=>asQuery(path,debounced,sort,offset),[path,debounced,sort,offset]);
+  const queryKey=JSON.stringify(query);
   useEffect(()=>{
     if(!path||!isTauri())return;
     let cancelled=false;
     setLoading(true);setError('');
     void invoke<ScoredPage>('query_scored_features',{query})
-      .then(result=>{if(!cancelled)setData(result);})
-      .catch(e=>{if(!cancelled){setError(String(e));setData(null);}})
+      .then(result=>{if(!cancelled)setResponse({key:queryKey,page:result});})
+      .catch(e=>{if(!cancelled){setError(String(e));setResponse(null);}})
       .finally(()=>{if(!cancelled)setLoading(false);});
     return ()=>{cancelled=true;};
-  },[query]);
-  function resetPosition(){setSelected(null);setScrollTop(0);if(scrollRef.current)scrollRef.current.scrollTop=0;}
+  },[query,queryKey]);
+  function resetPosition(){
+    if(scrollTimer.current!==null){clearTimeout(scrollTimer.current);scrollTimer.current=null;}
+    setSelected(null);setScrollTop(0);
+    if(scrollRef.current)scrollRef.current.scrollTop=0;
+  }
+  function onVirtualScroll(top:number){
+    // ponytail: do not enqueue a native SQLite query for every scrollbar step.
+    // Bounded window requests run after rapid scroll activity settles.
+    if(scrollTimer.current!==null)clearTimeout(scrollTimer.current);
+    scrollTimer.current=setTimeout(()=>{scrollTimer.current=null;setScrollTop(top);},90);
+  }
   function update<K extends keyof Filters>(key:K,value:Filters[K]){setFilters(old=>({...old,[key]:value}));resetPosition();}
   function updateRange(key:'charge'|'score'|'q'|'rt'|'left'|'right',which:keyof Range,value:string){
     setFilters(old=>({...old,[key]:{...old[key],[which]:value}}));resetPosition();
   }
   function orderBy(key:ScoredSortColumn){setSort(old=>old===`${key}_asc`?`${key}_desc`:`${key}_asc`);resetPosition();}
-  const current=data?.offset===offset&&debounced===filters;
+  // A prior page at the same offset must never be presented as a new
+  // target/decoy filter or sort result while its native query is pending.
+  const current=response?.key===queryKey&&debounced===filters;
   // Keep the known total while a new window loads to avoid a collapsing scrollbar.
-  const total=data?.total??0;
-  const shown=current?data?.rows??[]:[];
-  const above=current?data!.offset:offset;
+  const total=response?.page.total??0;
+  const shown=current?response!.page.rows:[];
+  const above=current?response!.page.offset:offset;
   const below=Math.max(0,total-above-shown.length);
   const selectedCells=selected?scoredTraceCells(selected):null;
   const range=(key:'charge'|'score'|'q'|'rt'|'left'|'right',title:string)=><div className="results-column-range">
@@ -88,7 +103,7 @@ export default function ScoredCandidateTable({path,root}:{path:string;root:strin
       <div className="results-table-header"><div><h2>All scored rank-1 candidates</h2><p>{fmt(total)} matching target and decoy candidates · complete native source</p></div><label className="results-search"><Search size={16}/><input type="search" value={filters.search} onChange={e=>update('search',e.target.value)} placeholder="Find peptide or run…" aria-label="Search scored candidates"/></label></div>
       <div className="results-filters"><button type="button" className="button secondary small-btn" onClick={()=>{setFilters(empty());setSort('q_asc');resetPosition();}}>Clear filters</button><span className="muted small">Filter beneath each column · click a header to sort</span></div>
       {error&&<p role="alert" className="alert amber">{error}</p>}
-      <div ref={scrollRef} className="results-table-scroll scored-table-scroll" onScroll={e=>setScrollTop(e.currentTarget.scrollTop)}>
+      <div ref={scrollRef} className="results-table-scroll scored-table-scroll" onScroll={e=>onVirtualScroll(e.currentTarget.scrollTop)}>
         <table className="results-table scored-table"><thead><tr>{HEADERS.map(h=><th key={h.key} aria-sort={sort===`${h.key}_asc`?'ascending':sort===`${h.key}_desc`?'descending':'none'}><button type="button" className="results-sort-button" onClick={()=>orderBy(h.key)} title={`Sort ${h.title}`}>
           {h.title}{sort===`${h.key}_asc`?<ArrowUp size={13}/>:sort===`${h.key}_desc`?<ArrowDown size={13}/>:<ArrowUpDown size={13}/>}
         </button></th>)}</tr><tr className="results-column-filters">{HEADERS.map(h=><th key={h.key}>{filterCell(h.key,h.title)}</th>)}</tr></thead>

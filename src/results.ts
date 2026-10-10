@@ -2,7 +2,7 @@
 export type ResultColumn = { kind: string; label: string; sourceIndex: number };
 export type ResultRow = { cells: string[]; run: string; q: number | null };
 export type ResultBin = { label: string; count: number };
-export type ThresholdSummary = {rows:number;peptides:number|null;proteins:number|null;runs:number};
+export type ThresholdSummary = {rows:number;sequences:number|null;peptides:number|null;proteins:number|null;runs:number};
 export type ResultData = {
   totalRows: number;
   thresholdCounts: {at1pct:ThresholdSummary;at5pct:ThresholdSummary} | null;
@@ -13,6 +13,7 @@ export type ResultData = {
   intensityBins: ResultBin[];
   qCount: number;
   intensityCount: number;
+  sequenceCount: number | null;
   peptideCount: number | null;
   proteinCount: number | null;
   malformedRows: number;
@@ -25,6 +26,7 @@ export const TABLE_LIMIT = 150_000;
 const ALIASES: Record<string, string[]> = {
   run: ['filename', 'run_id', 'run_filename', 'source_file', 'file_name', 'run'],
   peptide: ['FullPeptideName', 'modified_sequence', 'modified_peptide_sequence', 'peptide_sequence', 'Sequence', 'peptide'],
+  sequence: ['UnmodifiedSequence', 'unmodified_sequence', 'Sequence'],
   protein: ['ProteinName', 'protein_accession', 'protein_id', 'protein_accessions', 'protein'],
   q: ['m_score', 'rs_peakgroup_qvalue', 'peakgroup_qvalue', 'q_value', 'qvalue', 'q-value'],
   intensity: ['Intensity', 'aggr_Peak_Area', 'peak_area', 'ms2_area', 'area'],
@@ -74,9 +76,10 @@ export async function readResults(file: Blob, tableLimit = TABLE_LIMIT): Promise
   let columns: ResultColumn[] = [];
   const rows: ResultRow[] = [];
   const runCounts = new Map<string, number>();
+  const sequences = new Set<string>();
   const peptides = new Set<string>();
   const proteins = new Set<string>();
-  const thresholdStats = [0.01,0.05].map(()=>({rows:0,peptides:new Set<string>(),proteins:new Set<string>(),runs:new Set<string>()}));
+  const thresholdStats = [0.01,0.05].map(()=>({rows:0,sequences:new Set<string>(),peptides:new Set<string>(),proteins:new Set<string>(),runs:new Set<string>()}));
   const qCounts = new Array<number>(qLabels.length).fill(0);
   const intensityCounts = new Array<number>(intensityLabels.length).fill(0);
   let totalRows = 0, malformedRows = 0, qCount = 0, intensityCount = 0, sourceColumns = 0;
@@ -102,6 +105,7 @@ export async function readResults(file: Blob, tableLimit = TABLE_LIMIT): Promise
     const lookup = (kind: string) => indexes[kind] === undefined ? '' : cells[indexes[kind]];
     const run = lookup('run') || 'Unspecified run';
     runCounts.set(run, (runCounts.get(run) ?? 0) + 1);
+    if (lookup('sequence')) sequences.add(lookup('sequence'));
     if (lookup('peptide')) peptides.add(lookup('peptide'));
     if (lookup('protein')) proteins.add(lookup('protein'));
     const q = numberValue(lookup('q'));
@@ -113,6 +117,7 @@ export async function readResults(file: Blob, tableLimit = TABLE_LIMIT): Promise
       if(target) thresholdStats.forEach((bucket,i)=>{
         if(q>[0.01,0.05][i])return;
         bucket.rows++;
+        if(lookup('sequence'))bucket.sequences.add(lookup('sequence'));
         if(lookup('peptide'))bucket.peptides.add(lookup('peptide'));
         if(lookup('protein'))bucket.proteins.add(lookup('protein'));
         bucket.runs.add(run);
@@ -152,11 +157,12 @@ export async function readResults(file: Blob, tableLimit = TABLE_LIMIT): Promise
   return {
     totalRows, rows, columns, sourceColumns, malformedRows,
     thresholdCounts:indexes.q===undefined||qCount===0?null:{
-      at1pct:{rows:thresholdStats[0].rows,peptides:indexes.peptide===undefined?null:thresholdStats[0].peptides.size,
+      at1pct:{rows:thresholdStats[0].rows,sequences:indexes.sequence===undefined?null:thresholdStats[0].sequences.size,peptides:indexes.peptide===undefined?null:thresholdStats[0].peptides.size,
         proteins:indexes.protein===undefined?null:thresholdStats[0].proteins.size,runs:thresholdStats[0].runs.size},
-      at5pct:{rows:thresholdStats[1].rows,peptides:indexes.peptide===undefined?null:thresholdStats[1].peptides.size,
+      at5pct:{rows:thresholdStats[1].rows,sequences:indexes.sequence===undefined?null:thresholdStats[1].sequences.size,peptides:indexes.peptide===undefined?null:thresholdStats[1].peptides.size,
         proteins:indexes.protein===undefined?null:thresholdStats[1].proteins.size,runs:thresholdStats[1].runs.size},
     },
+    sequenceCount: indexes.sequence === undefined ? null : sequences.size,
     peptideCount: indexes.peptide === undefined ? null : peptides.size,
     proteinCount: indexes.protein === undefined ? null : proteins.size,
     qCount, intensityCount,

@@ -3,5 +3,5 @@
   "identifier": "trace-inspector",
   "description": "Read-only local saved traces in a separate native inspector window",
   "windows": ["trace-inspector-*"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "dialog:allow-save"]
 }

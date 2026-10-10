@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readResults, filterResultRows, sortResultRows } from '../src/results.ts';
+import { readResults, filterResultRows, sortResultRows, matchesColumnFilters } from '../src/results.ts';
 
 const fixture = new Blob(['\uFEFFfilename\tFullPeptideName\tProteinName\tm_score\tIntensity\tRT\n',
   'runA\tPEPTIDEK\tP1\t0.005\t10000\t100\n',
@@ -43,4 +43,29 @@ test('feature table sort preserves exact 64-bit identities and numeric q-value o
               {cells:['123','0.1'],run:'a',q:.1}];
   assert.deepEqual(sortResultRows(rows,columns,{kind:'featureId',direction:'asc'}).map(r=>r.cells[0]),['123','8486034102168147587','8486034102168147588']);
   assert.deepEqual(filterResultRows(rows,'','',null,2,0,columns,{kind:'q',direction:'asc'}).rows.map(r=>r.cells[1]),['0.003','0.04']);
+});
+
+
+test('column filters apply before numeric sorting and virtual slicing, with exact 64-bit IDs',()=>{
+  const columns=[
+    {kind:'featureId',label:'feature_id',sourceIndex:0},
+    {kind:'q',label:'m_score',sourceIndex:1},
+    {kind:'peptide',label:'FullPeptideName',sourceIndex:2},
+    {kind:'decoy',label:'decoy',sourceIndex:3},
+  ];
+  const rows=[
+    {cells:['9007199254740992','0.001','ABC','0'],run:'r',q:.001},
+    {cells:['9007199254740993','0.02','abcdef','0'],run:'r',q:.02},
+    {cells:['9007199254740994','0.007','ABCDEF','1'],run:'r',q:.007},
+  ];
+  const byId={featureId:{text:'9007199254740993'}};
+  assert.deepEqual(filterResultRows(rows,'','',null,20,0,columns,null,byId).rows.map(r=>r.cells[0]),['9007199254740993']);
+  const filters={q:{min:'0.005',max:'0.05'},peptide:{text:'abc'},decoy:{text:'0'}};
+  assert.deepEqual(filterResultRows(rows,'','',null,1,0,columns,{kind:'q',direction:'asc'},filters).rows.map(r=>r.cells[0]),['9007199254740993']);
+  assert.equal(matchesColumnFilters(['','0','ABC','0'],columns,{featureId:{text:'[empty]'}}),true);
+  assert.equal(matchesColumnFilters(['1','0','ABC','false'],columns,{decoy:{text:'0'}}),true);
+  assert.equal(matchesColumnFilters(['1','0','ABC','decoy'],columns,{decoy:{text:'1'}}),true);
+  assert.equal(matchesColumnFilters(['1','0','ABC',''],columns,{decoy:{text:'[empty]'}}),true);
+  assert.equal(matchesColumnFilters(['1','NaN','ABC','0'],columns,{q:{min:'0'}}),false);
+  assert.equal(matchesColumnFilters(['1','','ABC','0'],columns,{q:{min:'0'}}),false);
 });

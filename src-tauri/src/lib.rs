@@ -10,6 +10,33 @@ use runner::{
 use scoring::{discover_scoring_workflows, read_workflow_scores};
 use traces::{discover_saved_traces, read_linked_traces, read_saved_traces};
 
+/// Write only an explicitly requested SVG/PNG export to a user-chosen absolute path.
+/// No filesystem plugin with broad frontend permissions is required.
+#[tauri::command]
+fn save_plot_file(path: String, format: String, bytes: Vec<u8>) -> Result<(), String> {
+    let output = std::path::Path::new(&path);
+    if !output.is_absolute() || !output.parent().is_some_and(|p| p.is_dir()) {
+        return Err("Choose a valid absolute export destination".into());
+    }
+    let suffix = output.extension().and_then(|e| e.to_str()).unwrap_or("");
+    if !matches!(format.as_str(), "png" | "svg") || !suffix.eq_ignore_ascii_case(&format) {
+        return Err("Plot format must match the selected .svg or .png extension".into());
+    }
+    if bytes.is_empty() || bytes.len() > 20 * 1024 * 1024 {
+        return Err("Plot export must contain nonempty data under 20 MiB".into());
+    }
+    let valid = match format.as_str() {
+        "png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "svg" => std::str::from_utf8(&bytes)
+            .is_ok_and(|s| s.contains("<svg") && s.contains("</svg>")),
+        _ => false,
+    };
+    if !valid {
+        return Err("Invalid image payload".into());
+    }
+    std::fs::write(output, bytes).map_err(|e| format!("Cannot save plot: {e}"))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -30,8 +57,36 @@ pub fn run() {
             read_workflow_scores,
             read_saved_traces,
             read_linked_traces,
-            discover_saved_traces
+            discover_saved_traces,
+            save_plot_file
         ])
         .run(tauri::generate_context!())
         .expect("Error starting OpenDIA GUI");
+}
+
+#[cfg(test)]
+mod plot_export_tests {
+    use super::save_plot_file;
+
+    #[test]
+    fn saves_real_svg_and_rejects_invalid_png() {
+        let dir = tempfile::tempdir().unwrap();
+        let svg = dir.path().join("trace.svg");
+        let content = b"<svg xmlns=\"http://www.w3.org/2000/svg\"><path/></svg>";
+        save_plot_file(
+            svg.to_string_lossy().into_owned(),
+            "svg".into(),
+            content.to_vec(),
+        )
+        .unwrap();
+        assert_eq!(std::fs::read(&svg).unwrap(), content);
+        let png = dir.path().join("trace.png");
+        assert!(save_plot_file(
+            png.to_string_lossy().into_owned(),
+            "png".into(),
+            b"text".to_vec(),
+        )
+        .is_err());
+        assert!(!png.exists());
+    }
 }

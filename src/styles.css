@@ -217,3 +217,11 @@ button.qc-bar-row:hover,button.qc-bar-row.selected{background:#eaf4fc;border-rad
 .trace-figure-head{margin-bottom:7px}
 
 .linked-trace-panel-heading{display:flex;align-items:center;gap:7px}
+
+/* v13: compact per-column filters in the existing virtualized feature table. */
+.results-column-filters th{padding:5px 4px 8px;background:#f3f8fc;vertical-align:top}
+.results-column-filters input,.results-column-filters select{width:100%;min-width:90px;box-sizing:border-box;padding:5px 6px;font-size:12px;border:1px solid #c4d4e3;border-radius:5px;background:white}
+.results-column-range{display:flex;gap:4px;flex-direction:column}
+.results-column-filters input:focus-visible{outline:2px solid #2884b9;outline-offset:1px}
+
+.results-column-clear{display:block;border:0;background:none;color:#28678e;font-size:11px;padding:3px 1px;cursor:pointer}

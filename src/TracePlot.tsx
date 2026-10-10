@@ -2,6 +2,9 @@
 import {useEffect,useId,useMemo,useRef,useState} from 'react';
 import type {PointerEvent} from 'react';
 import {Activity,Eye,EyeOff,RotateCcw,ZoomIn,ZoomOut,ScanSearch,Download} from 'lucide-react';
+import {invoke,isTauri} from '@tauri-apps/api/core';
+import {save} from '@tauri-apps/plugin-dialog';
+import type {FeaturePeak} from './traceLink.ts';
 import {inspectNearest,nearestScreenPoint,restrictView} from './traceMath.ts';
 
 export type Trace={label:string;precursorId:number|null;transitionId:number|null;x:number[];y:number[]};
@@ -33,7 +36,7 @@ type Bounds={min:number;max:number};
 const clamp=(v:number,min:number,max:number)=>Math.max(min,Math.min(max,v));
 const coord=(value:number)=>Number.isFinite(value) ? Number(value.toPrecision(6)).toLocaleString(undefined,{maximumFractionDigits:6}) : '—';
 const intensity=(value:number)=>value>=1e5?value.toExponential(2):value<1?coord(value):Math.round(value).toLocaleString();
-export default function TracePlot({result,compact=false,legend,title}:{result:TraceResponse;compact?:boolean;legend?:LegendControls;title?:string}){
+export default function TracePlot({result,compact=false,legend,title,peak}:{result:TraceResponse;compact?:boolean;legend?:LegendControls;title?:string;peak?:FeaturePeak|null}){
   const traces=result.traces;
   const BOTTOM=compact?458:341;
   const HEIGHT=BOTTOM-TOP;
@@ -46,6 +49,7 @@ export default function TracePlot({result,compact=false,legend,title}:{result:Tr
   const [cursor,setCursor]=useState<{x:number;y:number;px:number;py:number}|null>(null);
   const [boxMode,setBoxMode]=useState(false);
   const [exportError,setExportError]=useState('');
+  const [exportMessage,setExportMessage]=useState('');
   const [box,setBox]=useState<{a:number;b:number}|null>(null);
   const drag=useRef<{start:number;bounds:Bounds;mode:'pan'|'box';origin:number}|null>(null);
   const svg=useRef<SVGSVGElement|null>(null);
@@ -154,7 +158,7 @@ export default function TracePlot({result,compact=false,legend,title}:{result:Tr
   async function savePlot(format:'svg'|'png'){
     const element=svg.current;if(!element)return;
     try{
-      setExportError('');
+      setExportError('');setExportMessage('');
       const clone=element.cloneNode(true) as SVGSVGElement;
       clone.setAttribute('xmlns','http://www.w3.org/2000/svg');
       const exportKeys=keys.filter(key=>!activeHidden.includes(key));
@@ -177,8 +181,23 @@ export default function TracePlot({result,compact=false,legend,title}:{result:Tr
       const data=new XMLSerializer().serializeToString(clone);
       const blob=new Blob([data],{type:'image/svg+xml;charset=utf-8'});
       const file=`opendia-${result.kind}-visible.${format}`;
+      async function writeExport(content:Blob){
+        if(isTauri()){
+          const path=await save({title:`Save ${result.kind.toUpperCase()} plot as ${format.toUpperCase()}`,defaultPath:file,
+            filters:[{name:format==='svg'?'SVG image':'PNG image',extensions:[format]}]});
+          if(!path)return;
+          // The native command writes the selected path. Browser downloads are not reliable in WebKitGTK.
+          const bytes=Array.from(new Uint8Array(await content.arrayBuffer()));
+          await invoke('save_plot_file',{path,format,bytes});
+          setExportMessage(`Saved ${path}`);
+        }else{
+          const url=URL.createObjectURL(content);
+          download(url);
+          setExportMessage('Download requested in browser.');
+        }
+      }
       function download(url:string){const anchor=document.createElement('a');anchor.href=url;anchor.download=file;document.body.append(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
-      if(format==='svg'){download(URL.createObjectURL(blob));return;}
+      if(format==='svg'){await writeExport(blob);return;}
       const url=URL.createObjectURL(blob);
       const image=new Image();
       try{await new Promise<void>((resolve,reject)=>{image.onload=()=>resolve();image.onerror=()=>reject(new Error('Cannot render SVG for PNG export'));image.src=url;});
@@ -186,7 +205,7 @@ export default function TracePlot({result,compact=false,legend,title}:{result:Tr
         const context=canvas.getContext('2d');if(!context)throw Error('Canvas unavailable');
         context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);context.drawImage(image,0,0,canvas.width,canvas.height);
         const png=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('PNG encoding failed')),'image/png'));
-        download(URL.createObjectURL(png));
+        await writeExport(png);
       }finally{URL.revokeObjectURL(url);}
     }catch(error){setExportError(String(error));}
   }
@@ -227,6 +246,13 @@ export default function TracePlot({result,compact=false,legend,title}:{result:Tr
         <text transform={`translate(16 ${TOP+HEIGHT/2}) rotate(-90)`} className="trace-axis-label" textAnchor="middle">Intensity</text>
         <text x={(LEFT+RIGHT)/2} y={viewHeight-7} textAnchor="middle" className="trace-axis-label">{axis}</text>
         <g clipPath={`url(#${clipId})`}>
+          {result.kind==='xic'&&peak&&<g aria-label="Scored feature RT boundaries">
+            <rect x={px(peak.left)} y={TOP} width={px(peak.right)-px(peak.left)} height={HEIGHT} fill="#5a99ce" fillOpacity="0.14"/>
+            <line x1={px(peak.left)} x2={px(peak.left)} y1={TOP} y2={BOTTOM} stroke="#357fac" strokeDasharray="5 4"/>
+            <line x1={px(peak.right)} x2={px(peak.right)} y1={TOP} y2={BOTTOM} stroke="#357fac" strokeDasharray="5 4"/>
+            <line x1={px(peak.apex)} x2={px(peak.apex)} y1={TOP} y2={BOTTOM} stroke="#246796" strokeWidth="1.7"/>
+            <title>{`Scored feature RT: ${peak.left}–${peak.right} s · apex ${peak.apex} s`}</title>
+          </g>}
           {lines.map(line=><polyline key={line.index} fill="none" vectorEffect="non-scaling-stroke" stroke={traceColor(ionLabel(traces[line.index].label),keys)}
             strokeWidth={highlighted===ionLabel(traces[line.index].label)?2.6:1.55} opacity={highlighted!==null&&highlighted!==ionLabel(traces[line.index].label)?0.13:1} points={line.points}/>)}
           {pointMarkers.map(item=>item.indices.map(i=><circle key={`${item.index}-${i}`} cx={px(traces[item.index].x[i])} cy={py(traces[item.index].y[i])} r={highlighted===ionLabel(traces[item.index].label)?3:2.3} fill="white" stroke={traceColor(ionLabel(traces[item.index].label),keys)} strokeWidth="1.65" opacity={highlighted!==null&&highlighted!==ionLabel(traces[item.index].label)?0.1:0.9}/>))}
@@ -242,9 +268,11 @@ export default function TracePlot({result,compact=false,legend,title}:{result:Tr
           <text x="9" y="88" fontSize="15" fill="#47627a">{observation?`Precursor: ${observation.trace.precursorId??'—'} · Transition: ${observation.trace.transitionId??'MS1'}`:'No measured point within cursor tolerance'}</text>
         </g>}
       </svg>
+      {result.kind==='xic'&&peak&&<p className="muted small">Scored feature RT {coord(peak.left)}–{coord(peak.right)} s · apex {coord(peak.apex)} s</p>}
       <div className="trace-range muted small">{coord(current.min)}–{coord(current.max)} · Wheel to zoom · {boxMode?'Drag a box to zoom':'Drag to pan'} · Click a transition to focus · Eye to hide</div>
       {!legend&&<TraceLegend traces={traces} controls={ownLegend}/>}
       {exportError&&<p className="inline-error" role="alert">{exportError}</p>}
+      {exportMessage&&<p className="muted small" role="status">{exportMessage}</p>}
     </>:<p className="muted small">No traces matched all identity constraints.</p>}
   </section>;
 }

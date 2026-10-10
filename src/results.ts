@@ -32,6 +32,12 @@ const ALIASES: Record<string, string[]> = {
   decoy: ['decoy', 'is_decoy'],
   precursorId: ['precursor_id'],
   featureId: ['feature_id'],
+  rtLeft: ['leftWidth'],
+  rtRight: ['rightWidth'],
+  imApex: ['EXP_IM'],
+  imLeft: ['IM_leftWidth'],
+  imRight: ['IM_rightWidth'],
+  score: ['d_score','discriminant_score'],
 };
 const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -141,7 +147,8 @@ export async function readResults(file: Blob, tableLimit = TABLE_LIMIT): Promise
 }
 
 export type ResultSort = {kind:string;direction:'asc'|'desc'} | null;
-const SORT_NUMERIC = new Set(['q','intensity','rt','charge','mz','decoy','precursorId','featureId']);
+export const NUMERIC_COLUMNS = new Set(['q','intensity','rt','charge','mz','rtLeft','rtRight','imApex','imLeft','imRight','score']);
+const SORT_NUMERIC = new Set([...NUMERIC_COLUMNS,'decoy','precursorId','featureId']);
 const SORT_INTEGER = new Set(['precursorId','featureId']);
 const COLLATOR = new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
 
@@ -165,8 +172,49 @@ export function sortResultRows(rows:ResultRow[],columns:ResultColumn[],sort:Resu
   });
 }
 
-export function filterResultRows(rows: ResultRow[], query: string, run: string, maxQ: number | null, limit = 100, offset = 0, columns:ResultColumn[] = [], sort:ResultSort = null) {
+export type ColumnFilter = {text?:string; min?:string; max?:string};
+export type ColumnFilters = Record<string,ColumnFilter>;
+
+/** Apply the complete filter set before sorting or choosing the visible row window. */
+export function matchesColumnFilters(cells:string[],columns:ResultColumn[],filters:ColumnFilters):boolean {
+  return columns.every((column,index)=>{
+    const filter=filters[column.kind];
+    if(!filter)return true;
+    const cell=(cells[index]??'').trim();
+    const text=(filter.text??'').trim();
+    if(text){
+      if(text==='[empty]'){
+        if(cell!=='')return false;
+      } else if(text==='[present]'){
+        if(cell==='')return false;
+      } else if(column.kind==='featureId'||column.kind==='precursorId'){
+        // Identifiers must never pass through IEEE-754 numeric conversions.
+        if(cell!==text)return false;
+      } else if(column.kind==='decoy'){
+        const label=cell.toLowerCase();
+        if(text==='0'&&!['0','false','target'].includes(label))return false;
+        if(text==='1'&&!['1','true','decoy'].includes(label))return false;
+      } else if(!cell.toLowerCase().includes(text.toLowerCase()))return false;
+    }
+    if(filter.min?.trim()||filter.max?.trim()){
+      if(!cell)return false;
+      const value=Number(cell);
+      if(!Number.isFinite(value))return false;
+      if(filter.min?.trim()){
+        const low=Number(filter.min.trim());
+        if(!Number.isFinite(low)||value<low)return false;
+      }
+      if(filter.max?.trim()){
+        const high=Number(filter.max.trim());
+        if(!Number.isFinite(high)||value>high)return false;
+      }
+    }
+    return true;
+  });
+}
+
+export function filterResultRows(rows: ResultRow[], query: string, run: string, maxQ: number | null, limit = 100, offset = 0, columns:ResultColumn[] = [], sort:ResultSort = null, columnFilters:ColumnFilters = {}) {
   const text = query.trim().toLowerCase();
-  const filtered = rows.filter(row => (!run || row.run === run) && (maxQ === null || (row.q !== null && row.q <= maxQ)) && (!text || row.cells.some(c => c.toLowerCase().includes(text))));
+  const filtered = rows.filter(row => (!run || row.run === run) && (maxQ === null || (row.q !== null && row.q <= maxQ)) && (!text || row.cells.some(c => c.toLowerCase().includes(text))) && matchesColumnFilters(row.cells,columns,columnFilters));
   return {count: filtered.length, rows: sortResultRows(filtered,columns,sort).slice(offset, offset + limit)};
 }

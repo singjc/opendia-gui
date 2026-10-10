@@ -1,3 +1,4 @@
+import {selectedFeaturePeak} from '../src/traceLink.ts';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {runKey,traceRunKey,traceRequest,traceFileForRun} from '../src/traceLink.ts';
@@ -37,4 +38,15 @@ test('64-bit OpenMS FEATURE_ID is preserved exactly for mobilogram matching',()=
   const request=traceRequest(cols,['RunA.d','PEPTIDEK','2','144','8486034102168147588']);
   assert.equal(request.request?.featureId,'8486034102168147588');
   assert.equal(JSON.parse(JSON.stringify(request.request)).featureId,'8486034102168147588');
+});
+
+
+test('selected RT peak requires exact feature, run and valid bounds; IM zero never used',()=>{
+  const columns=['run','featureId','rt','rtLeft','rtRight','imLeft','imRight'].map((kind,i)=>({kind,label:kind,sourceIndex:i}));
+  const row=['runA','9007199254740993','175.810','170.016','182.020','0','0'];
+  assert.deepEqual(selectedFeaturePeak(columns,row),{left:170.016,right:182.020,apex:175.810});
+  assert.equal(selectedFeaturePeak(columns,['runA','','175.810','170.016','182.020','0','0']),null);
+  assert.equal(selectedFeaturePeak(columns,['runA','1','175.810','0','0','0','0']),null);
+  assert.equal(selectedFeaturePeak(columns,['runA','1','175.810','176','182','0','0']),null);
+  assert.equal(selectedFeaturePeak(columns,['runA','1','NaN','170','182','0','0']),null);
 });

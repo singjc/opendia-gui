@@ -49,3 +49,20 @@ export function traceFileForRun(artifacts:TraceArtifact[], run:string, kind:'xic
   if (candidates.length>1) return {file:null,error:`Multiple ${kind.toUpperCase()} files correspond to this run; cannot select automatically.`};
   return {file:null,error:`No exact ${kind.toUpperCase()} file matches this run in the selected analysis output.`};
 }
+
+/** Feature-level RT metadata from this *exact* selected TSV row only.
+ * XIM boundaries deliberately remain disabled pending verification of IM units.
+ */
+export type FeaturePeak = {left:number;right:number;apex:number};
+export function selectedFeaturePeak(columns:ResultColumn[],cells:string[]):FeaturePeak|null {
+  const lookup=(kind:string)=>{
+    const index=columns.findIndex(c=>c.kind===kind);
+    return index<0?'':(cells[index]??'').trim();
+  };
+  if(!/^[0-9]+$/.test(lookup('featureId'))||!lookup('run'))return null;
+  const left=lookup('rtLeft'),right=lookup('rtRight'),apex=lookup('rt');
+  if(!left||!right||!apex)return null;
+  const [l,r,a]=[left,right,apex].map(Number);
+  return Number.isFinite(l)&&Number.isFinite(r)&&Number.isFinite(a)&&l>=0&&l<r&&a>=l&&a<=r
+    ?{left:l,right:r,apex:a}:null;
+}

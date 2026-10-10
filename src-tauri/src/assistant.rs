@@ -120,9 +120,10 @@ fn extract_answer(body: &[u8], local: bool) -> Result<String, String> {
 #[tauri::command]
 pub async fn assistant_chat(request: AssistantRequest) -> Result<String, String> {
     let (url, local) = checked_endpoint(&request)?;
+    let timeout_seconds = if local { 300 } else { 120 };
     let mut builder = Client::builder()
         .redirect(Policy::none()) // Never forward a bearer token to another host.
-        .timeout(Duration::from_secs(120));
+        .timeout(Duration::from_secs(timeout_seconds));
     if local {
         builder = builder.no_proxy();
     }
@@ -135,7 +136,7 @@ pub async fn assistant_chat(request: AssistantRequest) -> Result<String, String>
     }
     let mut response = outgoing.send().await.map_err(|e| {
         if e.is_timeout() {
-            "AI request timed out after 120 seconds.".to_string()
+            format!("AI request timed out after {timeout_seconds} seconds.")
         } else if local {
             "Cannot reach Ollama at 127.0.0.1:11434. Start Ollama and pull the model first."
                 .to_string()

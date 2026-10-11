@@ -248,9 +248,9 @@ pub async fn assistant_ollama_pull(model: String) -> Result<(), String> {
         .await
         .map_err(|e| {
             if e.is_timeout() {
-                "Ollama download exceeded 60 minutes.".into()
+                String::from("Ollama download exceeded 60 minutes.")
             } else {
-                "Cannot reach Ollama to download the model.".into()
+                String::from("Cannot reach Ollama to download the model.")
             }
         })?;
     if !response.status().is_success() {

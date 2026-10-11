@@ -1,11 +1,11 @@
 // Portable Node test runner: compile TypeScript imports using esbuild before
 // handing generated JavaScript tests to node:test. No experimental Node flags.
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
+import { build, transform } from 'esbuild';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const testsDir = join(root, 'tests');
@@ -21,6 +21,20 @@ if (!tests.length) {
 
 const temporaryDir = await mkdtemp(join(tmpdir(), 'opendia-gui-tests-'));
 try {
+  // Catch TS/TSX syntax failures before running unit tests. The v13.12
+  // onboarding regression passed JS tests but failed Vite on malformed JSX.
+  const frontendSources = (await readdir(join(root, 'src'), { recursive: true }))
+    .filter((name) => /\.tsx?$/.test(name));
+  for (const name of frontendSources) {
+    const sourcePath = join(root, 'src', name);
+    await transform(await readFile(sourcePath, 'utf8'), {
+      loader: name.endsWith('.tsx') ? 'tsx' : 'ts',
+      sourcefile: sourcePath,
+      logLevel: 'silent',
+    });
+  }
+  console.log(`Frontend TS/TSX syntax check passed (${frontendSources.length} files).`);
+
   await build({
     entryPoints: tests,
     outdir: temporaryDir,

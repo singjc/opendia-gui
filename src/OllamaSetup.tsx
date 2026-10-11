@@ -108,7 +108,7 @@ export default function OllamaSetup({ onReady }: Props) {
         {kind === 'terminal_instructions' && <button className="button primary small-btn" type="button" onClick={() => setInstructionsOpen(value => !value)}>
           Install Ollama (Linux)…
         </button>}
-      </>}
+      </>
     </div>
     {status && (instructionsOpen || (status.executableFound && !status.serverRunning)) && <div className="ollama-setup-instructions">
       {status.platform === 'linux' ? <>

@@ -35,3 +35,11 @@ test('Markdown parses headings, lists and fenced code but does not interpret HTM
  assert.deepEqual(blocks.map(x=>x.type),['heading','bullet','number','code']);
  assert.equal(blocks[3].text,'<unsafe>');
 });
+
+test('equal minimum feature q-values produce an explicit protein tie, not a winner',()=>{
+ const r=results();
+ const evidence=proteinFeatureEvidence(r);
+ assert.match(evidence,/2 distinct protein label\(s\) TIED/);
+ assert.match(evidence,/No single most-significant protein/);
+ assert.match(evidence,/alphabetically/i);
+});

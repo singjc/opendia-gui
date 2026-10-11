@@ -321,3 +321,15 @@ button.qc-bar-row:hover,button.qc-bar-row.selected{background:#eaf4fc;border-rad
 .assistant-permission-dialog p{line-height:1.6;font-size:13px}
 .assistant-permission-dialog pre{max-height:35vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f7fb;padding:14px;border-radius:7px;font-size:11px}
 .assistant-permission-dialog .assistant-actions{justify-content:flex-end;margin-top:18px}
+
+/* v13.8: fixed-source public biology evidence, separate from private analysis data */
+.assistant-biology{margin-top:16px;border-top:1px solid #e3edf5;padding-top:12px}
+.assistant-biology-fields{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin:10px 0}
+.assistant-biology-fields label{display:flex;flex:1 1 190px;min-width:140px;flex-direction:column;gap:4px;font-size:12px;font-weight:650}
+.assistant-biology-fields input,.assistant-biology-fields select{width:100%}
+.assistant-biology-evidence{background:#f3f8fc;border:1px solid #cbdfea;border-radius:8px;padding:12px;margin:10px 0}
+.assistant-biology-evidence-head{display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap;font-size:12px}
+.assistant-biology-evidence-head label{display:flex;align-items:center;gap:5px;font-weight:400}
+.assistant-biology-evidence pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:230px;overflow:auto;font-size:11px}
+.assistant-biology-links{display:flex;flex-wrap:wrap;gap:12px;font-size:11px}
+.assistant-partial{border-style:dashed}

@@ -1,4 +1,5 @@
 import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {TOUR_ORDER,TOURS,tourFor,fullTour,tourPopupPosition} from '../src/guidedTour.ts';
@@ -33,9 +34,20 @@ test('popup stays inside the viewport near chart edges',()=>{
 
 
 test('tour targets are anchored in existing UI or use explicitly conditional controls',()=>{
-  const sources=['App.tsx','ResultsExplorer.tsx','ChromatogramViewer.tsx','AssistantWorkspace.tsx','ScoredCandidateTable.tsx']
-    .map(name=>readFileSync(new URL(`../src/${name}`,import.meta.url),'utf8')).join('\n');
+  const sources=['App.tsx','ResultsExplorer.tsx','ChromatogramViewer.tsx','AssistantWorkspace.tsx','OllamaSetup.tsx','ScoredCandidateTable.tsx']
+    .map(name=>readFileSync(join(process.cwd(),'src',name),'utf8')).join('\n');
   for(const step of fullTour()){
     assert.ok(sources.includes(`data-tour="${step.target}"`) || step.target.startsWith('nav-'),step.target);
   }
+});
+
+
+test('guided tour CSS preserves the existing application theme',()=>{
+  // Tests run from temporary bundled JS; project files are rooted at cwd.
+  const css=readFileSync(join(process.cwd(),'src','styles.css'),'utf8');
+  for(const selector of [':root{','.shell{','.sidebar{','.topbar{','.work-card{','.tour-layer{','.tour-popup{']) {
+    assert.ok(css.includes(selector),`Missing application or tutorial style: ${selector}`);
+  }
+  assert.ok(!css.includes('export default function GuidedTour'), 'TSX was accidentally written into the stylesheet');
+  assert.ok(!css.includes("import {useEffect"), 'Stylesheet contains a TypeScript import');
 });

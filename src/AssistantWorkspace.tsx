@@ -7,6 +7,7 @@ import type { ResultData } from './results.ts';
 import { buildAssistantContext, validateAssistantMessages, type AssistantContextOptions, type AssistantMessage, type AssistantProvider } from './assistant.ts';
 import { assistantRequestContext, proteinFeatureEvidence, type EvidencePolicy } from './assistantEvidence.ts';
 import AssistantMarkdown from './AssistantMarkdown.tsx';
+import OllamaSetup from './OllamaSetup.tsx';
 import { planBiologyLookup } from './assistantBiologyPlan.ts';
 
 type Props = {config:AnalysisConfig; status:string; result:ResultData|null; logs:string[]};
@@ -194,6 +195,7 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
           <label className="assistant-key">API key (this session only)<input aria-label="AI API key" type="password" autoComplete="off" spellCheck={false} value={apiKey} disabled={pending} onChange={e=>setApiKey(e.target.value)} placeholder="Bearer token"/></label>
         </>}
       </div>
+      {provider==='ollama'&&<OllamaSetup onReady={()=>{void refreshModels();}}/>}
       {provider==='ollama'&&<div className="assistant-output-setting" data-tour="assistant-output"><label>Response length
         <select aria-label="Ollama response length" value={maxOutputTokens} disabled={pending||pulling} onChange={e=>setMaxOutputTokens(Number(e.target.value) as 512|1024|2048)}>
           <option value={512}>Brief (512 tokens)</option>

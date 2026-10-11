@@ -40,6 +40,7 @@ export const TOURS: Record<TourTab, TourStep[]> = {
   ],
   Assistant: [
     {tab:'Assistant',target:'assistant-model',title:'1. Select an AI provider and model',description:'Choose an installed Ollama model or a configured HTTPS model provider. Ollama models can be discovered locally and downloaded after confirmation.'},
+    {tab:'Assistant',target:'assistant-ollama-install',title:'Set up optional local Ollama',description:'Check whether Ollama is installed and running. Download it from the official website; Windows and macOS use native installers, while Linux installation requires an explicit terminal command.',note:'Installers run only after user confirmation, and no system-wide software is installed silently.'},
     {tab:'Assistant',target:'assistant-output',title:'2. Control answer length',description:'For Ollama, choose a brief, standard or detailed response. Longer generated answers require more time; model output is not a verified scientific measurement.'},
     {tab:'Assistant',target:'assistant-context',title:'3. Share only approved context',description:'Opt in to analysis settings, Results summaries, logs or bounded record evidence. The context preview shows the information provided to the model.'},
     {tab:'Assistant',target:'assistant-permission',title:'Authorise record-level evidence',description:'Choose Strict, Ask each time, or Allow read-only for the current session. Only bounded loaded Results TSV evidence is available; there is no unrestricted file or command access.'},

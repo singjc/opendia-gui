@@ -1,12 +1,16 @@
 mod assistant;
 mod biology;
 mod numpress;
+mod ollama_setup;
 mod runner;
 mod scoring;
 mod traces;
 
 use assistant::{assistant_chat, assistant_ollama_models, assistant_ollama_pull};
 use biology::assistant_biology_lookup;
+use ollama_setup::{
+    ollama_setup_open_official, ollama_setup_open_selected_installer, ollama_setup_status,
+};
 use runner::{
     cancel_analysis, discover_result_artifacts, export_log, get_bundled_opendia, get_opendia_help,
     load_manifest, load_profile, read_result_artifact, save_profile, start_analysis, AppState,
@@ -71,7 +75,10 @@ pub fn run() {
             assistant_chat,
             assistant_ollama_models,
             assistant_ollama_pull,
-            assistant_biology_lookup
+            assistant_biology_lookup,
+            ollama_setup_status,
+            ollama_setup_open_official,
+            ollama_setup_open_selected_installer
         ])
         .run(tauri::generate_context!())
         .expect("Error starting OpenDIA GUI");

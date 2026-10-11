@@ -241,8 +241,8 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
   const changeRun=(value:string)=>{setRun(value);setTableScrollTop(0);setSelected(null);};
   const matrix=matrices[level];
   return <div className="content results-content">
-    <div className="page-head"><div><p className="eyebrow">RESULTS EXPLORER</p><h1>Identification and quantification QC</h1><p>Filtered identifications and run-level matrix quality control, linked to your analyses.</p></div>
-      <div className="results-import">
+    <div className="page-head" data-tour="results-content"><div><p className="eyebrow">RESULTS EXPLORER</p><h1>Identification and quantification QC</h1><p>Filtered identifications and run-level matrix quality control, linked to your analyses.</p></div>
+      <div className="results-import" data-tour="results-import">
         {isTauri()&&<button type="button" className="button secondary" disabled={busy} onClick={()=>void chooseOutputFolder()}><FolderOpen size={16}/> Open output folder</button>}
         <button type="button" className="button secondary" disabled={busy} onClick={()=>resultInput.current?.click()}><FileText size={16}/> Results TSV</button>
         <select aria-label="Matrix level for manual import" value={manualMatrixLevel} onChange={e=>setManualMatrixLevel(e.target.value as MatrixLevel)}><option value="protein">Protein</option><option value="peptide">Peptide</option></select>
@@ -259,7 +259,7 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
       <label>Quantification matrix <select value="" onChange={e=>{const artifact=artifacts.find(a=>a.path===e.target.value);if(artifact)void loadFromArtifact(artifact);}}><option value="">Load a matrix…</option>{artifacts.filter(a=>a.kind!=='results').map(a=><option key={a.path} value={a.path}>{a.name}</option>)}</select></label></div>}
     {!data && !matrices.peptide && !matrices.protein && !scoreQc && !busy && <section className="work-card results-empty"><FileText size={32}/><h2>No TSV outputs loaded</h2><p>Completed analyses automatically link to this workspace. You can also choose an output directory, a filtered <code>*.results.tsv</code> or a peptide/protein quantification matrix TSV.</p></section>}
     <div className="score-section">
-      <div className="score-section-controls"><div><h2>Unfiltered score QC</h2><p>Target–decoy evidence from a scored OSW or OSWPQ, independent of the filtered results TSV.</p></div><div className="score-input-actions">
+      <div className="score-section-controls" data-tour="results-score"><div><h2>Unfiltered score QC</h2><p>Target–decoy evidence from a scored OSW or OSWPQ, independent of the filtered results TSV.</p></div><div className="score-input-actions">
         {scoreFiles.length>0&&<select aria-label="Select scoring workflow" value={scorePath} onChange={e=>void loadWorkflow(e.target.value)}><option value="">Select preserved workflow…</option>{scoreFiles.map(f=><option key={f.path} value={f.path}>{f.name} · {f.path}</option>)}</select>}
         <button type="button" className="button secondary" disabled={scoreBusy} onClick={()=>void chooseWorkflow()}><FolderOpen size={16}/> Open OSW / OSWPQ</button>
       </div></div>
@@ -270,7 +270,7 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
         {scoredFdr?<FdrCurve data={scoredFdr}/>:<section className="work-card fdr-qc-card" aria-live="polite"><h2>Target IDs versus FDR threshold</h2><p className="muted small">{fdrBusy?'Loading stored MS2 q-values from the scored workflow…':fdrError?`FDR summary unavailable: ${fdrError}`:'No stored q-value summary available.'}</p></section>}
       </div>:<p className="results-scoring-note">No scored intermediate loaded. Select an OSW or OSWPQ containing post-Percolator rank-1 scores. Intermediate files must be retained by the analysis; an extraction-only OSW may contain no scored features.</p>}
     </div>
-    {(scoreQc||data)&&<div className="feature-source-toolbar">
+    {(scoreQc||data)&&<div className="feature-source-toolbar" data-tour="results-source">
       <label htmlFor="feature-table-source"><strong>Feature table source</strong></label>
       <select id="feature-table-source" value={scoreQc?tableSource:'exported'} onChange={e=>{setTableSource(e.target.value as 'scored'|'exported');setSelected(null);}}>
         {scoreQc&&<option value="scored">All scored rank-1 candidates (OSW/OSWPQ)</option>}
@@ -323,7 +323,7 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
         <section className="work-card results-plot"><div className="results-plot-title"><BarChart3 size={18}/><div><h2>Exported positive feature intensities</h2><p>Histogram by log₁₀ decade; y-axis = all exported feature rows</p></div></div>{data.intensityCount?<Histogram bins={data.intensityBins}/>:<p className="muted small">No positive intensity column.</p>}</section>
       </div>
 
-      {(!scoreQc||tableSource==='exported')&&<section className="work-card results-table-card"><div className="results-table-header"><div><h2>Exported identification feature table</h2><p>{fmt(filtered.count)} matching rows{data.rows.length<data.totalRows?' in searchable subset':''}</p></div><label className="results-search"><Search size={16}/><input type="search" value={query} onChange={e=>{setQuery(e.target.value);setTableScrollTop(0);setSelected(null);}} placeholder="Find peptide, protein, run…" aria-label="Search identification rows"/></label></div>
+      {(!scoreQc||tableSource==='exported')&&<section className="work-card results-table-card" data-tour="results-table"><div className="results-table-header"><div><h2>Exported identification feature table</h2><p>{fmt(filtered.count)} matching rows{data.rows.length<data.totalRows?' in searchable subset':''}</p></div><label className="results-search"><Search size={16}/><input type="search" value={query} onChange={e=>{setQuery(e.target.value);setTableScrollTop(0);setSelected(null);}} placeholder="Find peptide, protein, run…" aria-label="Search identification rows"/></label></div>
         <div className="results-filters"><select aria-label="Filter by run" value={run} onChange={e=>changeRun(e.target.value)}><option value="">All runs</option>{data.runs.map(r=><option key={r.label} value={r.label}>{r.label}</option>)}</select><select aria-label="Filter by q-value" disabled={!data.columns.some(c=>c.kind==='q')} value={maxQ===null?'all':String(maxQ)} onChange={e=>{setMaxQ(e.target.value==='all'?null:Number(e.target.value));setTableScrollTop(0);}}><option value="all">All exported q-values</option><option value="0.01">q ≤ 0.01</option><option value="0.05">q ≤ 0.05</option></select><button type="button" className="button secondary small-btn" onClick={()=>{setQuery('');changeRun('');setMaxQ(null);setColumnFilters({});setTableScrollTop(0);}}>Clear filters</button></div>
         <div ref={tableScrollRef} className="results-table-scroll" onScroll={e=>{const offset=e.currentTarget.scrollTop;setTableScrollTop(old=>Math.floor(old/rowHeight)===Math.floor(offset/rowHeight)?old:offset);}}><table className="results-table"><thead><tr>{data.columns.map(c=><th key={c.kind} aria-sort={sort?.kind===c.kind?(sort.direction==='asc'?'ascending':'descending'):'none'}><button type="button" className="results-sort-button" onClick={()=>changeSort(c.kind)} title={`Sort ${c.label}`}>
           {c.label}{sort?.kind!==c.kind?<ArrowUpDown size={13}/>:sort.direction==='asc'?<ArrowUp size={13}/>:<ArrowDown size={13}/>}

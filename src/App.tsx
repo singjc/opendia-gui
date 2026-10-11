@@ -16,6 +16,8 @@ import {filterLogLines, progressPercent, type LogKind} from './logs.ts';
 import ResultsExplorer from './ResultsExplorer.tsx';
 import ChromatogramViewer from './ChromatogramViewer.tsx';
 import AssistantWorkspace from './AssistantWorkspace.tsx';
+import GuidedTour from './GuidedTour.tsx';
+import {fullTour, tourFor} from './guidedTour.ts';
 import opendiaLogo from './assets/opendia-logo.svg';
 import type { ResultData } from './results.ts';
 
@@ -127,6 +129,9 @@ function HelpBrowser({executable, onClose}: {executable: string; onClose: () => 
 
 export default function App() {
   const [workspace,setWorkspace] = useState<Workspace>('Analysis');
+  const [tourMode,setTourMode] = useState<'tab'|'all'|null>(null);
+  const [tourTab,setTourTab] = useState<Workspace>('Analysis');
+  const tourSteps = useMemo(()=>tourMode==='all'?fullTour():tourFor(tourTab),[tourMode,tourTab]);
   const [config,setConfig] = useState<AnalysisConfig>(initialConfig);
   const [status,setStatus] = useState<JobStatus>('idle');
   const [jobId,setJobId] = useState<string|null>(null);
@@ -294,18 +299,18 @@ export default function App() {
       <p className="nav-heading">WORKSPACE</p>
       <nav aria-label="Main navigation">{NAV.map(item => {
         const Icon = item.icon;
-        return <button key={item.label} type="button" title={item.description} aria-current={workspace===item.label?'page':undefined}
+        return <button key={item.label} data-tour={`nav-${item.label}`} type="button" title={item.description} aria-current={workspace===item.label?'page':undefined}
           className={`nav-item ${workspace===item.label?'nav-active':''}`} onClick={()=>setWorkspace(item.label)}>
           <Icon size={18}/><span>{item.label}</span>{workspace===item.label&&<span className="nav-current"/>}
         </button>;
       })}</nav>
       <div className="sidebar-grow"/>
-      <div className="sidebar-note"><BookOpen size={18}/><div><strong>Getting started</strong><span>Uses bundled OpenDIA when provided; otherwise choose an executable.</span></div></div>
+      <button type="button" className="sidebar-note tour-getting-started" onClick={()=>{setTourTab(workspace);setTourMode('all');}}><BookOpen size={18}/><div><strong>Guided walkthrough</strong><span>Explore the steps across all six tabs.</span></div></button>
       <div className="sidebar-bottom"><Chip>{isDesktop?'Desktop':'Browser preview'}</Chip><small>Prototype · v0.1.0</small></div>
     </aside>
 
     <main className="main">
-      <header className="topbar"><div className="breadcrumb">OpenDIA <span>/</span> <strong>{workspace}</strong></div><div className="topbar-right"><span className={`dot ${running?'pulse':''}`}/>{running?'Analysis active':'Local workspace'}<button type="button" className="icon-button" title="OpenDIA parameter help" aria-label="OpenDIA parameter help" onClick={()=>setShowHelp(true)}><CircleHelp size={18}/></button></div></header>
+      <header className="topbar"><div className="breadcrumb">OpenDIA <span>/</span> <strong>{workspace}</strong></div><div className="topbar-right"><span className={`dot ${running?'pulse':''}`}/>{running?'Analysis active':'Local workspace'}<button type="button" className="button secondary small-btn tour-launch" onClick={()=>{setTourTab(workspace);setTourMode('tab');}}><BookOpen size={15}/> Tour this tab</button><button type="button" data-tour="analysis-help" className="icon-button" title="OpenDIA parameter help" aria-label="OpenDIA parameter help" onClick={()=>setShowHelp(true)}><CircleHelp size={18}/></button></div></header>
       {workspace==='Analysis'?<div className="content">
         <div className="page-head"><div><p className="eyebrow">ANALYSIS WORKSPACE</p><h1>New analysis</h1><p>Configure and launch a reproducible DIA analysis using OpenMS/OpenDIA.</p></div><div className="profile-actions"><button type="button" className="button secondary small-btn" disabled={running} onClick={()=>void loadProfile()}><FolderOpen size={15}/> Load state</button>
           <button type="button" className="button secondary small-btn" onClick={()=>void saveProfile()}><Save size={15}/> Save state</button>
@@ -313,7 +318,7 @@ export default function App() {
           <Chip>{running?'Running':'Standard workflow'}</Chip></div></div>
         {!isDesktop&&<div className="alert amber"><TriangleAlert size={19}/><span>This is the browser UI preview. Local file dialogs and execution work in the Tauri desktop application; remote web execution is a later milestone.</span></div>}
         <div className="content-columns">
-          <div className="work-card">
+          <div className="work-card" data-tour="analysis-inputs">
             <div className="card-title"><span className="section-number">1</span><div><h2>Input data</h2><p>Select raw DIA files and a FASTA or spectral library.</p></div></div>
             <Field label="Raw data" hint="Multiple files or Bruker directories">
               <div className="drop-panel">
@@ -326,11 +331,11 @@ export default function App() {
               })}</div>}
               <small className="field-foot">Supports future formats through a shared format registry. Vendor support depends on the OpenDIA build.</small>
             </Field>
-            <Field label="Proteome database or spectral library" hint="One input"><div className="input-with-button"><input value={config.reference} onChange={e=>set('reference',e.target.value)} placeholder="/path/to/database.fasta or library.pqp" aria-label="FASTA or spectral library path"/><button type="button" className="button secondary icon-and-text" onClick={()=>void chooseFiles('reference')}><FolderOpen size={16}/> Browse</button></div>
+            <div data-tour="analysis-reference"><Field label="Proteome database or spectral library" hint="One input"><div className="input-with-button"><input value={config.reference} onChange={e=>set('reference',e.target.value)} placeholder="/path/to/database.fasta or library.pqp" aria-label="FASTA or spectral library path"/><button type="button" className="button secondary icon-and-text" onClick={()=>void chooseFiles('reference')}><FolderOpen size={16}/> Browse</button></div>
               {config.reference&&<small className="field-foot">{detectFormat(config.reference,'reference')?.description??'Unrecognized reference format'}</small>}
-            </Field>
+            </Field></div>
           </div>
-          <div className="work-card">
+          <div className="work-card" data-tour="analysis-settings">
             <div className="card-title"><span className="section-number">2</span><div><h2>Analysis settings</h2><p>Recommended defaults from the OpenDIA workflow.</p></div></div>
             <Field label="Output directory"><div className="input-with-button"><input value={config.outputDir} onChange={e=>set('outputDir',e.target.value)} placeholder="/path/to/analysis-output" aria-label="Output directory"/><button className="button secondary icon-and-text" type="button" onClick={()=>void chooseFiles('output')}><FolderOpen size={16}/> Browse</button></div></Field>
             <div className="two-col"><Field label="Library mode"><div className="select-wrap"><select value={config.libraryMode} onChange={e=>set('libraryMode',e.target.value as AnalysisConfig['libraryMode'])} aria-label="Library mode"><option value="auto">Automatic</option><option value="predicted">FASTA prediction</option><option value="prepared_pqp">Prepared PQP</option><option value="transition_list">Transition list</option></select><ChevronDown size={15}/></div></Field>
@@ -339,10 +344,10 @@ export default function App() {
             <Field label="CPU threads"><input type="number" min={0} step={1} value={config.threads??''} onChange={e=>set('threads',e.target.value===''?null:Number(e.target.value))} placeholder="Default (1); 0 = all" title="Blank = OpenDIA default (1); 0 = use all available cores" aria-label="Threads"/></Field></div>
             <label className="checkrow"><input type="checkbox" checked={config.keepIntermediates} onChange={e=>set('keepIntermediates',e.target.checked)}/><span>Keep intermediate files after successful analysis</span></label>
             <div className="subtle-separator"/>
-            <Field label="OpenDIA executable" hint="Configured locally"><div className="input-with-button"><input value={config.executable} onChange={e=>set('executable',e.target.value)} placeholder="/path/to/OpenDIA" aria-label="OpenDIA executable path"/><button type="button" className="button secondary icon-and-text" onClick={()=>void chooseFiles('executable')}><FolderOpen size={16}/> Browse</button></div></Field>
+            <div data-tour="analysis-executable"><Field label="OpenDIA executable" hint="Configured locally"><div className="input-with-button"><input value={config.executable} onChange={e=>set('executable',e.target.value)} placeholder="/path/to/OpenDIA" aria-label="OpenDIA executable path"/><button type="button" className="button secondary icon-and-text" onClick={()=>void chooseFiles('executable')}><FolderOpen size={16}/> Browse</button></div></Field></div>
           </div>
         </div>
-        <section className="work-card below-card"><button className="expander" type="button" aria-expanded={showCommon} onClick={()=>setShowCommon(!showCommon)}>
+        <section className="work-card below-card" data-tour="analysis-scientific"><button className="expander" type="button" aria-expanded={showCommon} onClick={()=>setShowCommon(!showCommon)}>
           <div><Settings2 size={18}/><span><strong>Common scientific parameters</strong><small>Overrides are optional; blank numeric fields use OpenDIA defaults</small></span></div>
           <ChevronDown className={showCommon?'rotated':''} size={19}/></button>
           {showCommon && <div className="advanced-body">
@@ -369,21 +374,22 @@ export default function App() {
         <section className="work-card below-card"><button className="expander" type="button" aria-expanded={showAdvanced} onClick={()=>setShowAdvanced(!showAdvanced)}><div><Settings2 size={18}/><span><strong>Advanced parameters</strong><small>Pass additional OpenDIA CLI options (no shell expansion)</small></span></div><ChevronDown className={showAdvanced?'rotated':''} size={19}/></button>
           {showAdvanced&&<div className="advanced-body"><textarea rows={4} spellCheck={false} aria-label="Advanced OpenDIA arguments" value={config.extraArgs} onChange={e=>set('extraArgs',e.target.value)} placeholder={'-TargetedDataExtraction:write_debug_files true\n-TargetedDataExtraction:readOptions cache'}/><small>Input, reference, output and INI options are managed by the GUI and cannot be overridden here. Parameters are tokenized and passed directly to OpenDIA, not to a shell.</small></div>}
         </section>
-        <section className="work-card below-card"><button type="button" className="expander" aria-expanded={showPreview} onClick={()=>setShowPreview(!showPreview)}><div><Terminal size={19}/><span><strong>Command preview</strong><small>Shows the requested parameters; staging may change input paths.</small></span></div><ChevronDown className={showPreview?'rotated':''} size={19}/></button>{showPreview&&<div className="advanced-body">{preview.error?<p className="inline-error">{preview.error}</p>:<><pre className="command-preview">{preview.text}</pre><button className="button secondary small-btn" type="button" onClick={()=>void copyPreview()}><ClipboardCopy size={15}/> Copy preview</button></>}</div>}</section>
+        <section className="work-card below-card" data-tour="analysis-preview"><button type="button" className="expander" aria-expanded={showPreview} onClick={()=>setShowPreview(!showPreview)}><div><Terminal size={19}/><span><strong>Command preview</strong><small>Shows the requested parameters; staging may change input paths.</small></span></div><ChevronDown className={showPreview?'rotated':''} size={19}/></button>{showPreview&&<div className="advanced-body">{preview.error?<p className="inline-error">{preview.error}</p>:<><pre className="command-preview">{preview.text}</pre><button className="button secondary small-btn" type="button" onClick={()=>void copyPreview()}><ClipboardCopy size={15}/> Copy preview</button></>}</div>}</section>
         {rawSupportsWarning&&<div className="alert amber"><TriangleAlert size={19}/><span>Some inputs require a vendor-enabled OpenDIA build (.raw or Bruker .d). The GUI recognises them but cannot guarantee that the selected executable supports them.</span></div>}
         {error&&<div className="alert error" role="alert"><TriangleAlert size={19}/><span>{error}</span><button type="button" title="Dismiss error" onClick={()=>setError('')}><X size={16}/></button></div>}
         {notice&&<div className="alert info" role="status"><CheckCircle2 size={19}/><span>{notice}</span><button type="button" title="Dismiss notice" onClick={()=>setNotice('')}><X size={16}/></button></div>}
-        <section className="run-panel"><div><div className="run-status"><StatusSymbol status={status}/><strong>{running?'Analysis in progress':status==='completed'?'Analysis completed':status==='failed'?'Analysis failed':status==='cancelled'?'Analysis cancelled':'Ready to configure'}</strong></div><p>{running?'Follow progress and logs below.':status==='idle'?'Complete the inputs and choose an OpenDIA executable.':'See execution log below for details.'}</p></div><div className="run-buttons">{status==='completed' && <button className="button secondary" type="button" onClick={()=>setWorkspace('Results')}>Explore results</button>}{running?<button className="button cancel" type="button" onClick={()=>void cancel()}><Square size={16}/> Cancel analysis</button>:<button className="button primary" type="button" disabled={!isDesktop||!!preview.error} onClick={()=>void start()}><Play size={16} fill="currentColor"/> Run analysis <ArrowRight size={17}/></button>}</div></section>
+        <section className="run-panel" data-tour="analysis-run"><div><div className="run-status"><StatusSymbol status={status}/><strong>{running?'Analysis in progress':status==='completed'?'Analysis completed':status==='failed'?'Analysis failed':status==='cancelled'?'Analysis cancelled':'Ready to configure'}</strong></div><p>{running?'Follow progress and logs below.':status==='idle'?'Complete the inputs and choose an OpenDIA executable.':'See execution log below for details.'}</p></div><div className="run-buttons">{status==='completed' && <button className="button secondary" type="button" onClick={()=>setWorkspace('Results')}>Explore results</button>}{running?<button className="button cancel" type="button" onClick={()=>void cancel()}><Square size={16}/> Cancel analysis</button>:<button className="button primary" type="button" disabled={!isDesktop||!!preview.error} onClick={()=>void start()}><Play size={16} fill="currentColor"/> Run analysis <ArrowRight size={17}/></button>}</div></section>
         {(logs.length>0||running||!!logPath)&&<section className={`work-card log-card ${logDetached?'log-popout':''}`} aria-label="Execution log viewer"><div className="log-heading"><div><Terminal size={18}/><strong>Execution log</strong>{jobId&&<small>{jobId}</small>}</div><div className="log-actions"><button type="button" className="text-button" disabled={!logPath} onClick={()=>void exportLog()}><Save size={14}/> Save log…</button><button type="button" className="text-button" onClick={()=>{setLogs([]);setLatestProgress(null);}}>Clear view</button><button type="button" className="text-button" aria-label={logDetached?'Dock log':'Detach log'} title={logDetached?'Dock log':'Expand to floating resizable window'} onClick={()=>setLogDetached(!logDetached)}>{logDetached?<Minimize2 size={15}/>:<Maximize2 size={15}/>} {logDetached?'Dock':'Expand'}</button></div></div>
           <div className="log-toolbar"><label className="log-search"><Search size={15}/><input aria-label="Search execution log" value={logQuery} onChange={e=>setLogQuery(e.target.value)} placeholder="Search log…" /></label><select aria-label="Filter log source" value={logKind} onChange={e=>setLogKind(e.target.value as LogKind)}><option value="all">All messages</option><option value="stdout">stdout</option><option value="stderr">stderr</option><option value="warnings">Warnings / errors</option><option value="gui">GUI / status</option></select><label className="log-progress-toggle"><input type="checkbox" checked={showProgress} onChange={e=>setShowProgress(e.target.checked)}/> Show percentage updates</label></div>
           <div className="log-meta"><span>{visibleLogs.length} shown / {logs.length} buffered{!showProgress&&hiddenProgress>0?` · ${hiddenProgress} progress updates hidden`:''} · complete file {logPath?'saved on disk':'not yet available'}</span>{latestProgress!==null&&running&&<strong>Latest progress: {latestProgress.toFixed(1)}%</strong>}</div>
           <div className="log-body" role="log" aria-live="off">{visibleLogs.length?visibleLogs.map((line,i)=><div key={i}>{line}</div>):<div className="log-empty">No matching messages. Adjust the search or filters.</div>}</div></section>}
-      </div>: workspace==='History'?<div className="content"><div className="page-head"><div><p className="eyebrow">LOCAL JOBS</p><h1>Run history</h1><p>Jobs started in the current GUI session.</p></div></div><div className="work-card">{recent.length===0?<p className="muted">No jobs started in this session.</p>:recent.map(j=><div className="history-row" key={j.id}><History size={17}/><div><strong>{j.id}</strong><span>{j.date} · {j.outputDir}</span></div><Chip kind={j.status==='completed'?'success':j.status==='failed'?'warning':'neutral'}>{j.status}</Chip>{j.status==='completed'&&<button type="button" className="button secondary small-btn" onClick={()=>{setCompletedOutput({jobId:j.id,outputDir:j.outputDir});setWorkspace('Results');}}>Results</button>}</div>)}</div></div>:workspace==='Results'?null:workspace==='Chromatograms'?null:workspace==='Assistant'?null:<div className="content"><div className="page-head"><div><p className="eyebrow">OPEN DIA WORKSPACE</p><h1>{workspace}</h1><p>Scientific tools in one extensible application.</p></div></div><ComingSoon page={workspace}/></div>}
+      </div>: workspace==='History'?<div className="content"><div className="page-head" data-tour="history-overview"><div><p className="eyebrow">LOCAL JOBS</p><h1>Run history</h1><p>Jobs started in the current GUI session.</p></div></div><div className="work-card" data-tour="history-list">{recent.length===0?<p className="muted">No jobs started in this session.</p>:recent.map(j=><div className="history-row" key={j.id}><History size={17}/><div><strong>{j.id}</strong><span>{j.date} · {j.outputDir}</span></div><Chip kind={j.status==='completed'?'success':j.status==='failed'?'warning':'neutral'}>{j.status}</Chip>{j.status==='completed'&&<button type="button" className="button secondary small-btn" onClick={()=>{setCompletedOutput({jobId:j.id,outputDir:j.outputDir});setWorkspace('Results');}}>Results</button>}</div>)}</div></div>:workspace==='Results'?null:workspace==='Chromatograms'?null:workspace==='Assistant'?null:<div className="content"><div className="page-head"><div><p className="eyebrow">OPEN DIA WORKSPACE</p><h1>{workspace}</h1><p>Scientific tools in one extensible application.</p></div></div><div data-tour="libraries-overview"><ComingSoon page={workspace}/></div></div>}
       {/* Preserve manual search, loaded traces, zoom and legend state across workspace switches. */}
       <div style={{display:workspace==='Chromatograms'?'block':'none'}}><ChromatogramViewer/></div>
       <div style={{display:workspace==='Assistant'?'block':'none'}}><AssistantWorkspace config={config} status={status} result={resultData} logs={logs}/></div>
       <div style={{display:workspace==='Results'?'block':'none'}}><ResultsExplorer data={resultData} setData={setResultData} fileName={resultFileName} setFileName={setResultFileName} linkedRun={completedOutput}/></div>
     </main>
+    {tourMode&&<GuidedTour key={`${tourMode}-${tourTab}`} steps={tourSteps} tab={workspace} onTabChange={setWorkspace} onClose={()=>setTourMode(null)}/>}
     {showHelp && <HelpBrowser executable={config.executable} onClose={()=>setShowHelp(false)}/>}
   </div>;
 }

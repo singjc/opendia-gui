@@ -172,7 +172,7 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
       <p>Ask about OpenDIA settings, logs and result summaries. Your local scientific engine remains the source of truth.</p></div></div>
     <section className="work-card assistant-config">
       <div className="assistant-config-head"><Bot size={19}/><strong>Model connection</strong><span className="muted small">Connects to Ollama for discovery, and to your model when you send</span></div>
-      <div className="assistant-model-fields">
+      <div className="assistant-model-fields" data-tour="assistant-model">
         <label>Provider<select aria-label="AI provider" value={provider} disabled={pending||pulling} onChange={e=>selectProvider(e.target.value as AssistantProvider)}>
           <option value="ollama">Ollama (local device)</option><option value="openai_compatible">OpenAI-compatible HTTPS (cloud)</option>
         </select></label>
@@ -194,7 +194,7 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
           <label className="assistant-key">API key (this session only)<input aria-label="AI API key" type="password" autoComplete="off" spellCheck={false} value={apiKey} disabled={pending} onChange={e=>setApiKey(e.target.value)} placeholder="Bearer token"/></label>
         </>}
       </div>
-      {provider==='ollama'&&<div className="assistant-output-setting"><label>Response length
+      {provider==='ollama'&&<div className="assistant-output-setting" data-tour="assistant-output"><label>Response length
         <select aria-label="Ollama response length" value={maxOutputTokens} disabled={pending||pulling} onChange={e=>setMaxOutputTokens(Number(e.target.value) as 512|1024|2048)}>
           <option value={512}>Brief (512 tokens)</option>
           <option value={1024}>Standard (1,024 tokens)</option>
@@ -203,18 +203,18 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
       {provider==='ollama'&&<p className="muted small" role="status">{modelNotice||'Checking installed models on local Ollama…'}</p>}
       <p className="muted small">{provider==='ollama'?'Ollama uses 127.0.0.1:11434. Download requires explicit confirmation; no cloud chat provider is contacted.':'Cloud mode sends your conversation and explicitly authorised context to the configured HTTPS endpoint.'}</p>
       <div className="assistant-context-header"><strong>Optional context</strong><span className="muted small">Preview exactly what is attached to each request</span></div>
-      <div className="assistant-context-switches">
+      <div className="assistant-context-switches" data-tour="assistant-context">
         <label><input type="checkbox" checked={options.analysis} disabled={pending} onChange={e=>setOptions(o=>({...o,analysis:e.target.checked}))}/> Current analysis settings (no paths)</label>
         <label><input type="checkbox" checked={options.results} disabled={pending||!result} onChange={e=>setOptions(o=>({...o,results:e.target.checked}))}/> Exported result summary{!result?' (not loaded)':''}</label>
         <label><input type="checkbox" checked={options.logs} disabled={pending||!logs.length} onChange={e=>setOptions(o=>({...o,logs:e.target.checked}))}/> Recent session logs (may contain paths)</label>
       </div>
-      <div className="assistant-evidence-policy"><label>Record-level results access
+      <div className="assistant-evidence-policy" data-tour="assistant-permission"><label>Record-level results access
         <select aria-label="Results evidence permission" value={evidencePolicy} disabled={pending} onChange={e=>setEvidencePolicy(e.target.value as EvidencePolicy)}>
           <option value="off">Strict — no feature records</option>
           <option value="ask">Ask permission for each message</option>
           <option value="allow_read_only">Allow read-only TSV evidence (this session)</option>
         </select></label><span className="muted small">Loaded Results TSV only; top protein-associated feature q-values. No arbitrary file access, command execution or protein-level FDR claims.</span></div>
-      <div className="assistant-biology">
+      <div className="assistant-biology" data-tour="assistant-biology">
         <div className="assistant-context-header"><strong>Automatic biological research</strong><span className="muted small">Fixed UniProt / STRING APIs · read-only · explicit consent per lookup</span></div>
         <label className="assistant-auto-lookup"><input type="checkbox" checked={autoBiology} disabled={pending} onChange={event=>setAutoBiology(event.target.checked)}/> Automatically resolve proteins from my question or authorised Results evidence, then ask permission to retrieve sourced annotations.</label>
         <p className="muted small">The Assistant never treats alphabetical tied feature q-values as a unique protein ranking. Database evidence is retrieved before inference, and previous unsourced model claims are excluded from the new request.</p>
@@ -223,7 +223,7 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
       </div>
       <details className="assistant-context-preview"><summary>Context preview <ChevronDown size={14}/></summary><pre>{sharedContext||'No application context selected. Only your messages will be sent.'}{evidencePolicy==='ask'&&result?'\n\nRecord-level evidence requires explicit approval before each send.':''}</pre></details>
     </section>
-    <section className="work-card assistant-chat">
+    <section className="work-card assistant-chat" data-tour="assistant-chat">
       <div className="assistant-chat-heading"><div><h2>Conversation</h2><span className="muted small">Session only · read-only · AI suggestions never run commands</span></div>
         <div className="assistant-actions"><button type="button" className="button secondary small-btn" disabled={!messages.length} onClick={()=>void copyConversation()}>{copied?<Check size={14}/>:<ClipboardCopy size={14}/>} {copied?'Copied':'Copy'}</button>
         <button type="button" className="button secondary small-btn" disabled={pending||!messages.length} onClick={()=>{setMessages([]);setAnswerSources({});setError('');setCopied(false);}}><Trash2 size={14}/> Clear</button></div></div>

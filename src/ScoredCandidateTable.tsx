@@ -99,7 +99,7 @@ export default function ScoredCandidateTable({path,root}:{path:string;root:strin
     return <input type="search" aria-label={`Filter ${title}`} placeholder={key==='feature_id'||key==='precursor_id'?'Exact ID':'Filter / [empty]'} value={filters[field]} onChange={e=>update(field,e.target.value)}/>;
   };
   return <div className="scored-explorer">
-    <section className="work-card results-table-card">
+    <section className="work-card results-table-card" data-tour="results-table">
       <div className="results-table-header"><div><h2>All scored rank-1 candidates</h2><p>{fmt(total)} matching target and decoy candidates · complete native source</p></div><label className="results-search"><Search size={16}/><input type="search" value={filters.search} onChange={e=>update('search',e.target.value)} placeholder="Find peptide or run…" aria-label="Search scored candidates"/></label></div>
       <div className="results-filters"><button type="button" className="button secondary small-btn" onClick={()=>{setFilters(empty());setSort('q_asc');resetPosition();}}>Clear filters</button><span className="muted small">Filter beneath each column · click a header to sort</span></div>
       {error&&<p role="alert" className="alert amber">{error}</p>}

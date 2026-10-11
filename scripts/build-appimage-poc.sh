@@ -93,5 +93,13 @@ if [[ -f package-lock.json ]]; then npm ci; else npm install; fi
 npm test
 npm run build
 cargo test --manifest-path src-tauri/Cargo.toml
-npm run tauri -- build --bundles appimage --config "$CONFIG"
+# Capture linuxdeploy's underlying error; normal Tauri log level may hide it.
+BUNDLE_LOG="${BUNDLE_LOG:-$ROOT/src-tauri/target/appimage-build-verbose.log}"
+mkdir -p "$(dirname "$BUNDLE_LOG")"
+echo "appimage_bundle_log=$BUNDLE_LOG"
+if ! npm run tauri -- build --verbose --bundles appimage --config "$CONFIG" 2>&1 | tee "$BUNDLE_LOG"; then
+  echo "ERROR: AppImage bundling failed. Inspect the linuxdeploy messages in $BUNDLE_LOG" >&2
+  echo "Diagnostic hints: grep -Ei 'linuxdeploy|gstreamer|ERROR|missing|not found|plugin|failed' '$BUNDLE_LOG' | tail -100" >&2
+  exit 1
+fi
 find src-tauri/target/release/bundle/appimage -maxdepth 1 -type f -name '*.AppImage' -print

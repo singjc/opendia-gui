@@ -7,6 +7,7 @@ import type { ResultData } from './results.ts';
 import { buildAssistantContext, validateAssistantMessages, type AssistantContextOptions, type AssistantMessage, type AssistantProvider } from './assistant.ts';
 import { assistantRequestContext, proteinFeatureEvidence, type EvidencePolicy } from './assistantEvidence.ts';
 import AssistantMarkdown from './AssistantMarkdown.tsx';
+import { planBiologyLookup } from './assistantBiologyPlan.ts';
 
 type Props = {config:AnalysisConfig; status:string; result:ResultData|null; logs:string[]};
 type BiologyEvidence = {text:string; sourceUrls:string[]};
@@ -33,8 +34,12 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
   const [biologyTaxon,setBiologyTaxon] = useState('9606');
   const [biologyBusy,setBiologyBusy] = useState(false);
   const [biologyResult,setBiologyResult] = useState<BiologyEvidence|null>(null);
+  const [biologyResultSource,setBiologyResultSource] = useState<'manual'|'automatic'|null>(null);
   const [biologyInclude,setBiologyInclude] = useState(true);
   const [biologyError,setBiologyError] = useState('');
+  const [autoBiology,setAutoBiology] = useState(true);
+  const [lookupStatus,setLookupStatus] = useState('');
+  const [answerSources,setAnswerSources] = useState<Record<number,string[]>>({});
   const [error,setError] = useState('');
   const [copied,setCopied] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
@@ -69,8 +74,8 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
     }catch(e){setModelNotice(String(e));}
   }
   function selectProvider(next: AssistantProvider) {
-    setProvider(next);setMessages([]);setApiKey('');setModel(next==='ollama'?'':'gpt-4.1-mini');
-    setCustomModel(false);setError('');setPermissionOpen(false);
+    setProvider(next);setMessages([]);setAnswerSources({});setApiKey('');setModel(next==='ollama'?'':'gpt-4.1-mini');
+    setCustomModel(false);setError('');setPermissionOpen(false);setBiologyResult(null);setBiologyResultSource(null);setBiologyInclude(false);
   }
   async function pullModel(){
     if(pulling||pending||!model.trim()||!isTauri())return;
@@ -100,43 +105,87 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
       const answer=await invoke<BiologyEvidence>('assistant_biology_lookup',{
         mode:biologyMode,identifiers:ids,species:biologyMode==='string'?species:null,
       });
-      setBiologyResult(answer);setBiologyInclude(true);
+      setBiologyResult(answer);setBiologyResultSource('manual');setBiologyInclude(true);
     }catch(e){setBiologyError(String(e));}
     finally{setBiologyBusy(false);}
   }
   async function transmit(withEvidence:boolean){
-    const selectedEvidence = [withEvidence&&result?evidence:'',biologyInclude?biologyResult?.text??'':''].filter(Boolean).join('\n\n');
-    const content=assistantRequestContext(basicContext,selectedEvidence);
-    const latest:AssistantMessage[]=[...messages.slice(-10),{role:'user',content:draft.trim()}];
-    const validation=validateAssistantMessages(latest);
-    if(validation){setError(validation);return;}
-    if(content.length>6000){setError('Combined scientific evidence exceeds the 6,000-character context limit. Disable one evidence source.');return;}
-    setPermissionOpen(false);setMessages(latest);setDraft('');setPending(true);setError('');setStreamed('');
+    const question=draft.trim();
+    const potentialPlan=planBiologyLookup(question,messages,withEvidence?evidence:'');
+    const manualEvidenceReady=biologyResultSource==='manual'&&biologyInclude&&biologyResult!==null;
+    const plan=autoBiology&&!manualEvidenceReady?potentialPlan:null;
+    if(!autoBiology&&potentialPlan&&!manualEvidenceReady){
+      setPermissionOpen(false);setError('Biological identity or function requires sourced evidence. Enable automatic research or fetch a manual UniProt/STRING annotation first.');return;
+    }
+    if(plan?.kind==='unresolved'){
+      setPermissionOpen(false);
+      setError(plan.reason);
+      return;
+    }
+    let fetched:BiologyEvidence|null=null;
+    if(plan?.kind==='lookup'){
+      const ids=plan.identifiers.join(', ');
+      const taxon=Number(biologyTaxon);
+      if(plan.mode==='string'&&(!Number.isSafeInteger(taxon)||taxon<1||taxon>100_000_000)){
+        setError('Choose a valid NCBI taxonomy ID before a STRING lookup.');setPermissionOpen(false);return;
+      }
+      const service=plan.mode==='uniprot'?'UniProt':'STRING';
+      const consent=`Retrieve authoritative ${service} evidence for ${ids}?\n\n${plan.selectionNotice}\n\nOnly these identifier(s)${plan.mode==='string'?` and NCBI taxonomy ${taxon} (verify species)`:''} will be sent to ${service}. No spectra, feature rows, filenames or chat history will be uploaded to the database.\n\nThe retrieved annotation and this question will then be sent to ${provider==='openai_compatible'?'your selected cloud AI model':'local Ollama'}${withEvidence?' along with the authorised TSV evidence':''}.\n\nAllow this read-only internet lookup?`;
+      if(!window.confirm(consent)){
+        setPermissionOpen(false);
+        setError('Biological lookup was not authorised. No biological answer was generated without a verifiable source.');
+        return;
+      }
+    }
+    setPermissionOpen(false);setPending(true);setError('');setStreamed('');setLookupStatus('');
     let unlisten:UnlistenFn|undefined;
-    const requestId=crypto.randomUUID();
     try {
+      if(plan?.kind==='lookup'){
+        setBiologyBusy(true);
+        setLookupStatus(`Retrieving ${plan.mode==='uniprot'?'UniProt':'STRING'} annotations for ${plan.identifiers.join(', ')}…`);
+        const lookups=plan.mode==='string'?[plan.identifiers.join(', ')]:plan.identifiers;
+        const replies=await Promise.all(lookups.map(identifiers=>invoke<BiologyEvidence>('assistant_biology_lookup',{
+          mode:plan.mode,identifiers,species:plan.mode==='string'?Number(biologyTaxon):null,
+        })));
+        fetched={text:[`AUTO-RETRIEVED SOURCE EVIDENCE. Selection: ${plan.selectionNotice}`,...replies.map(r=>r.text)].join('\n\n'),
+          sourceUrls:[...new Set(replies.flatMap(r=>r.sourceUrls))]};
+        setBiologyResult(fetched);setBiologyResultSource('automatic');setBiologyInclude(true);setLookupStatus('');setBiologyBusy(false);
+      }
+      // A new lookup always replaces prior annotations. Never mix evidence for different proteins.
+      const selectedEvidence=[withEvidence&&result?evidence:'',fetched?.text??(biologyResultSource==='manual'&&biologyInclude?biologyResult?.text??'':'')].filter(Boolean).join('\n\n');
+      const content=assistantRequestContext(basicContext,selectedEvidence);
+      if(content.length>6000)throw new Error('Verified evidence exceeds the 6,000-character request limit. Select fewer proteins.');
+      const transcript:AssistantMessage[]=[...messages,{role:'user',content:question}];
+      // Avoid letting earlier hallucinated assistant messages override newly verified annotation.
+      const requestMessages:AssistantMessage[]=fetched?[{role:'user',content:question}]:transcript.slice(-10);
+      const validation=validateAssistantMessages(requestMessages);
+      if(validation)throw new Error(validation);
+      setMessages(transcript);setDraft('');
+      const requestId=crypto.randomUUID();
       if(provider==='ollama'){
         unlisten=await listen<{requestId:string;text:string}>('opendia-assistant-token',event=>{
           if(event.payload.requestId===requestId)setStreamed(previous=>previous+event.payload.text);
         });
       }
       const answer=await invoke<string>('assistant_chat',{request:{provider,model:model.trim(),endpoint:provider==='openai_compatible'?endpoint.trim():null,
-        apiKey:provider==='openai_compatible'?apiKey:null,messages:latest,context:content},requestId});
+        apiKey:provider==='openai_compatible'?apiKey:null,messages:requestMessages,context:content},requestId});
+      if(fetched)setAnswerSources(previous=>({...previous,[transcript.length]:fetched.sourceUrls}));
       setMessages(previous=>[...previous,{role:'assistant',content:answer}]);setStreamed('');
-    }catch(e){setError(`${String(e)}${provider==='ollama'?' Partial text above is unfinished.':''}`);}
-    finally{unlisten?.();setPending(false);} 
+    }catch(e){setError(`${String(e)}${provider==='ollama'&&streamed?' Partial text above is unfinished.':''}`);}
+    finally{unlisten?.();setLookupStatus('');setBiologyBusy(false);setPending(false);}
   }
   function send(){
-    if(pending||pulling||permissionOpen||!draft.trim())return;
+    if(pending||biologyBusy||pulling||permissionOpen||!draft.trim())return;
     if(!isTauri()){setError('Native AI networking requires the OpenDIA desktop app.');return;}
     if(provider==='ollama'&&installed.length&&!installed.includes(model.trim())){
       setError('The selected Ollama model is not installed. Use Download model first.');return;
     }
-    if(evidencePolicy==='ask'&&result){setPermissionOpen(true);return;}
+    const groundedWithoutRows=planBiologyLookup(draft,messages,'');
+    if(evidencePolicy==='ask'&&result&&(!groundedWithoutRows||groundedWithoutRows.kind==='unresolved')){setPermissionOpen(true);return;}
     void transmit(evidencePolicy==='allow_read_only');
   }
   async function copyConversation(){
-    try{await navigator.clipboard.writeText(messages.map(m=>`${m.role.toUpperCase()}: ${m.content}`).join('\n\n'));setCopied(true);}
+    try{await navigator.clipboard.writeText(messages.map((m,i)=>`${m.role.toUpperCase()}: ${m.content}${answerSources[i]?.length?'\nSources: '+answerSources[i].join(', '):''}`).join('\n\n'));setCopied(true);}
     catch(e){setError(String(e));}
   }
   const unavailable=provider==='ollama'&&model.trim()&&!installed.includes(model.trim());
@@ -182,7 +231,11 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
           <option value="allow_read_only">Allow read-only TSV evidence (this session)</option>
         </select></label><span className="muted small">Loaded Results TSV only; top protein-associated feature q-values. No arbitrary file access, command execution or protein-level FDR claims.</span></div>
       <div className="assistant-biology">
-        <div className="assistant-context-header"><strong>Internet-backed biology evidence</strong><span className="muted small">Optional · fixed scientific databases · request-by-request consent</span></div>
+        <div className="assistant-context-header"><strong>Automatic biological research</strong><span className="muted small">Fixed UniProt / STRING APIs · read-only · explicit consent per lookup</span></div>
+        <label className="assistant-auto-lookup"><input type="checkbox" checked={autoBiology} disabled={pending} onChange={event=>setAutoBiology(event.target.checked)}/> Automatically resolve proteins from my question or authorised Results evidence, then ask permission to retrieve sourced annotations.</label>
+        <p className="muted small">The Assistant never treats alphabetical tied feature q-values as a unique protein ranking. Database evidence is retrieved before inference, and previous unsourced model claims are excluded from the new request.</p>
+        <label className="assistant-taxon">STRING taxonomy (NCBI): <input aria-label="Automatic STRING species taxon" value={biologyTaxon} disabled={pending||biologyBusy} onChange={e=>setBiologyTaxon(e.target.value)} inputMode="numeric"/> <span className="muted small">Default 9606 (human); verify for your dataset before approval.</span></label>
+        <details className="assistant-manual-biology"><summary>Manual protein lookup (optional)</summary>
         <div className="assistant-biology-fields">
           <label>Source<select aria-label="Biology source" disabled={pending||biologyBusy} value={biologyMode} onChange={e=>{setBiologyMode(e.target.value as 'uniprot'|'string');setBiologyResult(null);}}>
             <option value="uniprot">UniProt protein function</option><option value="string">STRING associations / network</option>
@@ -192,10 +245,12 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
           {biologyMode==='string'&&<label>NCBI species taxon<input aria-label="STRING species taxon" disabled={pending||biologyBusy} value={biologyTaxon} onChange={e=>{setBiologyTaxon(e.target.value);setBiologyResult(null);}} inputMode="numeric"/></label>}
           <button type="button" className="button secondary small-btn" disabled={pending||biologyBusy||!biologyIds.trim()} onClick={()=>void lookupBiology()}>{biologyBusy?'Looking up…':'Fetch sourced evidence'}</button>
         </div>
-        <p className="muted small">Explicit confirmation sends only the selected identifiers and taxon to UniProt or STRING. STRING associations are not necessarily physical interactions. No general browser, arbitrary URL requests, or file access.</p>
+        <p className="muted small">Manual lookups also require confirmation. STRING associations are not necessarily physical interactions; verify taxonomy. No general browser, arbitrary URL requests, or file access.</p>
+        </details>
+        {lookupStatus&&<p className="muted small" role="status">{lookupStatus}</p>}
         {biologyError&&<p className="inline-error" role="alert">{biologyError}</p>}
         {biologyResult&&<div className="assistant-biology-evidence">
-          <div className="assistant-biology-evidence-head"><strong>Fetched database evidence</strong><label><input type="checkbox" disabled={pending} checked={biologyInclude} onChange={e=>setBiologyInclude(e.target.checked)}/> Include in next AI request</label></div>
+          <div className="assistant-biology-evidence-head"><strong>Fetched database evidence</strong>{biologyResultSource==='manual'?<label><input type="checkbox" disabled={pending} checked={biologyInclude} onChange={e=>setBiologyInclude(e.target.checked)}/> Include in next AI request</label>:<span className="muted small">Used for the associated question only; future automatic lookups refresh it</span>}</div>
           <pre>{biologyResult.text}</pre>
           <div className="assistant-biology-links">{biologyResult.sourceUrls.map(url=><a key={url} href={url} target="_blank" rel="noopener noreferrer">{url}</a>)}</div>
         </div>}
@@ -205,14 +260,14 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
     <section className="work-card assistant-chat">
       <div className="assistant-chat-heading"><div><h2>Conversation</h2><span className="muted small">Session only · read-only · AI suggestions never run commands</span></div>
         <div className="assistant-actions"><button type="button" className="button secondary small-btn" disabled={!messages.length} onClick={()=>void copyConversation()}>{copied?<Check size={14}/>:<ClipboardCopy size={14}/>} {copied?'Copied':'Copy'}</button>
-        <button type="button" className="button secondary small-btn" disabled={pending||!messages.length} onClick={()=>{setMessages([]);setError('');setCopied(false);}}><Trash2 size={14}/> Clear</button></div></div>
+        <button type="button" className="button secondary small-btn" disabled={pending||!messages.length} onClick={()=>{setMessages([]);setAnswerSources({});setError('');setCopied(false);}}><Trash2 size={14}/> Clear</button></div></div>
       <div className="assistant-conversation" role="log" aria-live="polite">
         {!messages.length&&<div className="assistant-welcome"><Bot size={30}/><h3>What would you like to explore?</h3><p>Optional context is sent only as permitted.</p>
           <div className="assistant-suggestions">{['Explain m-score, d-score and rank-1 q-values','Which protein labels have the lowest associated feature q-values in my loaded results?','What should I check before trusting an FDR curve?'].map(q=><button type="button" key={q} disabled={pending} onClick={()=>setDraft(q)}>{q}</button>)}</div></div>}
-        {messages.map((m,i)=><div className={`assistant-message assistant-${m.role}`} key={i}><div className="assistant-role">{m.role==='user'?'You':'AI assistant'}</div>{m.role==='assistant'?<AssistantMarkdown text={m.content}/>:<div>{m.content}</div>}</div>)}
+        {messages.map((m,i)=><div className={`assistant-message assistant-${m.role}`} key={i}><div className="assistant-role">{m.role==='user'?'You':'AI assistant'}</div>{m.role==='assistant'?<><AssistantMarkdown text={m.content}/>{(answerSources[i]?.length??0)>0&&<div className="assistant-answer-sources"><strong>Sources consulted (model interpretation unverified):</strong> {answerSources[i].map(url=><a key={url} href={url} target="_blank" rel="noopener noreferrer">{url}</a>)}</div>}</>:<div>{m.content}</div>}</div>)}
         {(pending||streamed)&&<div className="assistant-message assistant-assistant assistant-partial" aria-live="off">
           <div className="assistant-role">{pending?'AI assistant · generating':'AI assistant · incomplete response'}</div>
-          {streamed?<AssistantMarkdown text={streamed}/>:<div className="assistant-thinking"><LoaderCircle className="spin" size={16}/> Waiting for {provider==='ollama'?'first local token':'cloud model'}…</div>}
+          {streamed?<AssistantMarkdown text={streamed}/>:<div className="assistant-thinking"><LoaderCircle className="spin" size={16}/> {lookupStatus||`Waiting for ${provider==='ollama'?'first local token':'cloud model'}…`}</div>}
         </div>}
         <div ref={endRef}/>
       </div>

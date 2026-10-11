@@ -333,3 +333,13 @@ button.qc-bar-row:hover,button.qc-bar-row.selected{background:#eaf4fc;border-rad
 .assistant-biology-evidence pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:230px;overflow:auto;font-size:11px}
 .assistant-biology-links{display:flex;flex-wrap:wrap;gap:12px;font-size:11px}
 .assistant-partial{border-style:dashed}
+
+/* v13.9: optional deterministic source routing; no additional frontend framework. */
+.assistant-auto-lookup{display:flex;align-items:flex-start;gap:8px;margin:11px 0;font-size:13px}
+.assistant-auto-lookup input{flex-shrink:0;margin-top:3px}
+.assistant-taxon{display:flex;align-items:center;gap:9px;flex-wrap:wrap;font-size:12px;font-weight:600;margin:9px 0}
+.assistant-taxon input{max-width:100px}
+.assistant-manual-biology{margin:10px 0;border-top:1px solid #e3edf5;padding-top:10px}
+.assistant-manual-biology summary{cursor:pointer;font-size:12px;font-weight:650;color:#315878}
+.assistant-answer-sources{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px;font-size:11px;overflow-wrap:anywhere}
+.assistant-answer-sources a{overflow-wrap:anywhere}

@@ -19,6 +19,7 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
   const [installed,setInstalled] = useState<string[]>([]);
   const [customModel,setCustomModel] = useState(false);
   const [modelNotice,setModelNotice] = useState('');
+  const [maxOutputTokens,setMaxOutputTokens] = useState<512|1024|2048>(1024);
   const [pulling,setPulling] = useState(false);
   const [endpoint,setEndpoint] = useState('https://api.openai.com/v1/chat/completions');
   const [apiKey,setApiKey] = useState(''); // Never persist credentials.
@@ -29,14 +30,8 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
   const [draft,setDraft] = useState('');
   const [pending,setPending] = useState(false);
   const [streamed,setStreamed] = useState('');
-  const [biologyMode,setBiologyMode] = useState<'uniprot'|'string'>('uniprot');
-  const [biologyIds,setBiologyIds] = useState('');
   const [biologyTaxon,setBiologyTaxon] = useState('9606');
   const [biologyBusy,setBiologyBusy] = useState(false);
-  const [biologyResult,setBiologyResult] = useState<BiologyEvidence|null>(null);
-  const [biologyResultSource,setBiologyResultSource] = useState<'manual'|'automatic'|null>(null);
-  const [biologyInclude,setBiologyInclude] = useState(true);
-  const [biologyError,setBiologyError] = useState('');
   const [autoBiology,setAutoBiology] = useState(true);
   const [lookupStatus,setLookupStatus] = useState('');
   const [answerSources,setAnswerSources] = useState<Record<number,string[]>>({});
@@ -46,7 +41,8 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
   const permissionCancelRef = useRef<HTMLButtonElement>(null);
   const basicContext = useMemo(()=>buildAssistantContext(config,status,result,logs,options),[config,status,result,logs,options]);
   const evidence = useMemo(()=>proteinFeatureEvidence(result),[result]);
-  const scientificEvidence = [evidencePolicy==='off'||!result?'':evidence,biologyInclude?biologyResult?.text??'':''].filter(Boolean).join('\n\n');
+  // Context preview includes only selected TSV evidence, never stale biological annotations.
+  const scientificEvidence = evidencePolicy==='off'||!result?'':evidence;
   const sharedContext = assistantRequestContext(basicContext,scientificEvidence);
 
   useEffect(()=>{endRef.current?.scrollIntoView({behavior:'smooth',block:'nearest'});},[messages,pending]);
@@ -75,7 +71,7 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
   }
   function selectProvider(next: AssistantProvider) {
     setProvider(next);setMessages([]);setAnswerSources({});setApiKey('');setModel(next==='ollama'?'':'gpt-4.1-mini');
-    setCustomModel(false);setError('');setPermissionOpen(false);setBiologyResult(null);setBiologyResultSource(null);setBiologyInclude(false);
+    setCustomModel(false);setError('');setPermissionOpen(false);
   }
   async function pullModel(){
     if(pulling||pending||!model.trim()||!isTauri())return;
@@ -89,33 +85,12 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
     } catch(e){setModelNotice(`Download failed: ${String(e)}`);}
     finally{setPulling(false);}
   }
-  async function lookupBiology(){
-    if(!isTauri()||biologyBusy||pending)return;
-    const ids=biologyIds.trim();
-    const species=Number(biologyTaxon);
-    if(!ids){setBiologyError('Enter a UniProt accession or up to 10 identifiers.');return;}
-    if(biologyMode==='string'&&(!Number.isSafeInteger(species)||species<1||species>100_000_000)){
-      setBiologyError('Enter a valid NCBI taxonomy identifier.');return;
-    }
-    const service=biologyMode==='uniprot'?'UniProt':'STRING';
-    const permission=`Look up ${ids} at ${service}?\n\nThis sends the identifier(s)${biologyMode==='string'?` and taxonomy ${species}`:''} to the public ${service} website. It does not upload raw spectra, feature rows or analysis filenames.`;
-    if(!window.confirm(permission))return;
-    setBiologyBusy(true);setBiologyError('');setBiologyResult(null);
-    try {
-      const answer=await invoke<BiologyEvidence>('assistant_biology_lookup',{
-        mode:biologyMode,identifiers:ids,species:biologyMode==='string'?species:null,
-      });
-      setBiologyResult(answer);setBiologyResultSource('manual');setBiologyInclude(true);
-    }catch(e){setBiologyError(String(e));}
-    finally{setBiologyBusy(false);}
-  }
   async function transmit(withEvidence:boolean){
     const question=draft.trim();
     const potentialPlan=planBiologyLookup(question,messages,withEvidence?evidence:'');
-    const manualEvidenceReady=biologyResultSource==='manual'&&biologyInclude&&biologyResult!==null;
-    const plan=autoBiology&&!manualEvidenceReady?potentialPlan:null;
-    if(!autoBiology&&potentialPlan&&!manualEvidenceReady){
-      setPermissionOpen(false);setError('Biological identity or function requires sourced evidence. Enable automatic research or fetch a manual UniProt/STRING annotation first.');return;
+    const plan=autoBiology?potentialPlan:null;
+    if(!autoBiology&&potentialPlan){
+      setPermissionOpen(false);setError('Biological identity or function requires sourced evidence. Enable automatic biological research to request a read-only UniProt/STRING lookup.');return;
     }
     if(plan?.kind==='unresolved'){
       setPermissionOpen(false);
@@ -149,10 +124,10 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
         })));
         fetched={text:[`AUTO-RETRIEVED SOURCE EVIDENCE. Selection: ${plan.selectionNotice}`,...replies.map(r=>r.text)].join('\n\n'),
           sourceUrls:[...new Set(replies.flatMap(r=>r.sourceUrls))]};
-        setBiologyResult(fetched);setBiologyResultSource('automatic');setBiologyInclude(true);setLookupStatus('');setBiologyBusy(false);
+        setLookupStatus('');setBiologyBusy(false);
       }
-      // A new lookup always replaces prior annotations. Never mix evidence for different proteins.
-      const selectedEvidence=[withEvidence&&result?evidence:'',fetched?.text??(biologyResultSource==='manual'&&biologyInclude?biologyResult?.text??'':'')].filter(Boolean).join('\n\n');
+      // Use only evidence retrieved for this question; no carryover to a different protein.
+      const selectedEvidence=[withEvidence&&result?evidence:'',fetched?.text??''].filter(Boolean).join('\n\n');
       const content=assistantRequestContext(basicContext,selectedEvidence);
       if(content.length>6000)throw new Error('Verified evidence exceeds the 6,000-character request limit. Select fewer proteins.');
       const transcript:AssistantMessage[]=[...messages,{role:'user',content:question}];
@@ -168,8 +143,11 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
         });
       }
       const answer=await invoke<string>('assistant_chat',{request:{provider,model:model.trim(),endpoint:provider==='openai_compatible'?endpoint.trim():null,
-        apiKey:provider==='openai_compatible'?apiKey:null,messages:requestMessages,context:content},requestId});
-      if(fetched)setAnswerSources(previous=>({...previous,[transcript.length]:fetched.sourceUrls}));
+        apiKey:provider==='openai_compatible'?apiKey:null,messages:requestMessages,context:content,
+        maxOutputTokens:provider==='ollama'?maxOutputTokens:null},requestId});
+      // Capture the source array before entering the state callback (TS null narrowing).
+      const sourceUrls=fetched?.sourceUrls;
+      if(sourceUrls)setAnswerSources(previous=>({...previous,[transcript.length]:sourceUrls}));
       setMessages(previous=>[...previous,{role:'assistant',content:answer}]);setStreamed('');
     }catch(e){setError(`${String(e)}${provider==='ollama'&&streamed?' Partial text above is unfinished.':''}`);}
     finally{unlisten?.();setLookupStatus('');setBiologyBusy(false);setPending(false);}
@@ -216,6 +194,12 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
           <label className="assistant-key">API key (this session only)<input aria-label="AI API key" type="password" autoComplete="off" spellCheck={false} value={apiKey} disabled={pending} onChange={e=>setApiKey(e.target.value)} placeholder="Bearer token"/></label>
         </>}
       </div>
+      {provider==='ollama'&&<div className="assistant-output-setting"><label>Response length
+        <select aria-label="Ollama response length" value={maxOutputTokens} disabled={pending||pulling} onChange={e=>setMaxOutputTokens(Number(e.target.value) as 512|1024|2048)}>
+          <option value={512}>Brief (512 tokens)</option>
+          <option value={1024}>Standard (1,024 tokens)</option>
+          <option value={2048}>Detailed (2,048 tokens)</option>
+        </select></label><span className="muted small">Longer answers take more time; local Ollama still has a five-minute request timeout.</span></div>}
       {provider==='ollama'&&<p className="muted small" role="status">{modelNotice||'Checking installed models on local Ollama…'}</p>}
       <p className="muted small">{provider==='ollama'?'Ollama uses 127.0.0.1:11434. Download requires explicit confirmation; no cloud chat provider is contacted.':'Cloud mode sends your conversation and explicitly authorised context to the configured HTTPS endpoint.'}</p>
       <div className="assistant-context-header"><strong>Optional context</strong><span className="muted small">Preview exactly what is attached to each request</span></div>
@@ -235,25 +219,7 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
         <label className="assistant-auto-lookup"><input type="checkbox" checked={autoBiology} disabled={pending} onChange={event=>setAutoBiology(event.target.checked)}/> Automatically resolve proteins from my question or authorised Results evidence, then ask permission to retrieve sourced annotations.</label>
         <p className="muted small">The Assistant never treats alphabetical tied feature q-values as a unique protein ranking. Database evidence is retrieved before inference, and previous unsourced model claims are excluded from the new request.</p>
         <label className="assistant-taxon">STRING taxonomy (NCBI): <input aria-label="Automatic STRING species taxon" value={biologyTaxon} disabled={pending||biologyBusy} onChange={e=>setBiologyTaxon(e.target.value)} inputMode="numeric"/> <span className="muted small">Default 9606 (human); verify for your dataset before approval.</span></label>
-        <details className="assistant-manual-biology"><summary>Manual protein lookup (optional)</summary>
-        <div className="assistant-biology-fields">
-          <label>Source<select aria-label="Biology source" disabled={pending||biologyBusy} value={biologyMode} onChange={e=>{setBiologyMode(e.target.value as 'uniprot'|'string');setBiologyResult(null);}}>
-            <option value="uniprot">UniProt protein function</option><option value="string">STRING associations / network</option>
-          </select></label>
-          <label>{biologyMode==='uniprot'?'UniProt accession':'1–10 protein identifiers (comma-separated)'}
-            <input aria-label="Biology identifiers" disabled={pending||biologyBusy} spellCheck={false} placeholder={biologyMode==='uniprot'?'e.g. A0AVT1':'e.g. A0AVT1, P05067'} value={biologyIds} onChange={e=>{setBiologyIds(e.target.value);setBiologyResult(null);}}/></label>
-          {biologyMode==='string'&&<label>NCBI species taxon<input aria-label="STRING species taxon" disabled={pending||biologyBusy} value={biologyTaxon} onChange={e=>{setBiologyTaxon(e.target.value);setBiologyResult(null);}} inputMode="numeric"/></label>}
-          <button type="button" className="button secondary small-btn" disabled={pending||biologyBusy||!biologyIds.trim()} onClick={()=>void lookupBiology()}>{biologyBusy?'Looking up…':'Fetch sourced evidence'}</button>
-        </div>
-        <p className="muted small">Manual lookups also require confirmation. STRING associations are not necessarily physical interactions; verify taxonomy. No general browser, arbitrary URL requests, or file access.</p>
-        </details>
         {lookupStatus&&<p className="muted small" role="status">{lookupStatus}</p>}
-        {biologyError&&<p className="inline-error" role="alert">{biologyError}</p>}
-        {biologyResult&&<div className="assistant-biology-evidence">
-          <div className="assistant-biology-evidence-head"><strong>Fetched database evidence</strong>{biologyResultSource==='manual'?<label><input type="checkbox" disabled={pending} checked={biologyInclude} onChange={e=>setBiologyInclude(e.target.checked)}/> Include in next AI request</label>:<span className="muted small">Used for the associated question only; future automatic lookups refresh it</span>}</div>
-          <pre>{biologyResult.text}</pre>
-          <div className="assistant-biology-links">{biologyResult.sourceUrls.map(url=><a key={url} href={url} target="_blank" rel="noopener noreferrer">{url}</a>)}</div>
-        </div>}
       </div>
       <details className="assistant-context-preview"><summary>Context preview <ChevronDown size={14}/></summary><pre>{sharedContext||'No application context selected. Only your messages will be sent.'}{evidencePolicy==='ask'&&result?'\n\nRecord-level evidence requires explicit approval before each send.':''}</pre></details>
     </section>

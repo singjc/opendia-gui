@@ -20,6 +20,7 @@ import GuidedTour from './GuidedTour.tsx';
 import {fullTour, tourFor} from './guidedTour.ts';
 import opendiaLogo from './assets/opendia-logo.svg';
 import type { ResultData } from './results.ts';
+import { platformCapabilities } from './browserPreview.ts';
 
 type Workspace = 'Analysis' | 'Libraries' | 'Results' | 'Chromatograms' | 'Assistant' | 'History';
 type JobStatus = 'idle' | 'preparing' | 'running' | 'cancelled' | 'completed' | 'failed';
@@ -45,9 +46,11 @@ const DEFAULT: AnalysisConfig = {
 };
 
 const isDesktop = isTauri();
+const capabilities = platformCapabilities(isDesktop);
 const DRAFT_KEY = 'opendia-gui-analysis-draft-v1';
 
 function initialConfig(): AnalysisConfig {
+  if (!isDesktop) return {...DEFAULT}; // No cached machine paths in a browser preview.
   try {
     const stored = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? '{}') as Partial<AnalysisConfig>;
     return {...DEFAULT, ...stored, executable: stored.executable || localStorage.getItem('opendia-gui-executable') || ''};
@@ -128,7 +131,7 @@ function HelpBrowser({executable, onClose}: {executable: string; onClose: () => 
 }
 
 export default function App() {
-  const [workspace,setWorkspace] = useState<Workspace>('Analysis');
+  const [workspace,setWorkspace] = useState<Workspace>(isDesktop ? 'Analysis' : 'Results');
   const [tourMode,setTourMode] = useState<'tab'|'all'|null>(null);
   const [tourTab,setTourTab] = useState<Workspace>('Analysis');
   const tourSteps = useMemo(()=>tourMode==='all'?fullTour():tourFor(tourTab),[tourMode,tourTab]);
@@ -141,7 +144,7 @@ export default function App() {
   const [recent,setRecent] = useState<RecentJob[]>([]);
   const jobOutputs = useRef(new Map<string,string>());
   const [completedOutput,setCompletedOutput] = useState<{jobId:string; outputDir:string}|null>(()=>{
-    try {return JSON.parse(localStorage.getItem('opendia-gui-latest-output-v1')||'null');} catch {return null;}
+    try {return isDesktop ? JSON.parse(localStorage.getItem('opendia-gui-latest-output-v1')||'null') : null;} catch {return null;}
   });
   const [showAdvanced,setShowAdvanced] = useState(false);
   const [showPreview,setShowPreview] = useState(false);
@@ -203,12 +206,13 @@ export default function App() {
     }).catch(() => {});
   }, [config.executable]);
   useEffect(()=>{
+    if (!isDesktop) return; // Never write analysis paths from the browser preview.
     // AppImage mount paths are ephemeral; treat the bundled engine as an unset override.
     const executable = config.executable === bundledExecutable ? '' : config.executable;
     localStorage.setItem('opendia-gui-executable', executable);
     localStorage.setItem(DRAFT_KEY, JSON.stringify({...config, executable}));
   },[config,bundledExecutable]);
-  useEffect(()=>{localStorage.setItem('opendia-gui-latest-output-v1',JSON.stringify(completedOutput));},[completedOutput]);
+  useEffect(()=>{if (isDesktop) localStorage.setItem('opendia-gui-latest-output-v1',JSON.stringify(completedOutput));},[completedOutput]);
 
   async function chooseFiles(kind:'raw'|'reference'|'rawFolder'|'output'|'executable') {
     if (!isDesktop) { setNotice('File dialogs and local processing require the Tauri desktop application. The browser currently offers a UI preview only.'); return; }
@@ -310,7 +314,8 @@ export default function App() {
     </aside>
 
     <main className="main">
-      <header className="topbar"><div className="breadcrumb">OpenDIA <span>/</span> <strong>{workspace}</strong></div><div className="topbar-right"><span className={`dot ${running?'pulse':''}`}/>{running?'Analysis active':'Local workspace'}<button type="button" className="button secondary small-btn tour-launch" onClick={()=>{setTourTab(workspace);setTourMode('tab');}}><BookOpen size={15}/> Tour this tab</button><button type="button" data-tour="analysis-help" className="icon-button" title="OpenDIA parameter help" aria-label="OpenDIA parameter help" onClick={()=>setShowHelp(true)}><CircleHelp size={18}/></button></div></header>
+      <header className="topbar"><div className="breadcrumb">OpenDIA <span>/</span> <strong>{workspace}</strong></div><div className="topbar-right"><span className={`dot ${running?'pulse':''}`}/>{running?'Analysis active':isDesktop?'Local workspace':'Browser preview · local files'}<button type="button" className="button secondary small-btn tour-launch" onClick={()=>{setTourTab(workspace);setTourMode('tab');}}><BookOpen size={15}/> Tour this tab</button><button type="button" data-tour="analysis-help" className="icon-button" title="OpenDIA parameter help" aria-label="OpenDIA parameter help" onClick={()=>setShowHelp(true)}><CircleHelp size={18}/></button></div></header>
+      {!capabilities.nativeAnalysis && workspace==='Analysis' && <div className="web-preview-banner" role="status"><strong>Browser preview — analysis execution disabled.</strong> Use Results to open local TSV files or a synthetic example. No raw files are uploaded or processed by this preview.</div>}
       {workspace==='Analysis'?<div className="content">
         <div className="page-head"><div><p className="eyebrow">ANALYSIS WORKSPACE</p><h1>New analysis</h1><p>Configure and launch a reproducible DIA analysis using OpenMS/OpenDIA.</p></div><div className="profile-actions"><button type="button" className="button secondary small-btn" disabled={running} onClick={()=>void loadProfile()}><FolderOpen size={15}/> Load state</button>
           <button type="button" className="button secondary small-btn" onClick={()=>void saveProfile()}><Save size={15}/> Save state</button>
@@ -386,7 +391,7 @@ export default function App() {
       </div>: workspace==='History'?<div className="content"><div className="page-head" data-tour="history-overview"><div><p className="eyebrow">LOCAL JOBS</p><h1>Run history</h1><p>Jobs started in the current GUI session.</p></div></div><div className="work-card" data-tour="history-list">{recent.length===0?<p className="muted">No jobs started in this session.</p>:recent.map(j=><div className="history-row" key={j.id}><History size={17}/><div><strong>{j.id}</strong><span>{j.date} · {j.outputDir}</span></div><Chip kind={j.status==='completed'?'success':j.status==='failed'?'warning':'neutral'}>{j.status}</Chip>{j.status==='completed'&&<button type="button" className="button secondary small-btn" onClick={()=>{setCompletedOutput({jobId:j.id,outputDir:j.outputDir});setWorkspace('Results');}}>Results</button>}</div>)}</div></div>:workspace==='Results'?null:workspace==='Chromatograms'?null:workspace==='Assistant'?null:<div className="content"><div className="page-head"><div><p className="eyebrow">OPEN DIA WORKSPACE</p><h1>{workspace}</h1><p>Scientific tools in one extensible application.</p></div></div><div data-tour="libraries-overview"><ComingSoon page={workspace}/></div></div>}
       {/* Preserve manual search, loaded traces, zoom and legend state across workspace switches. */}
       <div style={{display:workspace==='Chromatograms'?'block':'none'}}><ChromatogramViewer/></div>
-      <div style={{display:workspace==='Assistant'?'block':'none'}}><AssistantWorkspace config={config} status={status} result={resultData} logs={logs}/></div>
+      <div style={{display:workspace==='Assistant'?'block':'none'}}>{capabilities.nativeAssistant?<AssistantWorkspace config={config} status={status} result={resultData} logs={logs}/>:<section className="content"><div className="work-card web-preview-disabled"><Bot size={28}/><h2>AI Assistant requires the desktop app</h2><p>The web preview does not connect to your local Ollama service or transmit scientific results to an AI provider. A permissioned web AI service is a separate milestone.</p></div></section>}</div>
       <div style={{display:workspace==='Results'?'block':'none'}}><ResultsExplorer data={resultData} setData={setResultData} fileName={resultFileName} setFileName={setResultFileName} linkedRun={completedOutput}/></div>
     </main>
     {tourMode&&<GuidedTour key={`${tourMode}-${tourTab}`} steps={tourSteps} tab={workspace} onTabChange={setWorkspace} onClose={()=>setTourMode(null)}/>}

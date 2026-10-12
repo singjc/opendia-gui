@@ -1,10 +1,11 @@
 import React from 'react';
+import { isTauri } from '@tauri-apps/api/core';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import LinkedTraceDock, {type DockSelection} from './LinkedTraceDock.tsx';
 import './styles.css';
 
-const popup = new URLSearchParams(window.location.search).get('traceInspector');
+const popup = isTauri() ? new URLSearchParams(window.location.search).get('traceInspector') : null;
 let popupSelection: DockSelection | null = null;
 if (popup) {
   try {

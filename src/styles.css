@@ -391,3 +391,12 @@ button.qc-bar-row:hover,button.qc-bar-row.selected{background:#eaf4fc;border-rad
 }
 .web-preview-disabled h2 {margin: 8px 0; font-size: 16px;}
 .web-preview-disabled p {font-size: 13px; line-height: 1.65; margin: 0;}
+
+/* Local browser analysis: keep existing app theme, show explicit worker boundary. */
+.web-worker-card{margin-bottom:18px;max-width:100%}
+.web-worker-card h2{font-size:16px;margin:0 0 8px}
+.web-worker-card p{font-size:12px;line-height:1.6;max-width:900px}
+.web-worker-card .input-with-button{max-width:720px}
+.web-worker-path{margin-top:11px;display:flex;flex-direction:column;gap:7px}
+.web-worker-path label{font-size:11px;font-weight:700;color:#4b6784}
+.web-worker-path small{font-size:11px;color:#687d91}

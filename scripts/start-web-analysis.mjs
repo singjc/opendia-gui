@@ -1,0 +1,26 @@
+/** Starts the loopback-only browser analysis companion. Requires Node 22 type stripping. */
+import {createLocalWorker} from './web-analysis-server.mjs';
+const options={};
+const names={'--engine':'engine','--data-root':'dataRoot','--output-root':'outputRoot','--port':'port'};
+let invalid=process.argv.length<=2;
+for(let i=2;i<process.argv.length;i+=2){
+  if(!names[process.argv[i]]||!process.argv[i+1]){invalid=true;break;}
+  options[names[process.argv[i]]]=process.argv[i+1];
+}
+if(invalid || !options.engine || !options.dataRoot || !options.outputRoot){
+  console.error('Usage: node --experimental-strip-types scripts/start-web-analysis.mjs --engine /path/OpenDIA --data-root /path/datasets --output-root /path/jobs [--port 8765]');
+  process.exitCode=2;
+}else{
+  if(options.port!==undefined)options.port=Number(options.port);
+  try{
+    const worker=await createLocalWorker(options);
+    const {url,token}=worker;
+    console.log(`OpenDIA local worker: ${url}`);
+    console.log(`Session token (paste in Analysis): ${token}`);
+    console.log('Local uploads are staged privately under the configured output root; do not expose this worker publicly.');
+    for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>{
+      console.log('Stopping worker and removing session uploads...');
+      void worker.close().catch(err=>console.error(`Worker shutdown failed: ${err.message}`));
+    });
+  }catch(error){console.error(`Worker could not start: ${error.message}`);process.exitCode=1;}
+}

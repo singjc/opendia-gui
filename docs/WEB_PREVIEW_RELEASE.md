@@ -39,3 +39,74 @@ For a custom domain / root-hosted site, set the Vite base to `/` instead of `/<r
 - Browser File API for additional outputs only when their encodings can be read correctly and safely, with exact 64-bit IDs.
 - Optional authenticated remote OpenDIA service with bounded jobs, privacy and upload consent (not part of the preview).
 - Avoid copying or approximating native C++ scoring, FDR, extraction, calibration or inference code.
+
+## v13.14 automated smoke and release approval
+
+The release workflow now performs a **real headless Chromium smoke check** on the Vite
+production preview. It validates the rendered Results page, synthetic data loading,
+navigation to the disabled browser-only Assistant and Analysis states, and ensures
+that the preview does not initiate external HTTP requests or throw uncaught browser
+exceptions. No dataset upload or native engine execution occurs during this test.
+
+### Node version for local Chromium smoke
+
+The desktop app, TypeScript build, and JavaScript unit tests are known to run
+on Node 18, but the **headless Chromium CDP smoke runner requires Node 22+**
+because it uses the global `WebSocket` API. GitHub Actions already selects
+Node 22. The smoke runner now reports this requirement before starting Chrome.
+
+Check the local runtime and, if you use `nvm`, select Node 22 only for this
+terminal session:
+
+```bash
+node --version
+command -v nvm || echo "nvm not available; install Node 22 through your preferred Node manager"
+nvm install 22
+nvm use 22
+node scripts/smoke-web-preview.mjs
+```
+
+If you do not have `nvm`, install Node 22 using your normal Node.js version
+manager rather than running a downloaded shell installer silently. Node 18 is
+not a successful smoke-test environment. **Do not approve deployment** until
+the headless browser test, manual Firefox and desktop checks pass.
+
+The headless check is an additional gate, not a replacement for manual Firefox,
+privacy and desktop testing. It requires Node.js 22 and Chromium/Google Chrome;
+set `CHROME_BIN=/path/to/chrome` if automatic discovery fails. Run locally after
+`npm run build`:
+
+```bash
+node scripts/smoke-web-preview.mjs
+```
+
+When testing a project-relative Pages build, use the same base for build and smoke:
+
+```bash
+VITE_PUBLIC_BASE=/YOUR_REPOSITORY/ npm run build
+VITE_PUBLIC_BASE=/YOUR_REPOSITORY/ node scripts/check-web-dist.mjs
+VITE_PUBLIC_BASE=/YOUR_REPOSITORY/ node scripts/smoke-web-preview.mjs
+```
+
+After verifying this exact source commit, create a separate acceptance commit:
+
+```bash
+cp docs/WEB_PREVIEW_READY.example.md docs/WEB_PREVIEW_READY.md
+# Edit docs/WEB_PREVIEW_READY.md: actual tester, test date, 40-character
+# source commit, and verified approved/passed values. Do not automatically
+# assert success in a script.
+node scripts/verify-web-approval.mjs  # Valid only after the approval commit
+```
+
+`Tested-commit` is the complete SHA of the **source commit that was manually tested**.
+The approval file must be committed after that source commit. If source, tests,
+workflow, dependency lockfile, or Vite config subsequently changes, the release
+will fail until it is retested and reapproved.
+
+GitHub Pages must be enabled using **Settings → Pages → GitHub Actions**; the
+workflow must exist on the repository's default branch before manual dispatch.
+For a public deployment, carefully consider repository visibility and the URL.
+The browser preview only distributes static generated assets, not private data.
+
+Do not add the authoritative project handoff to Git; the approval file is a
+separate intentional release artifact and may be committed when the user approves.

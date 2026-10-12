@@ -1,5 +1,5 @@
-# A deliberately manual, approval-gated static browser preview.
-# Does NOT deploy the Tauri/OpenDIA engine or user's scientific data.
+# Static-only release of the shared OpenDIA React frontend.
+# A checked-in, validated acceptance record and explicit manual dispatch are required.
 name: OpenDIA Browser Preview
 on:
   workflow_dispatch:
@@ -12,32 +12,36 @@ concurrency:
   cancel-in-progress: true
 jobs:
   deploy:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - name: Require explicit browser acceptance
-        run: |
-          test -f docs/WEB_PREVIEW_READY.md || {
-            echo 'Web preview has not been accepted; see docs/WEB_PREVIEW_RELEASE.md'
-            exit 1
-          }
+        with:
+          fetch-depth: 0 # Acceptance gate verifies the tested commit and source history.
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
-      - name: Install and test
+      - name: Test frontend
         run: |
           npm ci
           npm test
-      - name: Build with repository-relative asset paths
+      - name: Build and inspect static distribution
         env:
           VITE_PUBLIC_BASE: /${{ github.event.repository.name }}/
         run: |
           npm run build
           node scripts/check-web-dist.mjs
+      - name: Exercise actual browser preview (headless Chromium)
+        env:
+          VITE_PUBLIC_BASE: /${{ github.event.repository.name }}/
+        run: |
+          node scripts/smoke-web-preview.mjs
+      - name: Require manual browser and desktop approval
+        run: |
+          node scripts/verify-web-approval.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:

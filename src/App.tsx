@@ -9,7 +9,7 @@ import {
   Library, LoaderCircle, Play, Plus, Settings2, Square, Terminal,
   Trash2, TriangleAlert, X, ChartNoAxesCombined, Save, Search, FileText, Maximize2, Minimize2
 } from 'lucide-react';
-import { buildArgs, formatCommand, type AnalysisConfig } from './command.ts';
+import { buildArgs, formatCommand, splitArgs, validateAdvanced, type AnalysisConfig } from './command.ts';
 import { detectFormat } from './formats.ts';
 import { parseHelp, filterHelp, type HelpSection } from './help.ts';
 import {filterLogLines, progressPercent, type LogKind} from './logs.ts';
@@ -19,7 +19,8 @@ import AssistantWorkspace from './AssistantWorkspace.tsx';
 import GuidedTour from './GuidedTour.tsx';
 import {fullTour, tourFor} from './guidedTour.ts';
 import opendiaLogo from './assets/opendia-logo.svg';
-import type { ResultData } from './results.ts';
+import {readResults, type ResultData} from './results.ts';
+import {connectWorker, startWorkerJob, pollWorkerJob, cancelWorkerJob, fetchWorkerResults, isWorkerOrigin, uploadWorkerFile, uploadWorkerDirectory, browserRunBlocker} from './webAnalysis.ts';
 import { platformCapabilities } from './browserPreview.ts';
 
 type Workspace = 'Analysis' | 'Libraries' | 'Results' | 'Chromatograms' | 'Assistant' | 'History';
@@ -160,13 +161,46 @@ export default function App() {
   const [resultData,setResultData] = useState<ResultData|null>(null);
   const [resultFileName,setResultFileName] = useState('');
   const [bundledExecutable,setBundledExecutable] = useState('');
+  const [workerToken,setWorkerToken] = useState(''); // Session only; never stored or logged.
+  const [workerConnected,setWorkerConnected] = useState(false);
+  const [workerResultAvailable,setWorkerResultAvailable] = useState(false);
+  const [workerInfo,setWorkerInfo] = useState<{engine:string;dataRoot:string;outputRoot:string}|null>(null);
+  const [webInput,setWebInput] = useState('');
+  const rawFilePicker = useRef<HTMLInputElement>(null);
+  const referencePicker = useRef<HTMLInputElement>(null);
+  const rawFolderPicker = useRef<HTMLInputElement>(null);
+  const [uploading,setUploading] = useState<{name:string;percent:number}|null>(null);
+  // Set the directory-picker attribute when Analysis mounts, not only at app startup.
+  const attachRawFolderPicker = (node:HTMLInputElement|null) => {
+    rawFolderPicker.current=node;
+    if(node)node.setAttribute('webkitdirectory','');
+  };
+  const onWorkerOrigin=!isDesktop && isWorkerOrigin(window.location.hostname,window.location.protocol);
 
   const set = <K extends keyof AnalysisConfig>(field:K, value:AnalysisConfig[K])=>setConfig(prev=>({...prev,[field]:value}));
   const running = status === 'running' || status === 'preparing';
   const preview = useMemo(()=>{
-    try { return { text: formatCommand(config.executable, buildArgs(config)), error:'' }; }
-    catch(e) { return {text:'', error:(e as Error).message}; }
-  },[config]);
+    try {
+      if (!isDesktop) {
+        // Validate browser flags before a run even when file selection is incomplete.
+        const advancedTokens = splitArgs(config.extraArgs);
+        validateAdvanced(advancedTokens);
+        if (config.extraArgs.length > 4096) throw new Error('Advanced arguments exceed the 4096-character worker limit.');
+        if (advancedTokens.length > 128) throw new Error('Advanced arguments exceed the 128-token worker limit.');
+        if (!workerConnected || !workerInfo) return {text:'Connect the local worker to preview the OpenDIA command.',error:''};
+        if (!config.rawFiles.length || !config.reference.trim()) return {text:'Select DIA data and a reference to preview the command.',error:''};
+        const workerConfig = {...config, executable:workerInfo.engine, outputDir:`${workerInfo.outputRoot}/<job-id>`};
+        const args = buildArgs(workerConfig);
+        if (args.length > 192) throw new Error('Command exceeds the 192-token worker limit.');
+        return {text:`Preview only — the worker assigns a unique job output directory.\n${formatCommand(workerConfig.executable,args)}`,error:''};
+      }
+      return {text:formatCommand(config.executable,buildArgs(config)),error:''};
+    } catch(e) {return {text:'',error:(e as Error).message};}
+  },[config,workerConnected,workerInfo]);
+  const runBlocker = isDesktop ? (preview.error || null) : browserRunBlocker({
+    connected:workerConnected && !!workerInfo, uploading:!!uploading,
+    rawFiles:config.rawFiles, reference:config.reference, previewError:preview.error,
+  });
 
   useEffect(() => {
     if (!isDesktop) return;
@@ -194,6 +228,77 @@ export default function App() {
     }).then(fn=>{if(disposed) fn(); else unlisten = fn;}).catch(e=>setError(String(e)));
     return ()=>{disposed=true;unlisten?.();};
   },[]);
+
+  // Only poll after explicit user connection; never contact a remote analysis service.
+  useEffect(()=>{
+    if(isDesktop || !workerConnected || !jobId) return;
+    let active=true;
+    async function update(){
+      try{
+        const job=await pollWorkerJob(workerToken);
+        if(!active || !job || job.id!==jobId) return;
+        setStatus(job.status);
+        setLogs(job.logs);
+        setWorkerResultAvailable(job.resultAvailable);
+        const progress=job.logs.map(progressPercent).filter((n):n is number=>n!==null).at(-1);
+        if(progress!==undefined)setLatestProgress(progress);
+        if(job.status==='failed')setError(`OpenDIA exited with code ${job.exitCode}; see worker logs.`);
+        if(job.status==='completed')setCompletedOutput({jobId:job.id,outputDir:job.outputDir});
+        if(['completed','failed','cancelled'].includes(job.status)){
+          setRecent(prev=>prev.map(item=>item.id===job.id?{...item,status:job.status}:item));
+        }
+      }catch(error){if(active){setWorkerConnected(false);setError(`Worker connection lost: ${String(error)}`);}}
+    }
+    void update();
+    const timer=window.setInterval(()=>void update(),1200);
+    return ()=>{active=false;window.clearInterval(timer);};
+  },[jobId,workerConnected,workerToken]);
+
+  async function connectLocal(){
+    try{const info=await connectWorker(workerToken.trim());setWorkerInfo(info);setWorkerConnected(true);setError('');setNotice('Worker connected. Choose local files to upload, or enter existing paths to avoid copying large data.');}
+    catch(error){setWorkerConnected(false);setError(String(error));}
+  }
+  async function uploadChosenFiles(kind:'raw'|'reference', files:FileList|null){
+    if(!files?.length||!workerConnected||uploading||running)return;
+    const selected=[...files];
+    try{
+      for(const file of selected){
+        setUploading({name:file.name,percent:0});
+        const path=await uploadWorkerFile(workerToken,file,kind,fraction=>setUploading({name:file.name,percent:Math.round(fraction*100)}));
+        if(kind==='raw')setConfig(prev=>({...prev,rawFiles:[...new Set([...prev.rawFiles,path])]}));
+        else set('reference',path);
+      }
+      setNotice(kind==='raw'
+        ? `${selected.length} DIA input file(s) added to Raw data and copied to the worker.`
+        : 'Reference library/database uploaded to the worker. Add raw DIA data separately before running.');
+      setError('');
+    }catch(error){setError(`Input upload failed: ${String(error)}`);}
+    finally{setUploading(null);}
+  }
+  async function uploadChosenDirectory(files:FileList|null){
+    if(!files?.length||!workerConnected||uploading||running)return;
+    try{
+      setUploading({name:'Bruker .d folder',percent:0});
+      const path=await uploadWorkerDirectory(workerToken,[...files],fraction=>setUploading({name:'Bruker .d folder',percent:Math.round(fraction*100)}));
+      setConfig(prev=>({...prev,rawFiles:[...new Set([...prev.rawFiles,path])]}));
+      setNotice('Bruker .d directory copied to the local worker. The entire directory was selected for analysis.');
+      setError('');
+    }catch(error){setError(`Directory upload failed: ${String(error)}`);}
+    finally{setUploading(null);}
+  }
+  function addWorkerPath(){
+    const path=webInput.trim();
+    if(!path)return;
+    set('rawFiles',[...new Set([...config.rawFiles,path])]);
+    setWebInput('');
+  }
+  async function exploreWorkerResults(){
+    try{
+      const blob=await fetchWorkerResults(workerToken);
+      setResultData(await readResults(blob));setResultFileName('Local worker · completed OpenDIA results TSV');
+      setWorkspace('Results');setError('');
+    }catch(error){setError(`Could not open worker results: ${String(error)}. Use Results TSV import if no single .results.tsv is present.`);}
+  }
 
   // Packaged releases can use a bundled engine without requiring an OpenDIA installation.
   useEffect(() => {
@@ -273,7 +378,16 @@ export default function App() {
   }
 
   async function start() {
-    if (!isDesktop) {setError('Run analysis requires the desktop app or a future connected web worker.');return;}
+    if (!isDesktop){
+      if(!workerConnected){setError('Connect the localhost OpenDIA worker before running analysis.');return;}
+      setLogs([]);setLatestProgress(null);setError('');setNotice('');setStatus('preparing');setJobId(null);setWorkerResultAvailable(false);
+      try{
+        const id=await startWorkerJob(workerToken,config);
+        setJobId(id);
+        setRecent(prev=>[{id,date:new Date().toLocaleString(),status:'preparing',outputDir:'Worker job directory'},...prev].slice(0,20));
+      }catch(error){setStatus('failed');setError(String(error));}
+      return;
+    }
     if (preview.error) {setError(preview.error);return;}
     setLogs([]);setLogPath('');setLatestProgress(null);setError('');setNotice('');
     setStatus('preparing');
@@ -285,7 +399,11 @@ export default function App() {
     } catch(e) {setError(String(e));setStatus('failed');}
   }
   async function cancel() {
-    try {await invoke('cancel_analysis');setNotice('Cancellation requested.');}
+    try {
+      if(isDesktop)await invoke('cancel_analysis');
+      else await cancelWorkerJob(workerToken);
+      setNotice('Cancellation requested.');
+    }
     catch(e) {setError(String(e));}
   }
   async function copyPreview() {
@@ -314,42 +432,55 @@ export default function App() {
     </aside>
 
     <main className="main">
-      <header className="topbar"><div className="breadcrumb">OpenDIA <span>/</span> <strong>{workspace}</strong></div><div className="topbar-right"><span className={`dot ${running?'pulse':''}`}/>{running?'Analysis active':isDesktop?'Local workspace':'Browser preview · local files'}<button type="button" className="button secondary small-btn tour-launch" onClick={()=>{setTourTab(workspace);setTourMode('tab');}}><BookOpen size={15}/> Tour this tab</button><button type="button" data-tour="analysis-help" className="icon-button" title="OpenDIA parameter help" aria-label="OpenDIA parameter help" onClick={()=>setShowHelp(true)}><CircleHelp size={18}/></button></div></header>
-      {!capabilities.nativeAnalysis && workspace==='Analysis' && <div className="web-preview-banner" role="status"><strong>Browser preview — analysis execution disabled.</strong> Use Results to open local TSV files or a synthetic example. No raw files are uploaded or processed by this preview.</div>}
+      <header className="topbar"><div className="breadcrumb">OpenDIA <span>/</span> <strong>{workspace}</strong></div><div className="topbar-right"><span className={`dot ${running?'pulse':''}`}/>{running?'Analysis active':isDesktop?'Local workspace':workerConnected?'Browser · local worker':'Browser preview · local files'}<button type="button" className="button secondary small-btn tour-launch" onClick={()=>{setTourTab(workspace);setTourMode('tab');}}><BookOpen size={15}/> Tour this tab</button><button type="button" data-tour="analysis-help" className="icon-button" title="OpenDIA parameter help" aria-label="OpenDIA parameter help" onClick={()=>setShowHelp(true)}><CircleHelp size={18}/></button></div></header>
+      {!isDesktop && workspace==='Analysis' && !workerConnected && <div className="web-preview-banner" role="status"><strong>Browser mode: connect the local OpenDIA worker to execute.</strong> Without it, Results can still read local TSV files. No raw files are uploaded until you select files and connect the worker.</div>}
       {workspace==='Analysis'?<div className="content">
-        <div className="page-head"><div><p className="eyebrow">ANALYSIS WORKSPACE</p><h1>New analysis</h1><p>Configure and launch a reproducible DIA analysis using OpenMS/OpenDIA.</p></div><div className="profile-actions"><button type="button" className="button secondary small-btn" disabled={running} onClick={()=>void loadProfile()}><FolderOpen size={15}/> Load state</button>
-          <button type="button" className="button secondary small-btn" onClick={()=>void saveProfile()}><Save size={15}/> Save state</button>
+        <div className="page-head"><div><p className="eyebrow">ANALYSIS WORKSPACE</p><h1>New analysis</h1><p>Configure and launch a reproducible DIA analysis using OpenMS/OpenDIA.</p></div><div className="profile-actions"><button type="button" className="button secondary small-btn" disabled={running||!isDesktop} onClick={()=>void loadProfile()}><FolderOpen size={15}/> Load state</button>
+          <button type="button" className="button secondary small-btn" disabled={!isDesktop} onClick={()=>void saveProfile()}><Save size={15}/> Save state</button>
           <button type="button" className="button secondary small-btn" disabled={running} onClick={clearProfile}><Trash2 size={15}/> Clear</button>
           <Chip>{running?'Running':'Standard workflow'}</Chip></div></div>
-        {!isDesktop&&<div className="alert amber"><TriangleAlert size={19}/><span>This is the browser UI preview. Local file dialogs and execution work in the Tauri desktop application; remote web execution is a later milestone.</span></div>}
+        {!isDesktop && <section className="work-card web-worker-card" aria-label="Local OpenDIA worker">
+          <h2>Local OpenDIA worker</h2>
+          <p>Start the companion service on this computer, then paste its session token. Choose local DIA and library files to copy to this worker, or use existing paths for large datasets. No files are sent to a public service.</p>
+          {onWorkerOrigin ? <div className="input-with-button"><input type="password" aria-label="Local worker session token" placeholder="Session token from local worker terminal" autoComplete="off" value={workerToken} disabled={running} onChange={event=>{setWorkerToken(event.target.value);setWorkerConnected(false);}}/><button type="button" className="button secondary" disabled={running} onClick={()=>void connectLocal()}>Connect worker</button></div> : <p className="alert amber">The local analysis worker is only available at http://127.0.0.1:8765 (or its configured port). This hosted/browser preview cannot connect to or receive a local session token.</p>}
+          <p className="muted small">{workerConnected ? `Connected · Inputs under ${workerInfo?.dataRoot} · Outputs under ${workerInfo?.outputRoot}` : 'Not connected · the existing Results browser remains available.'}</p>
+        </section>}
         <div className="content-columns">
           <div className="work-card" data-tour="analysis-inputs">
             <div className="card-title"><span className="section-number">1</span><div><h2>Input data</h2><p>Select raw DIA files and a FASTA or spectral library.</p></div></div>
             <Field label="Raw data" hint="Multiple files or Bruker directories">
               <div className="drop-panel">
-                <FilePlus2 size={25} strokeWidth={1.6}/><strong>Add DIA data</strong><span>mzML, mzML.gz, RAW, .d, .d.zip and more</span>
-                <div className="inline-actions"><button type="button" className="button secondary small-btn" onClick={()=>void chooseFiles('raw')}><Plus size={15}/> Add files</button><button type="button" className="button secondary small-btn" onClick={()=>void chooseFiles('rawFolder')}><Folder size={15}/> Add .d folder</button><button type="button" className="button secondary small-btn" onClick={()=>void loadManifest()}><FileText size={15}/> Load manifest</button></div>
+                <FilePlus2 size={25} strokeWidth={1.6}/><strong>Add DIA data</strong><span>{isDesktop?'mzML, mzML.gz, RAW, .d, .d.zip and more':'mzML, mzXML, sqMass, supported RAW, .d folders and .d.zip'}</span>
+                <div className="inline-actions">
+                  {!isDesktop && <><input hidden type="file" ref={rawFilePicker} accept=".mzML,.mzXML,.sqMass,.raw,.d.zip" multiple onChange={e=>{void uploadChosenFiles('raw',e.target.files);e.target.value='';}}/>
+                    <input hidden type="file" ref={attachRawFolderPicker} multiple onChange={e=>{void uploadChosenDirectory(e.target.files);e.target.value='';}}/></>}
+                  <button type="button" className="button secondary small-btn" disabled={!isDesktop ? !workerConnected||!!uploading||running : false} onClick={()=>isDesktop?void chooseFiles('raw'):rawFilePicker.current?.click()}><Plus size={15}/> Add files</button><button type="button" className="button secondary small-btn" disabled={!isDesktop ? !workerConnected||!!uploading||running : false} onClick={()=>isDesktop?void chooseFiles('rawFolder'):rawFolderPicker.current?.click()}><Folder size={15}/> Add .d folder</button><button type="button" className="button secondary small-btn" disabled={!isDesktop} onClick={()=>void loadManifest()}><FileText size={15}/> Load manifest</button></div>
               </div>
+              {!isDesktop && <><small className="field-foot">Choose files to upload to the localhost worker (a private disk copy), or enter an existing worker path below to avoid duplication. Bruker .d.zip archives are extracted by the worker (Python 3 required); .mzML.gz is not yet supported.</small>
+                {uploading && <div role="status" className="field-foot">Uploading {uploading.name}: {uploading.percent}% {uploading.percent===100 && uploading.name.toLowerCase().endsWith('.d.zip')?'· validating and extracting .d archive…':''} <progress aria-label="Upload progress" max={100} value={uploading.percent}/></div>}</>}
+              {!isDesktop&&<div className="web-worker-path"><label htmlFor="web-worker-path">Raw file path on the worker machine</label><div className="input-with-button"><input id="web-worker-path" aria-label="Raw path on worker" placeholder="/datasets/run.mzML" value={webInput} onChange={event=>setWebInput(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();addWorkerPath();}}}/><button type="button" className="button secondary" onClick={addWorkerPath}>Add path</button></div><small>Existing direct inputs only (.mzML, .raw when supported, .d directories); choose .d.zip using Add files. Worker verifies paths and limits access to its data root.</small></div>}
+              {!isDesktop&&!config.rawFiles.length&&<small className="field-foot" role="status">No raw DIA inputs selected. Use Add files, Add .d folder, or Add path.</small>}
               {config.rawFiles.length>0&&<div className="file-list" aria-label="Selected raw input paths">{config.rawFiles.map(path=>{
                 const format=detectFormat(path,'raw');
                 return <div className="file-item" key={path}><FileArchive size={17}/><div><strong title={path}>{path.split(/[\\/]/).pop()}</strong><span title={path}>{path}</span>{format&&<em>{format.handling==='direct'?'Direct input':`Prepare: ${format.handling.replaceAll('_',' ')}`}</em>}</div><button className="icon-button" type="button" title="Remove input" aria-label={`Remove ${path}`} onClick={()=>set('rawFiles', config.rawFiles.filter(x=>x!==path))}><X size={17}/></button></div>
               })}</div>}
               <small className="field-foot">Supports future formats through a shared format registry. Vendor support depends on the OpenDIA build.</small>
             </Field>
-            <div data-tour="analysis-reference"><Field label="Proteome database or spectral library" hint="One input"><div className="input-with-button"><input value={config.reference} onChange={e=>set('reference',e.target.value)} placeholder="/path/to/database.fasta or library.pqp" aria-label="FASTA or spectral library path"/><button type="button" className="button secondary icon-and-text" onClick={()=>void chooseFiles('reference')}><FolderOpen size={16}/> Browse</button></div>
+            <div data-tour="analysis-reference"><Field label="Proteome database or spectral library" hint="One input"><div className="input-with-button"><input value={config.reference} onChange={e=>set('reference',e.target.value)} placeholder="/path/to/database.fasta or library.pqp" aria-label="FASTA or spectral library path"/>{!isDesktop && <input hidden type="file" ref={referencePicker} accept=".fasta,.pqp,.oswpq,.tsv,.traml" onChange={e=>{void uploadChosenFiles('reference',e.target.files);e.target.value='';}}/>}
+              <button type="button" className="button secondary icon-and-text" disabled={!isDesktop ? !workerConnected||!!uploading||running : false} onClick={()=>isDesktop?void chooseFiles('reference'):referencePicker.current?.click()}><FolderOpen size={16}/> Browse</button></div>
               {config.reference&&<small className="field-foot">{detectFormat(config.reference,'reference')?.description??'Unrecognized reference format'}</small>}
             </Field></div>
           </div>
           <div className="work-card" data-tour="analysis-settings">
             <div className="card-title"><span className="section-number">2</span><div><h2>Analysis settings</h2><p>Recommended defaults from the OpenDIA workflow.</p></div></div>
-            <Field label="Output directory"><div className="input-with-button"><input value={config.outputDir} onChange={e=>set('outputDir',e.target.value)} placeholder="/path/to/analysis-output" aria-label="Output directory"/><button className="button secondary icon-and-text" type="button" onClick={()=>void chooseFiles('output')}><FolderOpen size={16}/> Browse</button></div></Field>
+            <Field label="Output directory"><div className="input-with-button"><input value={isDesktop?config.outputDir:(workerInfo?.outputRoot||'')} disabled={!isDesktop} onChange={e=>set('outputDir',e.target.value)} placeholder="Assigned automatically by local worker" aria-label="Output directory"/><button className="button secondary icon-and-text" type="button" disabled={!isDesktop} onClick={()=>void chooseFiles('output')}><FolderOpen size={16}/> Browse</button></div></Field>
             <div className="two-col"><Field label="Library mode"><div className="select-wrap"><select value={config.libraryMode} onChange={e=>set('libraryMode',e.target.value as AnalysisConfig['libraryMode'])} aria-label="Library mode"><option value="auto">Automatic</option><option value="predicted">FASTA prediction</option><option value="prepared_pqp">Prepared PQP</option><option value="transition_list">Transition list</option></select><ChevronDown size={15}/></div></Field>
             <Field label="Working format"><div className="select-wrap"><select value={config.workingFormat} onChange={e=>set('workingFormat',e.target.value as AnalysisConfig['workingFormat'])}><option value="sqlite">SQLite / OSW</option><option value="parquet">Parquet / OSWPQ</option></select><ChevronDown size={15}/></div></Field></div>
             <div className="two-col"><Field label="Ion mobility"><div className="select-wrap"><select value={config.ionMobility} onChange={e=>set('ionMobility',e.target.value as AnalysisConfig['ionMobility'])}><option value="auto">Automatic</option><option value="disabled">Disabled</option></select><ChevronDown size={15}/></div></Field>
             <Field label="CPU threads"><input type="number" min={0} step={1} value={config.threads??''} onChange={e=>set('threads',e.target.value===''?null:Number(e.target.value))} placeholder="Default (1); 0 = all" title="Blank = OpenDIA default (1); 0 = use all available cores" aria-label="Threads"/></Field></div>
             <label className="checkrow"><input type="checkbox" checked={config.keepIntermediates} onChange={e=>set('keepIntermediates',e.target.checked)}/><span>Keep intermediate files after successful analysis</span></label>
             <div className="subtle-separator"/>
-            <div data-tour="analysis-executable"><Field label="OpenDIA executable" hint="Configured locally"><div className="input-with-button"><input value={config.executable} onChange={e=>set('executable',e.target.value)} placeholder="/path/to/OpenDIA" aria-label="OpenDIA executable path"/><button type="button" className="button secondary icon-and-text" onClick={()=>void chooseFiles('executable')}><FolderOpen size={16}/> Browse</button></div></Field></div>
+            <div data-tour="analysis-executable"><Field label="OpenDIA executable" hint="Configured locally"><div className="input-with-button"><input value={isDesktop?config.executable:(workerInfo?.engine||'')} disabled={!isDesktop} onChange={e=>set('executable',e.target.value)} placeholder="Configured by local worker" aria-label="OpenDIA executable path"/><button type="button" className="button secondary icon-and-text" disabled={!isDesktop} onClick={()=>void chooseFiles('executable')}><FolderOpen size={16}/> Browse</button></div></Field></div>
           </div>
         </div>
         <section className="work-card below-card" data-tour="analysis-scientific"><button className="expander" type="button" aria-expanded={showCommon} onClick={()=>setShowCommon(!showCommon)}>
@@ -383,16 +514,16 @@ export default function App() {
         {rawSupportsWarning&&<div className="alert amber"><TriangleAlert size={19}/><span>Some inputs require a vendor-enabled OpenDIA build (.raw or Bruker .d). The GUI recognises them but cannot guarantee that the selected executable supports them.</span></div>}
         {error&&<div className="alert error" role="alert"><TriangleAlert size={19}/><span>{error}</span><button type="button" title="Dismiss error" onClick={()=>setError('')}><X size={16}/></button></div>}
         {notice&&<div className="alert info" role="status"><CheckCircle2 size={19}/><span>{notice}</span><button type="button" title="Dismiss notice" onClick={()=>setNotice('')}><X size={16}/></button></div>}
-        <section className="run-panel" data-tour="analysis-run"><div><div className="run-status"><StatusSymbol status={status}/><strong>{running?'Analysis in progress':status==='completed'?'Analysis completed':status==='failed'?'Analysis failed':status==='cancelled'?'Analysis cancelled':'Ready to configure'}</strong></div><p>{running?'Follow progress and logs below.':status==='idle'?'Complete the inputs and choose an OpenDIA executable.':'See execution log below for details.'}</p></div><div className="run-buttons">{status==='completed' && <button className="button secondary" type="button" onClick={()=>setWorkspace('Results')}>Explore results</button>}{running?<button className="button cancel" type="button" onClick={()=>void cancel()}><Square size={16}/> Cancel analysis</button>:<button className="button primary" type="button" disabled={!isDesktop||!!preview.error} onClick={()=>void start()}><Play size={16} fill="currentColor"/> Run analysis <ArrowRight size={17}/></button>}</div></section>
+        <section className="run-panel" data-tour="analysis-run"><div><div className="run-status"><StatusSymbol status={status}/><strong>{running?'Analysis in progress':status==='completed'?'Analysis completed':status==='failed'?'Analysis failed':status==='cancelled'?'Analysis cancelled':runBlocker?'Analysis setup incomplete':'Ready to run'}</strong></div><p role={!running&&status==='idle'&&runBlocker?'status':undefined}>{running?'Follow progress and logs below.':status==='idle'?(runBlocker??'All required inputs are ready. Review the command and run OpenDIA.'):'See execution log below for details.'}</p></div><div className="run-buttons">{status==='completed' && (isDesktop||workerResultAvailable) && <button className="button secondary" type="button" onClick={()=>{if(isDesktop)setWorkspace('Results');else void exploreWorkerResults();}}>Explore results</button>}{status==='completed'&&!isDesktop&&!workerResultAvailable&&<span className="muted small">No single .results.tsv produced. Open the output directory on the worker machine.</span>}{running?<button className="button cancel" type="button" onClick={()=>void cancel()}><Square size={16}/> Cancel analysis</button>:<button className="button primary" type="button" disabled={!!runBlocker} title={runBlocker??'Start OpenDIA analysis'} onClick={()=>void start()}><Play size={16} fill="currentColor"/> Run analysis <ArrowRight size={17}/></button>}</div></section>
         {(logs.length>0||running||!!logPath)&&<section className={`work-card log-card ${logDetached?'log-popout':''}`} aria-label="Execution log viewer"><div className="log-heading"><div><Terminal size={18}/><strong>Execution log</strong>{jobId&&<small>{jobId}</small>}</div><div className="log-actions"><button type="button" className="text-button" disabled={!logPath} onClick={()=>void exportLog()}><Save size={14}/> Save log…</button><button type="button" className="text-button" onClick={()=>{setLogs([]);setLatestProgress(null);}}>Clear view</button><button type="button" className="text-button" aria-label={logDetached?'Dock log':'Detach log'} title={logDetached?'Dock log':'Expand to floating resizable window'} onClick={()=>setLogDetached(!logDetached)}>{logDetached?<Minimize2 size={15}/>:<Maximize2 size={15}/>} {logDetached?'Dock':'Expand'}</button></div></div>
           <div className="log-toolbar"><label className="log-search"><Search size={15}/><input aria-label="Search execution log" value={logQuery} onChange={e=>setLogQuery(e.target.value)} placeholder="Search log…" /></label><select aria-label="Filter log source" value={logKind} onChange={e=>setLogKind(e.target.value as LogKind)}><option value="all">All messages</option><option value="stdout">stdout</option><option value="stderr">stderr</option><option value="warnings">Warnings / errors</option><option value="gui">GUI / status</option></select><label className="log-progress-toggle"><input type="checkbox" checked={showProgress} onChange={e=>setShowProgress(e.target.checked)}/> Show percentage updates</label></div>
-          <div className="log-meta"><span>{visibleLogs.length} shown / {logs.length} buffered{!showProgress&&hiddenProgress>0?` · ${hiddenProgress} progress updates hidden`:''} · complete file {logPath?'saved on disk':'not yet available'}</span>{latestProgress!==null&&running&&<strong>Latest progress: {latestProgress.toFixed(1)}%</strong>}</div>
+          <div className="log-meta"><span>{visibleLogs.length} shown / {logs.length} buffered{!showProgress&&hiddenProgress>0?` · ${hiddenProgress} progress updates hidden`:''} · complete file {logPath?'saved on disk':!isDesktop&&jobId?'saved in worker output directory':'not yet available'}</span>{latestProgress!==null&&running&&<strong>Latest progress: {latestProgress.toFixed(1)}%</strong>}</div>
           <div className="log-body" role="log" aria-live="off">{visibleLogs.length?visibleLogs.map((line,i)=><div key={i}>{line}</div>):<div className="log-empty">No matching messages. Adjust the search or filters.</div>}</div></section>}
       </div>: workspace==='History'?<div className="content"><div className="page-head" data-tour="history-overview"><div><p className="eyebrow">LOCAL JOBS</p><h1>Run history</h1><p>Jobs started in the current GUI session.</p></div></div><div className="work-card" data-tour="history-list">{recent.length===0?<p className="muted">No jobs started in this session.</p>:recent.map(j=><div className="history-row" key={j.id}><History size={17}/><div><strong>{j.id}</strong><span>{j.date} · {j.outputDir}</span></div><Chip kind={j.status==='completed'?'success':j.status==='failed'?'warning':'neutral'}>{j.status}</Chip>{j.status==='completed'&&<button type="button" className="button secondary small-btn" onClick={()=>{setCompletedOutput({jobId:j.id,outputDir:j.outputDir});setWorkspace('Results');}}>Results</button>}</div>)}</div></div>:workspace==='Results'?null:workspace==='Chromatograms'?null:workspace==='Assistant'?null:<div className="content"><div className="page-head"><div><p className="eyebrow">OPEN DIA WORKSPACE</p><h1>{workspace}</h1><p>Scientific tools in one extensible application.</p></div></div><div data-tour="libraries-overview"><ComingSoon page={workspace}/></div></div>}
       {/* Preserve manual search, loaded traces, zoom and legend state across workspace switches. */}
       <div style={{display:workspace==='Chromatograms'?'block':'none'}}><ChromatogramViewer/></div>
       <div style={{display:workspace==='Assistant'?'block':'none'}}>{capabilities.nativeAssistant?<AssistantWorkspace config={config} status={status} result={resultData} logs={logs}/>:<section className="content"><div className="work-card web-preview-disabled"><Bot size={28}/><h2>AI Assistant requires the desktop app</h2><p>The web preview does not connect to your local Ollama service or transmit scientific results to an AI provider. A permissioned web AI service is a separate milestone.</p></div></section>}</div>
-      <div style={{display:workspace==='Results'?'block':'none'}}><ResultsExplorer data={resultData} setData={setResultData} fileName={resultFileName} setFileName={setResultFileName} linkedRun={completedOutput}/></div>
+      <div style={{display:workspace==='Results'?'block':'none'}}><ResultsExplorer data={resultData} setData={setResultData} fileName={resultFileName} setFileName={setResultFileName} linkedRun={isDesktop?completedOutput:null}/></div>
     </main>
     {tourMode&&<GuidedTour key={`${tourMode}-${tourTab}`} steps={tourSteps} tab={workspace} onTabChange={setWorkspace} onClose={()=>setTourMode(null)}/>}
     {showHelp && <HelpBrowser executable={config.executable} onClose={()=>setShowHelp(false)}/>}

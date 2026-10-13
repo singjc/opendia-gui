@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {invoke,isTauri} from '@tauri-apps/api/core';
+import {scienceInvoke} from './scienceService.ts';
 import {ArrowDown,ArrowUp,ArrowUpDown,Search} from 'lucide-react';
 import type {ScoredFeature,ScoredPage,ScoredQuery,ScoredSort,ScoredSortColumn} from './scoring.ts';
 import {SCORED_TRACE_COLUMNS,scoredTraceCells,scoredWindowOffset} from './scoring.ts';
@@ -37,7 +37,7 @@ function asQuery(path:string,filters:Filters,sort:ScoredSort,offset:number):Scor
 }
 
 /** Existing Results table presentation; native filtering/sorting precedes virtual scrolling. */
-export default function ScoredCandidateTable({path,root}:{path:string;root:string}) {
+export default function ScoredCandidateTable({path,root,scienceAvailable=false}:{path:string;root:string;scienceAvailable?:boolean}) {
   const [filters,setFilters]=useState<Filters>(empty);
   const [debounced,setDebounced]=useState<Filters>(filters);
   const [sort,setSort]=useState<ScoredSort>('q_asc');
@@ -54,10 +54,10 @@ export default function ScoredCandidateTable({path,root}:{path:string;root:strin
   const query=useMemo(()=>asQuery(path,debounced,sort,offset),[path,debounced,sort,offset]);
   const queryKey=JSON.stringify(query);
   useEffect(()=>{
-    if(!path||!isTauri())return;
+    if(!path)return;
     let cancelled=false;
     setLoading(true);setError('');
-    void invoke<ScoredPage>('query_scored_features',{query})
+    void scienceInvoke<ScoredPage>('query_scored_features',{query})
       .then(result=>{if(!cancelled)setResponse({key:queryKey,page:result});})
       .catch(e=>{if(!cancelled){setError(String(e));setResponse(null);}})
       .finally(()=>{if(!cancelled)setLoading(false);});
@@ -119,7 +119,7 @@ export default function ScoredCandidateTable({path,root}:{path:string;root:strin
       <p className="muted small results-scroll-note">Scroll to browse {fmt(total)} scored rows. Native queries filter and sort all candidates before displaying at most {WINDOW} rows. Feature and precursor IDs remain exact decimal strings.</p>
       {selected&&<div className="results-detail"><div><h3>Selected scored candidate</h3><button className="text-button" type="button" onClick={()=>setSelected(null)}>Close detail</button></div><p>Rank {selected.rank} · {selected.decoy?'Decoy':'Target'} · {selected.qValue===null?'No stored MS2 q-value':`Stored MS2 q-value ${selected.qValue}`}. Scored candidates are not automatically accepted identifications.</p></div>}
     </section>
-    {selectedCells&&<LinkedTraceDock root={root} columns={SCORED_TRACE_COLUMNS} cells={selectedCells} enabled={!!root}/>}
+    {selectedCells&&<LinkedTraceDock root={root} columns={SCORED_TRACE_COLUMNS} cells={selectedCells} enabled={!!root} scienceAvailable={scienceAvailable}/>}
     {!root&&<p className="muted small">Select the matching OpenDIA output directory to link saved XIC/XIM.</p>}
   </div>;
 }

@@ -8,11 +8,18 @@ import {promisify} from 'node:util';
 import {pipeline} from 'node:stream/promises';
 import {Transform} from 'node:stream';
 import {buildArgs, splitArgs} from '../src/command.ts';
+import {LOCAL_WORKER_PROTOCOL} from '../src/webAnalysis.ts';
 
 const sourceRoot=resolve(process.cwd()); // Run from the OpenDIA GUI repository root.
 const execFileAsync=promisify(execFile);
 const LIMIT=65536;
 const MAX_RESULT=128*1024*1024;
+const MAX_SCIENCE_JSON=16*1024*1024;
+const SCIENCE_COMMANDS=new Set([
+  'discover_scoring_workflows','read_workflow_scores','read_scored_fdr',
+  'query_scored_features','discover_saved_traces','read_saved_traces','read_linked_traces',
+]);
+
 // ponytail: local-only streaming uploads; a quota is not a multi-user storage manager.
 const MAX_UPLOAD_FILE=32*1024**3, MAX_UPLOAD_SESSION=96*1024**3, MAX_DIRECTORY_FILES=10000;
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon','.woff2':'font/woff2'};
@@ -32,7 +39,7 @@ function typedFields(raw){
   return raw;
 }
 
-export async function createLocalWorker({engine,dataRoot,outputRoot,distRoot=join(sourceRoot,'dist'),port=8765,sessionToken=randomBytes(24).toString('hex')}={}){
+export async function createLocalWorker({engine,dataRoot,outputRoot,distRoot=join(sourceRoot,'dist'),port=8765,scienceExecutable,sessionToken=randomBytes(24).toString('hex')}={}){
   if(!Number.isInteger(port)||port<0||port>65535)throw wrong('Invalid port.');
   if(!engine||!dataRoot||!outputRoot)throw wrong('Required: --engine, --data-root and --output-root.');
   const exe=realpathSync(resolve(engine)), data=realpathSync(resolve(dataRoot));
@@ -41,19 +48,35 @@ export async function createLocalWorker({engine,dataRoot,outputRoot,distRoot=joi
   const outputs=realpathSync(resolve(outputRoot));
   if(data===outputs || inside(data,outputs) || inside(outputs,data))throw wrong('Output directory must be separate from the input data directory.');
   const dist=realpathSync(resolve(distRoot));
+  // Bundled read-only Rust functions; never accept the executable path from the browser.
+  const scienceExe=resolve(scienceExecutable||join(sourceRoot,'src-tauri/target/release',process.platform==='win32'?'opendia-science.exe':'opendia-science'));
+  const scienceAvailable=existsSync(scienceExe)&&statSync(scienceExe).isFile()&&!lstatSync(scienceExe).isSymbolicLink();
   const uploadRoot=join(outputs,'.browser-uploads',randomUUID());
   mkdirSync(uploadRoot,{recursive:true,mode:0o700});
   const uploadedFiles=new Set(),folders=new Map();
   let totalUploadBytes=0;
+  let activeScience=0;
   const registry=JSON.parse(readFileSync(join(sourceRoot,'resources/formats.json'),'utf8')).formats;
+  // Fail early if a stale format registry was deployed with this worker.
+  for(const [suffix,handling] of [['.d','direct'],['.d.zip','unzip_d']]){
+    if(!registry.some(f=>f.kind==='raw' && f.suffix===suffix && f.handling===handling))
+      throw wrong(`Worker format registry is missing Bruker ${suffix} (${handling}); check resources/formats.json in this checkout.`);
+  }
   let current=null;
   let base='';
   const authBytes=Buffer.from(sessionToken);
+  // A session cookie is issued only by the app's own loopback HTML response.
+  // Preserve the explicit header for existing native clients and test tooling.
   function authorized(req){
-    const given=req.headers['x-opendia-session'];
-    if(typeof given!=='string')return false;
-    const buf=Buffer.from(given);
-    return buf.length===authBytes.length && timingSafeEqual(buf,authBytes);
+    const header=req.headers['x-opendia-session'];
+    const cookie=typeof req.headers.cookie==='string'
+      ? req.headers.cookie.match(/(?:^|;\s*)opendia_session=([a-f0-9]{48})(?:;|$)/)?.[1]
+      : undefined;
+    return [header,cookie].some(given=>{
+      if(typeof given!=='string')return false;
+      const buf=Buffer.from(given);
+      return buf.length===authBytes.length && timingSafeEqual(buf,authBytes);
+    });
   }
   function safeName(name){
     if(typeof name!=='string'||name.length<1||name.length>200||name==='.'||name==='..'||/[\\/\0-\x1f]/.test(name))throw wrong('Invalid uploaded file or folder name.');
@@ -77,7 +100,7 @@ export async function createLocalWorker({engine,dataRoot,outputRoot,distRoot=joi
       throw wrong(`Could not prepare Bruker .d.zip: ${message}`);
     }
   }
-  async function receiveFile(req,path){
+  async function receiveFile(req,path,{allowEmpty=false}={}){
     const announced=Number(req.headers['content-length']);
     if(req.headers['content-length'] && (!Number.isSafeInteger(announced)||announced>MAX_UPLOAD_FILE||announced+totalUploadBytes>MAX_UPLOAD_SESSION))throw wrong('Upload exceeds the per-file (32 GiB) or session (96 GiB) limit.',413);
     let bytes=0;
@@ -88,7 +111,9 @@ export async function createLocalWorker({engine,dataRoot,outputRoot,distRoot=joi
         if(bytes>MAX_UPLOAD_FILE||totalUploadBytes>MAX_UPLOAD_SESSION)done(wrong('Upload quota exceeded.',413));
         else done(null,chunk);
       }}),createWriteStream(path,{flags:'wx',mode:0o600}));
-      if(!bytes)throw wrong('Empty upload is not accepted.');
+      // Bruker .d directories can contain genuine zero-byte marker/metadata files.
+      // Standalone raw/reference/ZIP uploads must still contain data.
+      if(!bytes && !allowEmpty)throw wrong('Empty upload is not accepted.');
       return bytes;
     }catch(error){totalUploadBytes-=bytes;rmSync(path,{force:true});throw error;}
   }
@@ -120,7 +145,7 @@ export async function createLocalWorker({engine,dataRoot,outputRoot,distRoot=joi
     if(folders.size>=16)throw wrong('Too many uploaded directories in this session.',413);
     const id=randomUUID(),dir=join(uploadRoot,id,name);
     mkdirSync(dir,{recursive:true,mode:0o700});
-    folders.set(id,{path:dir,name,files:0,expectedFiles,complete:false});
+    folders.set(id,{path:dir,name,files:0,bytes:0,expectedFiles,complete:false});
     return {id};
   }
   async function receiveFolderFile(req,url){
@@ -134,13 +159,15 @@ export async function createLocalWorker({engine,dataRoot,outputRoot,distRoot=joi
     if(!inside(folder.path,location))throw wrong('Directory traversal is not allowed.');
     if(existsSync(location))throw wrong('Duplicate file in uploaded directory.');
     mkdirSync(resolve(location,'..'),{recursive:true,mode:0o700});
-    await receiveFile(req,location);
+    const bytes=await receiveFile(req,location,{allowEmpty:true});
     folder.files++;
+    folder.bytes+=bytes;
     return {uploaded:true};
   }
   function finishFolder(id){
     const folder=folders.get(id);
     if(!folder||folder.complete||!folder.files||folder.files!==folder.expectedFiles)throw wrong('Directory upload is incomplete.');
+    if(!folder.bytes)throw wrong('Bruker .d directory contains no non-empty data files.');
     folder.complete=true;
     return {path:folder.path,name:folder.name,files:folder.files};
   }
@@ -178,6 +205,93 @@ export async function createLocalWorker({engine,dataRoot,outputRoot,distRoot=joi
     const file=join(dir,matches[0]);
     const info=lstatSync(file);
     return info.isFile()&&!info.isSymbolicLink()&&info.size<=MAX_RESULT?file:null;
+  }
+  function artifactKind(name){
+    const n=name.toLowerCase();
+    if(!n.endsWith('.tsv'))return null;
+    if(n.endsWith('.results.tsv'))return 'results';
+    if(n.includes('protein') && (n.includes('matrix')||n.endsWith('.protein.tsv')))return 'protein';
+    if(n.includes('peptide') && (n.includes('matrix')||n.endsWith('.peptide.tsv')))return 'peptide';
+    return null;
+  }
+  function jobArtifacts(){
+    if(!current || current.status!=='completed')throw wrong('No completed analysis outputs to inspect.',409);
+    const entries=[];
+    for(const name of readdirSync(current.outputDir)){
+      const kind=artifactKind(name);
+      if(!kind)continue;
+      const file=join(current.outputDir,name),meta=lstatSync(file);
+      if(!meta.isFile()||meta.isSymbolicLink()||meta.size>MAX_RESULT)continue;
+      entries.push({name,kind,path:file,bytes:meta.size});
+      if(entries.length>1000)throw wrong('Too many result artifacts.',413);
+    }
+    return entries.sort((a,b)=>a.name.localeCompare(b.name));
+  }
+  // Only artifacts of the latest completed job are readable. In particular,
+  // never forward caller-chosen absolute paths to the privileged Rust binary.
+  function checkedScienceFile(candidate,extensions){
+    if(!current||current.status!=='completed')throw wrong('No completed analysis to inspect.',409);
+    if(typeof candidate!=='string'||candidate.length>4096)throw wrong('Invalid science artifact path.');
+    let canonical;
+    try{canonical=realpathSync(resolve(candidate));}catch{throw wrong('Science artifact is missing.',404);}
+    if(!inside(current.outputDir,canonical)||!extensions.some(ext=>canonical.toLowerCase().endsWith(ext))||
+       !statSync(canonical).isFile()||lstatSync(candidate).isSymbolicLink())
+      throw wrong('Science artifact is outside the completed analysis or has an invalid type.',403);
+    return canonical;
+  }
+  async function scienceRequest(payload){
+    if(!scienceAvailable)throw wrong('Native Rust science bridge is not installed; build opendia-science first.',503);
+    if(!current||current.status!=='completed')throw wrong('Complete an analysis before viewing native science artifacts.',409);
+    if(!payload||typeof payload!=='object'||Array.isArray(payload)||!SCIENCE_COMMANDS.has(payload.command)||
+       !payload.args||typeof payload.args!=='object'||Array.isArray(payload.args))throw wrong('Unknown or invalid science request.');
+    const {command}=payload, args={...payload.args};
+    if(command.startsWith('discover_'))args.outputDir=current.outputDir;
+    else if(command==='query_scored_features'){
+      if(!args.query||typeof args.query!=='object'||Array.isArray(args.query)||
+         !Number.isInteger(args.query.limit)||args.query.limit<1||args.query.limit>200||
+         !Number.isInteger(args.query.offset)||args.query.offset<0||args.query.offset>30_000_000)
+        throw wrong('Invalid scored window.');
+      args.query={...args.query,path:checkedScienceFile(args.query.path,['.osw','.oswpq'])};
+    }else {
+      const extensions=command.includes('traces')?['.xic','.xim']:['.osw','.oswpq'];
+      args.path=checkedScienceFile(args.path,extensions);
+      if(command==='read_saved_traces'){
+        if(typeof args.query!=='string'||args.query.length>256||!Number.isInteger(args.limit)||args.limit<1||args.limit>40)
+          throw wrong('Invalid saved-trace request.');
+      }
+      if(command==='read_linked_traces'){
+        if(typeof args.run!=='string'||args.run.length>512||!Number.isInteger(args.limit)||args.limit<1||args.limit>40||
+          (args.featureId!==null&&args.featureId!==undefined&&!/^-?\d{1,19}$/.test(args.featureId)))
+          throw wrong('Invalid linked-trace request.');
+      }
+    }
+    // The binary inherits no browser path or shell input. Time and output are bounded.
+    const encoded=JSON.stringify({command,args});
+    if(encoded.length>65536)throw wrong('Science request too large.',413);
+    if(activeScience>=2)throw wrong('Too many native science queries in progress.',429);
+    activeScience++;
+    try {
+      const result=await new Promise((accept,reject)=>{
+        const child=spawn(scienceExe,[],{cwd:current.outputDir,shell:false,stdio:['pipe','pipe','pipe']});
+        let output='',finished=false,overflow=false;
+        const timer=setTimeout(()=>child.kill('SIGKILL'),120000);
+        child.stdout.on('data',chunk=>{
+          if(overflow)return;
+          if(output.length+chunk.length>MAX_SCIENCE_JSON){overflow=true;child.kill('SIGKILL');return;}
+          output+=chunk.toString();
+        });
+        // Do not accumulate native stderr; return a bounded generic error instead.
+        child.stderr.resume();
+        child.on('error',reject);
+        child.on('close',code=>{clearTimeout(timer);if(finished)return;finished=true;
+          if(code!==0||overflow)return reject(wrong('Native science reader failed or exceeded its limits.',502));
+          try{accept(JSON.parse(output));}catch{reject(wrong('Malformed native science response.',502));}
+        });
+        child.stdin.end(encoded);
+      });
+      if(!result||result.ok!==true)throw wrong(String(result?.error||'Native science query failed.').slice(0,400),422);
+      return result.result;
+    }finally{activeScience--;}
   }
   async function launch(config){
     if(current && ['preparing','running'].includes(current.status))throw wrong('Another OpenDIA job is already running.',409);
@@ -224,11 +338,13 @@ export async function createLocalWorker({engine,dataRoot,outputRoot,distRoot=joi
       if(req.headers.host!==`127.0.0.1:${base.split(':').at(-1)}`)throw wrong('Unexpected Host header.',403);
       const url=new URL(req.url||'/',base), pathname=url.pathname;
       if(req.method!=='GET'&&req.method!=='HEAD'&&req.method!=='POST')throw wrong('Method not allowed.',405);
+      // Keep localhost browser authority local, including when invoked by another site.
+      if(req.headers['sec-fetch-site']==='cross-site')throw wrong('Cross-site requests are not permitted.',403);
       if(pathname.startsWith('/api/local/')){
         if(req.headers.origin && req.headers.origin!==base)throw wrong('Unexpected Origin header.',403);
         if(pathname==='/api/local/health'&&req.method==='GET')return json(res,200,{service:'OpenDIA localhost worker',connected:false});
         if(!authorized(req))throw wrong('Worker session token is missing or incorrect.',401);
-        if(req.method==='GET'&&pathname==='/api/local/status')return json(res,200,{connected:true,mode:'localhost-only',engine:exe,dataRoot:data,outputRoot:outputs});
+        if(req.method==='GET'&&pathname==='/api/local/status')return json(res,200,{connected:true,mode:'localhost-only',engine:exe,dataRoot:data,outputRoot:outputs,scienceAvailable,protocolVersion:LOCAL_WORKER_PROTOCOL});
         if(req.method==='GET'&&pathname==='/api/local/job')return json(res,200,{job:jobSnapshot()});
         if(req.method==='POST'&&pathname==='/api/local/upload'){
           if(req.headers.origin!==base)throw wrong('Expected same-origin browser request.',403);
@@ -246,6 +362,20 @@ export async function createLocalWorker({engine,dataRoot,outputRoot,distRoot=joi
           if(pathname==='/api/local/job')return json(res,202,await launch((await readJson(req)).config));
           if(pathname==='/api/local/job/cancel')return json(res,200,cancel());
         }
+        if(req.method==='POST'&&pathname==='/api/local/science'){
+          if(req.headers.origin!==base)throw wrong('Expected same-origin browser request.',403);
+          return json(res,200,{ok:true,result:await scienceRequest(await readJson(req))});
+        }
+        if(req.method==='GET'&&pathname==='/api/local/job/artifacts')
+          return json(res,200,{artifacts:jobArtifacts()});
+        if(req.method==='GET'&&pathname==='/api/local/job/artifact'){
+          const name=url.searchParams.get('name');
+          // Exactly one basename in the latest completed output directory; no caller-supplied paths.
+          const artifact=jobArtifacts().find(item=>item.name===name);
+          if(!artifact)throw wrong('Unknown or unsafe TSV artifact.',404);
+          res.writeHead(200,{'Content-Type':'text/tab-separated-values; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+          return createReadStream(artifact.path).pipe(res);
+        }
         if(req.method==='GET'&&pathname==='/api/local/job/results'){
           if(!current||!current.resultFile)throw wrong('No single results TSV available for the completed job.',404);
           const file=current.resultFile;
@@ -260,7 +390,16 @@ export async function createLocalWorker({engine,dataRoot,outputRoot,distRoot=joi
       const relativeUrl=pathname==='/'?'index.html':decodeURIComponent(pathname).replace(/^\/+/, '');
       const file=resolve(dist,relativeUrl);
       if(!inside(dist,file) || !existsSync(file)||!statSync(file).isFile()||lstatSync(file).isSymbolicLink()||!inside(dist,realpathSync(file)))throw wrong('Not found.',404);
-      res.writeHead(200,{'Content-Type':mime[extname(file)]||'application/octet-stream','X-Content-Type-Options':'nosniff','Cache-Control':'no-store','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"});
+      res.writeHead(200,{
+        'Content-Type':mime[extname(file)]||'application/octet-stream',
+        'X-Content-Type-Options':'nosniff','Cache-Control':'no-store',
+        'Referrer-Policy':'no-referrer','X-Frame-Options':'DENY',
+        'Cross-Origin-Resource-Policy':'same-origin',
+        // Browser automatically sends this private session cookie on same-origin API requests.
+        // Do not remove auth/Origin/Host validation when removing the visible token field.
+        ...(pathname==='/' && req.method==='GET' ? {'Set-Cookie':`opendia_session=${sessionToken}; Path=/; HttpOnly; SameSite=Strict`} : {}),
+        'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"
+      });
       if(req.method==='HEAD')res.end();else createReadStream(file).pipe(res);
     }catch(err){json(res,err.status||500,{error:err.status?err.message:'Internal worker error.'});}
   });

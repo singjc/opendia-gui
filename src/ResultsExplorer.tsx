@@ -4,6 +4,7 @@ import {invoke, isTauri} from '@tauri-apps/api/core';
 import {open} from '@tauri-apps/plugin-dialog';
 import {ArrowDown, ArrowUp, ArrowUpDown, BarChart3, FileText, FolderOpen, Search, TriangleAlert} from 'lucide-react';
 import ScoreQCPlot from './ScoreQCPlot.tsx';
+import {scienceInvoke} from './scienceService.ts';
 import FdrCurve from './FdrCurve.tsx';
 import ScoredCandidateTable from './ScoredCandidateTable.tsx';
 import LinkedTraceDock from './LinkedTraceDock.tsx';
@@ -11,6 +12,7 @@ import type {ScoreQc, ScoredFdr, WorkflowArtifact} from './scoring.ts';
 import {filterResultRows, readResults, type ResultBin, type ResultData, type ResultSort, NUMERIC_COLUMNS, type ColumnFilters, type ColumnFilter} from './results.ts';
 import {readMatrix, type MatrixLevel, type MatrixQC} from './matrix.ts';
 import {exampleResultsTsv, exampleMatrixTsv, EXAMPLE_RESULTS_NAME, EXAMPLE_MATRIX_NAME} from './browserPreview.ts';
+import {listWorkerTsvArtifacts, readWorkerTsvArtifact} from './webAnalysis.ts';
 
 type Artifact = {path:string; name:string; kind:'results' | MatrixLevel; bytes:number};
 type LinkedRun = {jobId:string; outputDir:string};
@@ -56,9 +58,9 @@ function MatrixPlots({matrix}: {matrix:MatrixQC}) {
   </>;
 }
 
-export default function ResultsExplorer({data,setData,fileName,setFileName,linkedRun}: {
+export default function ResultsExplorer({data,setData,fileName,setFileName,linkedRun,workerToken='',workerConnected=false,scienceAvailable=false}: {
   data:ResultData|null; setData:(d:ResultData|null)=>void;
-  fileName:string; setFileName:(s:string)=>void; linkedRun:LinkedRun|null;
+  fileName:string; setFileName:(s:string)=>void; linkedRun:LinkedRun|null;workerToken?:string;workerConnected?:boolean;scienceAvailable?:boolean;
 }) {
   const [manualRoot,setManualRoot] = useState('');
   const [exampleLoaded,setExampleLoaded] = useState(false);
@@ -98,13 +100,13 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
   const visibleRows=52; // ponytail: ~50 DOM rows, regardless of source TSV size.
 
   useEffect(()=>{
-    if (!root || !isTauri()) return;
+    if (!root || (!isTauri() && !workerConnected && !workerToken)) return;
     let cancelled = false;
     setBusy(true);setError('');setNote('');setArtifacts([]);
     setData(null);setFileName('');setSelectedResultPath('');setManualResults(false);setMatrices({peptide:null,protein:null});
     setQuery('');setRun('');setMaxQ(null);setColumnFilters({});setTableScrollTop(0);setSort(null);setSelected(null);
     void (async()=>{
-      const found = await invoke<Artifact[]>('discover_result_artifacts',{outputDir:root});
+      const found = isTauri() ? await invoke<Artifact[]>('discover_result_artifacts',{outputDir:root}) : await listWorkerTsvArtifacts(workerToken);
       if (cancelled) return;
       setArtifacts(found);
       const results = found.filter(a=>a.kind==='results');
@@ -114,8 +116,8 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
       const warnings:string[]=[];
       if (results.length===1) {
         try {
-          const text = await invoke<string>('read_result_artifact',{outputDir:root,path:results[0].path});
-          const parsed = await readResults(new Blob([text]));
+          const blob = isTauri() ? new Blob([await invoke<string>('read_result_artifact',{outputDir:root,path:results[0].path})]) : await readWorkerTsvArtifact(workerToken,results[0].name);
+          const parsed = await readResults(blob);
           if (!cancelled) {setData(parsed);setFileName(results[0].name);setSelectedResultPath(results[0].path);setManualResults(false);setExampleLoaded(false);}
         } catch(e) {warnings.push(`Results: ${String(e)}`);}
       } else if (results.length>1) warnings.push('Multiple results TSVs found: select a file below.');
@@ -123,8 +125,8 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
         const matches = matricesFound.filter(a=>a.kind===kind);
         if (matches.length!==1) {if(matches.length>1) warnings.push(`Multiple ${kind} matrices found: select one below.`);continue;}
         try {
-          const text=await invoke<string>('read_result_artifact',{outputDir:root,path:matches[0].path});
-          nextMatrices[kind]=await readMatrix(new Blob([text]),kind);
+          const blob=isTauri() ? new Blob([await invoke<string>('read_result_artifact',{outputDir:root,path:matches[0].path})]) : await readWorkerTsvArtifact(workerToken,matches[0].name);
+          nextMatrices[kind]=await readMatrix(blob,kind);
           nextNames[kind]=matches[0].name;
         } catch(e) {warnings.push(`${kind} matrix: ${String(e)}`);}
       }
@@ -137,15 +139,15 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
       .finally(()=>{if(!cancelled)setBusy(false);});
     return ()=>{cancelled=true;};
   // Ponytail: read the small set of recognised final artifacts only when the Results page is opened / output selection changes.
-  },[root,linkedRun?.jobId]);
+  },[root,linkedRun?.jobId,workerToken,workerConnected]);
 
   // A scored workflow is optional. Keep the GUI usable when intermediate files were cleaned up.
   useEffect(()=>{
-    if (!root || !isTauri()) return;
+    if (!root || !(isTauri()||scienceAvailable)) return;
     let cancelled = false;
     setScoreQc(null);setScorePath('');setScoreFiles([]);setScoreError('');setScoredFdr(null);setTableSource('exported');
     void (async()=>{
-      const workflows=await invoke<WorkflowArtifact[]>('discover_scoring_workflows',{outputDir:root});
+      const workflows=await scienceInvoke<WorkflowArtifact[]>('discover_scoring_workflows',{outputDir:root});
       if(cancelled)return;
       setScoreFiles(workflows);
       const parquet=workflows.filter(f=>f.kind==='oswpq');
@@ -153,19 +155,19 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
       if(single) {
         setScoreBusy(true);
         try {
-          const qc=await invoke<ScoreQc>('read_workflow_scores',{path:single.path});
+          const qc=await scienceInvoke<ScoreQc>('read_workflow_scores',{path:single.path});
           if(!cancelled){setScoreQc(qc);setScorePath(single.path);setTableSource('scored');}
         } catch(e){if(!cancelled)setScoreError(String(e));}
         finally {if(!cancelled)setScoreBusy(false);}
       }
     })().catch(e=>{if(!cancelled)setScoreError(String(e));});
     return ()=>{cancelled=true;};
-  },[root,linkedRun?.jobId]);
+  },[root,linkedRun?.jobId,scienceAvailable]);
 
   async function loadWorkflow(path:string) {
     setScoreBusy(true);setScoreError('');setScoreQc(null);setScorePath('');setScoredFdr(null);setTableSource('exported');
     try {
-      const qc=await invoke<ScoreQc>('read_workflow_scores',{path});
+      const qc=await scienceInvoke<ScoreQc>('read_workflow_scores',{path});
       setScoreQc(qc);setScorePath(path);setTableSource('scored');
     } catch(e){setScoreError(String(e));}
     finally {setScoreBusy(false);}
@@ -173,15 +175,15 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
   // Load stored-q-value QC whenever a scored source becomes active. It must not
   // depend on whether the candidate table is visible.
   useEffect(()=>{
-    if(!scorePath || !isTauri()){setScoredFdr(null);setFdrError('');setFdrBusy(false);return;}
+    if(!scorePath || !(isTauri()||scienceAvailable)){setScoredFdr(null);setFdrError('');setFdrBusy(false);return;}
     let cancelled=false;
     setScoredFdr(null);setFdrError('');setFdrBusy(true);
-    void invoke<ScoredFdr>('read_scored_fdr',{path:scorePath})
+    void scienceInvoke<ScoredFdr>('read_scored_fdr',{path:scorePath})
       .then(result=>{if(!cancelled)setScoredFdr(result);})
       .catch(e=>{if(!cancelled)setFdrError(String(e));})
       .finally(()=>{if(!cancelled)setFdrBusy(false);});
     return ()=>{cancelled=true;};
-  },[scorePath]);
+  },[scorePath,scienceAvailable]);
 
   async function chooseWorkflow() {
     if (!isTauri()) {setScoreError('Workflow import requires the desktop application.');return;}
@@ -194,13 +196,13 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
   async function loadFromArtifact(artifact:Artifact) {
     setBusy(true);setError('');
     try {
-      const text=await invoke<string>('read_result_artifact',{outputDir:root,path:artifact.path});
+      const blob=isTauri() ? new Blob([await invoke<string>('read_result_artifact',{outputDir:root,path:artifact.path})]) : await readWorkerTsvArtifact(workerToken,artifact.name);
       if (artifact.kind==='results') {
-        const parsed=await readResults(new Blob([text]));
+        const parsed=await readResults(blob);
         setData(parsed);setFileName(artifact.name);setSelectedResultPath(artifact.path);setManualResults(false);setExampleLoaded(false);
         setRun('');setQuery('');setMaxQ(null);setColumnFilters({});setTableScrollTop(0);setSelected(null);
       } else {
-        const parsed=await readMatrix(new Blob([text]),artifact.kind);
+        const parsed=await readMatrix(blob,artifact.kind);
         setMatrices(prev=>({...prev,[artifact.kind]:parsed}));
         setMatrixNames(prev=>({...prev,[artifact.kind]:artifact.name}));setLevel(artifact.kind);
       }
@@ -270,7 +272,7 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
         <input hidden ref={matrixInput} type="file" accept=".tsv,text/tab-separated-values" onChange={e=>void loadLocal(e,'matrix')}/>
       </div>
     </div>
-    {!isTauri()&&<div className="web-preview-banner" role="status"><strong>Private browser viewer:</strong> Selected TSV files are read in your browser using the existing OpenDIA readers. Nothing is uploaded to a server. The synthetic example is illustrative only; its q-values, intensities, IDs, and proteins are fabricated and do not represent a validated analysis.</div>}
+    {!isTauri()&&<div className="web-preview-banner" role="status"><strong>Browser Results:</strong> Local TSV selections stay in your browser; completed job TSV/matrix artifacts are read from the same-machine worker on request. No data is uploaded to a public server. The synthetic example is illustrative only; its q-values, intensities, IDs, and proteins are fabricated and do not represent a validated analysis.</div>}
     {exampleLoaded&&<div className="alert amber" role="status"><TriangleAlert size={17}/><strong>SYNTHETIC EXAMPLE — no measured data or statistical inference.</strong> Replace it with your own Results TSV to inspect real exported values.</div>}
     {root&&<div className="results-file"><FolderOpen size={16}/><strong title={root}>{root}</strong><span>{manualRoot?'Manually selected folder':'Latest completed GUI analysis'}</span>{manualRoot&&linkedRun&&<button className="text-button" type="button" onClick={()=>setManualRoot('')}>Use latest run</button>}</div>}
     {busy&&<div className="alert info" role="status">Reading analysis outputs…</div>}
@@ -279,10 +281,10 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
     {artifacts.length>0&&<div className="results-artifact-picker"><label>Analysis outputs <select value={selectedResultPath} onChange={e=>{const artifact=artifacts.find(a=>a.path===e.target.value);if(artifact)void loadFromArtifact(artifact);}}><option value="">Select a results TSV…</option>{artifacts.filter(a=>a.kind==='results').map(a=><option key={a.path} value={a.path}>{a.name}</option>)}</select></label>
       <label>Quantification matrix <select value="" onChange={e=>{const artifact=artifacts.find(a=>a.path===e.target.value);if(artifact)void loadFromArtifact(artifact);}}><option value="">Load a matrix…</option>{artifacts.filter(a=>a.kind!=='results').map(a=><option key={a.path} value={a.path}>{a.name}</option>)}</select></label></div>}
     {!data && !matrices.peptide && !matrices.protein && !scoreQc && !busy && <section className="work-card results-empty"><FileText size={32}/><h2>No TSV outputs loaded</h2><p>Completed analyses automatically link to this workspace. You can also choose an output directory, a filtered <code>*.results.tsv</code> or a peptide/protein quantification matrix TSV.</p></section>}
-    {isTauri()?<div className="score-section">
+    {(isTauri()||scienceAvailable)?<div className="score-section">
       <div className="score-section-controls" data-tour="results-score"><div><h2>Unfiltered score QC</h2><p>Target–decoy evidence from a scored OSW or OSWPQ, independent of the filtered results TSV.</p></div><div className="score-input-actions">
         {scoreFiles.length>0&&<select aria-label="Select scoring workflow" value={scorePath} onChange={e=>void loadWorkflow(e.target.value)}><option value="">Select preserved workflow…</option>{scoreFiles.map(f=><option key={f.path} value={f.path}>{f.name} · {f.path}</option>)}</select>}
-        <button type="button" className="button secondary" disabled={scoreBusy} onClick={()=>void chooseWorkflow()}><FolderOpen size={16}/> Open OSW / OSWPQ</button>
+        {isTauri()&&<button type="button" className="button secondary" disabled={scoreBusy} onClick={()=>void chooseWorkflow()}><FolderOpen size={16}/> Open OSW / OSWPQ</button>}
       </div></div>
       {scoreBusy&&<div className="alert info" role="status">Reading rank-1 scores from the workflow…</div>}
       {scoreError&&<div className="alert amber" role="alert"><TriangleAlert size={16}/><span>{scoreError}</span></div>}
@@ -291,7 +293,7 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
         {scoredFdr?<FdrCurve data={scoredFdr}/>:<section className="work-card fdr-qc-card" aria-live="polite"><h2>Target IDs versus FDR threshold</h2><p className="muted small">{fdrBusy?'Loading stored MS2 q-values from the scored workflow…':fdrError?`FDR summary unavailable: ${fdrError}`:'No stored q-value summary available.'}</p></section>}
       </div>:<p className="results-scoring-note">No scored intermediate loaded. Select an OSW or OSWPQ containing post-Percolator rank-1 scores. Intermediate files must be retained by the analysis; an extraction-only OSW may contain no scored features.</p>}
     </div>
-    :<div className="work-card web-preview-disabled" data-tour="results-score"><h2>Scored OSW/OSWPQ: desktop-only in this preview</h2><p>Native scored rank-1 queries, target–decoy score histograms, and q-value curves require the existing Rust reader. No browser FDR values are estimated or fabricated. Exported TSV summary metrics remain available from your selected file.</p></div>}
+    :<div className="work-card web-preview-disabled" data-tour="results-score"><h2>Scored OSW/OSWPQ and XIC/XIM: native reader not connected in browser mode</h2><p>Unfiltered rank-1 OSW/OSWPQ tables, target–decoy histograms, stored q-value curves, and saved XIC/XIM require the existing Rust native readers. This local worker currently serves only completed TSV/matrix artifacts; it does not generate substitute FDR values. Build the read-only Rust bridge (`cargo build --release --bin opendia-science`) and restart the local worker to enable these views.</p></div>}
     {(scoreQc||data)&&<div className="feature-source-toolbar" data-tour="results-source">
       <label htmlFor="feature-table-source"><strong>Feature table source</strong></label>
       <select id="feature-table-source" value={scoreQc?tableSource:'exported'} onChange={e=>{setTableSource(e.target.value as 'scored'|'exported');setSelected(null);}}>
@@ -319,7 +321,7 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
         </div>;})()}
       <p className="muted small">Stored MS2 q-value counts represent unique target (run, precursor) pairs, not all scored target/decoy rows. Label counts are distinct known library sequences/accessions among target precursors at the selected MS2 threshold (— means unavailable). They are descriptive and do not establish peptide- or protein-level FDR. Unfiltered row totals are shown in the table.</p>
     </>}
-    {scoreQc&&scorePath&&tableSource==='scored'&&<ScoredCandidateTable key={scorePath} path={scorePath} root={root}/>}
+    {scoreQc&&scorePath&&tableSource==='scored'&&<ScoredCandidateTable key={scorePath} path={scorePath} root={root} scienceAvailable={scienceAvailable}/>}
     {data&&<>
       <div className="results-file"><FileText size={16}/><strong>{fileName}</strong><span>{manualResults?'Manually loaded TSV · ':''}{fmt(data.totalRows)} exported feature rows · {data.sourceColumns} source columns</span><button type="button" className="text-button" onClick={()=>{setData(null);setFileName('');setSelectedResultPath('');setExampleLoaded(false);}}>Close</button></div>
       {data.totalRows>data.rows.length&&<div className="alert amber"><TriangleAlert size={17}/>Plots summarise all {fmt(data.totalRows)} rows; table/search cover the first {fmt(data.rows.length)}.</div>}
@@ -353,10 +355,10 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
           {NUMERIC_COLUMNS.has(c.kind)?<div className="results-column-range"><input type="number" step="any" aria-label={`${c.label} minimum`} placeholder="Min" value={columnFilters[c.kind]?.min??''} onChange={e=>updateColumn(c.kind,'min',e.target.value)}/><input type="number" step="any" aria-label={`${c.label} maximum`} placeholder="Max" value={columnFilters[c.kind]?.max??''} onChange={e=>updateColumn(c.kind,'max',e.target.value)}/></div>:c.kind==='decoy'?<select aria-label={`Filter ${c.label}`} value={columnFilters[c.kind]?.text??'all'} onChange={e=>updateColumn(c.kind,'text',e.target.value)}><option value="all">All</option><option value="0">Target (0)</option><option value="1">Decoy (1)</option><option value="[empty]">Missing</option><option value="[present]">Present</option></select>:<input type="search" aria-label={`Filter ${c.label}`} placeholder={c.kind==='featureId'||c.kind==='precursorId'?'Exact ID':'Filter / [empty]'} value={columnFilters[c.kind]?.text??''} onChange={e=>updateColumn(c.kind,'text',e.target.value)}/>}
           {(columnFilters[c.kind]?.text||columnFilters[c.kind]?.min||columnFilters[c.kind]?.max)&&<button type="button" className="results-column-clear" aria-label={`Clear ${c.label} filter`} onClick={()=>setColumnFilters(old=>{const next={...old};delete next[c.kind];return next;})}>Clear</button>}
         </th>)}</tr></thead><tbody>{firstRow>0&&<tr className="results-virtual-spacer" aria-hidden="true"><td colSpan={data.columns.length} style={{height:firstRow*rowHeight}}/></tr>}{windowRows.map((row,i)=><tr key={firstRow+i} tabIndex={0} aria-selected={selected===row.cells} onClick={()=>setSelected(row.cells)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setSelected(row.cells);}}} className={selected===row.cells?'selected':''}>{row.cells.map((cell,j)=><td key={j} title={cell}>{cell}</td>)}</tr>)}{bottomRows>0&&<tr className="results-virtual-spacer" aria-hidden="true"><td colSpan={data.columns.length} style={{height:bottomRows*rowHeight}}/></tr>}</tbody></table>{filtered.count===0&&<p className="results-no-matches">No matching rows.</p>}</div>
-        <p className="muted small results-scroll-note">Scroll to browse {fmt(filtered.count)} retained TSV rows (maximum {fmt(data.rows.length)}). {isTauri()?'For complete rank-1 scored candidates, select the native OSW/OSWPQ table above.':'For unfiltered OSW/OSWPQ source queries, use the desktop application.'}</p>
+        <p className="muted small results-scroll-note">Scroll to browse {fmt(filtered.count)} retained TSV rows (maximum {fmt(data.rows.length)}). {isTauri()?'For complete rank-1 scored candidates, select the native OSW/OSWPQ table above.':'Native OSW/OSWPQ queries require the local Rust science service.'}</p>
         {selected&&<div className="results-detail"><div><h3>Selected feature</h3><button type="button" className="text-button" onClick={()=>setSelected(null)}>Close detail</button></div><dl>{data.columns.map((c,i)=><div key={c.kind}><dt>{c.label}</dt><dd>{selected[i]||'—'}</dd></div>)}</dl></div>}
       </section>}
-      {selected&&(!scoreQc||tableSource==='exported')&&<LinkedTraceDock root={root} columns={data.columns} cells={selected} enabled={!!root&&!manualResults}/>}
+      {(isTauri()||scienceAvailable)&&selected&&(!scoreQc||tableSource==='exported')&&<LinkedTraceDock root={root} columns={data.columns} cells={selected} enabled={!!root&&!manualResults} scienceAvailable={scienceAvailable}/>}
     </>}
     {(matrices.protein||matrices.peptide)&&<section className="matrix-section"><div className="matrix-section-head"><div><h2>Quantification QC</h2><p>Run-level intensity and completeness diagnostics from exported matrices</p></div><select value={level} onChange={e=>setLevel(e.target.value as MatrixLevel)} aria-label="Quantification level">{matrices.protein&&<option value="protein">Protein matrix</option>}{matrices.peptide&&<option value="peptide">Peptide matrix</option>}</select></div>{matrix&&<><p className="muted small">{matrixNames[level]} · {fmt(matrix.rows)} rows · {fmt(matrix.samples.length)} runs{matrix.malformedRows?` · ${fmt(matrix.malformedRows)} malformed rows skipped`:''}</p><MatrixPlots matrix={matrix}/></>}</section>}
   </div>;

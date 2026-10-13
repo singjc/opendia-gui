@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ReactNode, DragEvent } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { open, save } from '@tauri-apps/plugin-dialog';
@@ -20,7 +20,8 @@ import GuidedTour from './GuidedTour.tsx';
 import {fullTour, tourFor} from './guidedTour.ts';
 import opendiaLogo from './assets/opendia-logo.svg';
 import {readResults, type ResultData} from './results.ts';
-import {connectWorker, startWorkerJob, pollWorkerJob, cancelWorkerJob, fetchWorkerResults, isWorkerOrigin, uploadWorkerFile, uploadWorkerDirectory, browserRunBlocker} from './webAnalysis.ts';
+import {connectWorker, startWorkerJob, pollWorkerJob, cancelWorkerJob, fetchWorkerResults, isWorkerOrigin, uploadWorkerFile, uploadWorkerDirectory, collectBrukerDirectory, collectDroppedBrukerDirectory, browserRunBlocker} from './webAnalysis.ts';
+import type {BrukerMember} from './webAnalysis.ts';
 import { platformCapabilities } from './browserPreview.ts';
 
 type Workspace = 'Analysis' | 'Libraries' | 'Results' | 'Chromatograms' | 'Assistant' | 'History';
@@ -161,10 +162,10 @@ export default function App() {
   const [resultData,setResultData] = useState<ResultData|null>(null);
   const [resultFileName,setResultFileName] = useState('');
   const [bundledExecutable,setBundledExecutable] = useState('');
-  const [workerToken,setWorkerToken] = useState(''); // Session only; never stored or logged.
+  const workerToken = ''; // Automatic HttpOnly cookie from same-origin local worker.
   const [workerConnected,setWorkerConnected] = useState(false);
   const [workerResultAvailable,setWorkerResultAvailable] = useState(false);
-  const [workerInfo,setWorkerInfo] = useState<{engine:string;dataRoot:string;outputRoot:string}|null>(null);
+  const [workerInfo,setWorkerInfo] = useState<{engine:string;dataRoot:string;outputRoot:string;scienceAvailable?:boolean}|null>(null);
   const [webInput,setWebInput] = useState('');
   const rawFilePicker = useRef<HTMLInputElement>(null);
   const referencePicker = useRef<HTMLInputElement>(null);
@@ -173,7 +174,7 @@ export default function App() {
   // Set the directory-picker attribute when Analysis mounts, not only at app startup.
   const attachRawFolderPicker = (node:HTMLInputElement|null) => {
     rawFolderPicker.current=node;
-    if(node)node.setAttribute('webkitdirectory','');
+    if(node){node.setAttribute('webkitdirectory','');node.setAttribute('directory','');(node as HTMLInputElement & {webkitdirectory:boolean}).webkitdirectory=true;}
   };
   const onWorkerOrigin=!isDesktop && isWorkerOrigin(window.location.hostname,window.location.protocol);
 
@@ -229,7 +230,7 @@ export default function App() {
     return ()=>{disposed=true;unlisten?.();};
   },[]);
 
-  // Only poll after explicit user connection; never contact a remote analysis service.
+  // Poll only after the same-origin local worker has authenticated the browser.
   useEffect(()=>{
     if(isDesktop || !workerConnected || !jobId) return;
     let active=true;
@@ -254,10 +255,18 @@ export default function App() {
     return ()=>{active=false;window.clearInterval(timer);};
   },[jobId,workerConnected,workerToken]);
 
-  async function connectLocal(){
-    try{const info=await connectWorker(workerToken.trim());setWorkerInfo(info);setWorkerConnected(true);setError('');setNotice('Worker connected. Choose local files to upload, or enter existing paths to avoid copying large data.');}
-    catch(error){setWorkerConnected(false);setError(String(error));}
-  }
+  // Opening the worker-served React app establishes the session automatically.
+  // A standalone Vite preview remains read-only: it cannot launch a native process.
+  useEffect(()=>{
+    if(isDesktop || !onWorkerOrigin)return;
+    let active=true;
+    void connectWorker().then(info=>{
+      if(!active)return;
+      setWorkerInfo(info);setWorkerConnected(true);setError('');
+      setWorkspace(current=>current==='Results'?'Analysis':current);
+    }).catch(()=>{if(active){setWorkerInfo(null);setWorkerConnected(false);}});
+    return ()=>{active=false;};
+  },[onWorkerOrigin]);
   async function uploadChosenFiles(kind:'raw'|'reference', files:FileList|null){
     if(!files?.length||!workerConnected||uploading||running)return;
     const selected=[...files];
@@ -275,7 +284,7 @@ export default function App() {
     }catch(error){setError(`Input upload failed: ${String(error)}`);}
     finally{setUploading(null);}
   }
-  async function uploadChosenDirectory(files:FileList|null){
+  async function uploadChosenDirectory(files:FileList|BrukerMember[]|null){
     if(!files?.length||!workerConnected||uploading||running)return;
     try{
       setUploading({name:'Bruker .d folder',percent:0});
@@ -285,6 +294,43 @@ export default function App() {
       setError('');
     }catch(error){setError(`Directory upload failed: ${String(error)}`);}
     finally{setUploading(null);}
+  }
+  async function chooseBrukerDirectory(){
+    if(!workerConnected||uploading||running)return;
+    // Chromium's explicit directory picker avoids the native file-dialog
+    // behaviour of opening .d directories as ordinary folders.
+    const picker=(window as Window & {showDirectoryPicker?:()=>Promise<unknown>}).showDirectoryPicker;
+    if(typeof picker==='function'){
+      try {
+        const root=await picker.call(window);
+        const members=await collectBrukerDirectory(root as Parameters<typeof collectBrukerDirectory>[0]);
+        await uploadChosenDirectory(members);
+      }catch(error){
+        if((error as DOMException)?.name!=='AbortError')setError(`Directory selection failed: ${String(error)}`);
+      }
+    }else{
+      // Firefox and browsers without showDirectoryPicker: webkitdirectory
+      // opens the native folder-selection dialog. Select the .d directory
+      // once, then use the dialog's Upload / Select Folder action.
+      rawFolderPicker.current?.click();
+    }
+  }
+  async function dropRawData(event:DragEvent<HTMLDivElement>){
+    event.preventDefault();
+    if(isDesktop||!workerConnected||uploading||running)return;
+    const entries=Array.from(event.dataTransfer.items).map(item=>
+      (item as DataTransferItem & {webkitGetAsEntry?:()=>unknown}).webkitGetAsEntry?.()
+    ).filter(Boolean) as Parameters<typeof collectDroppedBrukerDirectory>[0][];
+    const directories=entries.filter(entry=>entry.isDirectory);
+    if(directories.length){
+      try{
+        if(directories.length!==1||entries.length!==1)
+          throw new Error('Drop one complete .d directory at a time.');
+        await uploadChosenDirectory(await collectDroppedBrukerDirectory(directories[0]));
+      }catch(error){setError(`Directory upload failed: ${String(error)}`);}
+    }else{
+      await uploadChosenFiles('raw',event.dataTransfer.files);
+    }
   }
   function addWorkerPath(){
     const path=webInput.trim();
@@ -433,30 +479,29 @@ export default function App() {
 
     <main className="main">
       <header className="topbar"><div className="breadcrumb">OpenDIA <span>/</span> <strong>{workspace}</strong></div><div className="topbar-right"><span className={`dot ${running?'pulse':''}`}/>{running?'Analysis active':isDesktop?'Local workspace':workerConnected?'Browser · local worker':'Browser preview · local files'}<button type="button" className="button secondary small-btn tour-launch" onClick={()=>{setTourTab(workspace);setTourMode('tab');}}><BookOpen size={15}/> Tour this tab</button><button type="button" data-tour="analysis-help" className="icon-button" title="OpenDIA parameter help" aria-label="OpenDIA parameter help" onClick={()=>setShowHelp(true)}><CircleHelp size={18}/></button></div></header>
-      {!isDesktop && workspace==='Analysis' && !workerConnected && <div className="web-preview-banner" role="status"><strong>Browser mode: connect the local OpenDIA worker to execute.</strong> Without it, Results can still read local TSV files. No raw files are uploaded until you select files and connect the worker.</div>}
+      {!isDesktop && workspace==='Analysis' && !workerConnected && <div className="web-preview-banner" role="status"><strong>Browser preview:</strong> launch the integrated local OpenDIA service and open its URL to run analyses. OpenDIA WebAssembly cannot yet process mzML or Bruker data. No raw files are uploaded in this preview.</div>}
       {workspace==='Analysis'?<div className="content">
         <div className="page-head"><div><p className="eyebrow">ANALYSIS WORKSPACE</p><h1>New analysis</h1><p>Configure and launch a reproducible DIA analysis using OpenMS/OpenDIA.</p></div><div className="profile-actions"><button type="button" className="button secondary small-btn" disabled={running||!isDesktop} onClick={()=>void loadProfile()}><FolderOpen size={15}/> Load state</button>
           <button type="button" className="button secondary small-btn" disabled={!isDesktop} onClick={()=>void saveProfile()}><Save size={15}/> Save state</button>
           <button type="button" className="button secondary small-btn" disabled={running} onClick={clearProfile}><Trash2 size={15}/> Clear</button>
           <Chip>{running?'Running':'Standard workflow'}</Chip></div></div>
         {!isDesktop && <section className="work-card web-worker-card" aria-label="Local OpenDIA worker">
-          <h2>Local OpenDIA worker</h2>
-          <p>Start the companion service on this computer, then paste its session token. Choose local DIA and library files to copy to this worker, or use existing paths for large datasets. No files are sent to a public service.</p>
-          {onWorkerOrigin ? <div className="input-with-button"><input type="password" aria-label="Local worker session token" placeholder="Session token from local worker terminal" autoComplete="off" value={workerToken} disabled={running} onChange={event=>{setWorkerToken(event.target.value);setWorkerConnected(false);}}/><button type="button" className="button secondary" disabled={running} onClick={()=>void connectLocal()}>Connect worker</button></div> : <p className="alert amber">The local analysis worker is only available at http://127.0.0.1:8765 (or its configured port). This hosted/browser preview cannot connect to or receive a local session token.</p>}
-          <p className="muted small">{workerConnected ? `Connected · Inputs under ${workerInfo?.dataRoot} · Outputs under ${workerInfo?.outputRoot}` : 'Not connected · the existing Results browser remains available.'}</p>
+          <h2>Full OpenDIA analysis · local engine</h2>
+          <p>OpenDIA runs locally on your computer. Select data to copy into private worker staging, or enter existing paths to avoid duplicating large RAW files. Nothing is sent to a public service.</p>
+          <p className="muted small" role="status">{workerConnected ? `Local engine connected automatically · Inputs under ${workerInfo?.dataRoot} · Outputs under ${workerInfo?.outputRoot}` : 'Engine unavailable in this tab. Start the integrated local service and open its URL (normally http://127.0.0.1:8765/). No token entry is needed.'}</p>
         </section>}
         <div className="content-columns">
           <div className="work-card" data-tour="analysis-inputs">
             <div className="card-title"><span className="section-number">1</span><div><h2>Input data</h2><p>Select raw DIA files and a FASTA or spectral library.</p></div></div>
             <Field label="Raw data" hint="Multiple files or Bruker directories">
-              <div className="drop-panel">
+              <div className="drop-panel" onDragOver={e=>{if(!isDesktop&&workerConnected)e.preventDefault();}} onDrop={e=>{void dropRawData(e);}} aria-label="Choose or drop DIA raw files and Bruker .d folders">
                 <FilePlus2 size={25} strokeWidth={1.6}/><strong>Add DIA data</strong><span>{isDesktop?'mzML, mzML.gz, RAW, .d, .d.zip and more':'mzML, mzXML, sqMass, supported RAW, .d folders and .d.zip'}</span>
                 <div className="inline-actions">
                   {!isDesktop && <><input hidden type="file" ref={rawFilePicker} accept=".mzML,.mzXML,.sqMass,.raw,.d.zip" multiple onChange={e=>{void uploadChosenFiles('raw',e.target.files);e.target.value='';}}/>
-                    <input hidden type="file" ref={attachRawFolderPicker} multiple onChange={e=>{void uploadChosenDirectory(e.target.files);e.target.value='';}}/></>}
-                  <button type="button" className="button secondary small-btn" disabled={!isDesktop ? !workerConnected||!!uploading||running : false} onClick={()=>isDesktop?void chooseFiles('raw'):rawFilePicker.current?.click()}><Plus size={15}/> Add files</button><button type="button" className="button secondary small-btn" disabled={!isDesktop ? !workerConnected||!!uploading||running : false} onClick={()=>isDesktop?void chooseFiles('rawFolder'):rawFolderPicker.current?.click()}><Folder size={15}/> Add .d folder</button><button type="button" className="button secondary small-btn" disabled={!isDesktop} onClick={()=>void loadManifest()}><FileText size={15}/> Load manifest</button></div>
+                    <input hidden type="file" ref={attachRawFolderPicker} {...{webkitdirectory:'',directory:''}} multiple onChange={e=>{void uploadChosenDirectory(e.target.files);e.target.value='';}}/></>}
+                  <button type="button" className="button secondary small-btn" disabled={!isDesktop ? !workerConnected||!!uploading||running : false} onClick={()=>isDesktop?void chooseFiles('raw'):rawFilePicker.current?.click()}><Plus size={15}/> Add files</button><button type="button" className="button secondary small-btn" disabled={!isDesktop ? !workerConnected||!!uploading||running : false} onClick={()=>isDesktop?void chooseFiles('rawFolder'):void chooseBrukerDirectory()}><Folder size={15}/> Add .d folder</button><button type="button" className="button secondary small-btn" disabled={!isDesktop} onClick={()=>void loadManifest()}><FileText size={15}/> Load manifest</button></div>
               </div>
-              {!isDesktop && <><small className="field-foot">Choose files to upload to the localhost worker (a private disk copy), or enter an existing worker path below to avoid duplication. Bruker .d.zip archives are extracted by the worker (Python 3 required); .mzML.gz is not yet supported.</small>
+              {!isDesktop && <><small className="field-foot">Add files / Add .d folder copies selected data to the local worker. For existing worker-readable raw data, use Add path instead to avoid a second disk copy. Bruker .d.zip archives are extracted by the worker (Python 3 required). For a .d folder, select it once and confirm Upload / Select Folder in Firefox, or drag the complete .d directory into the box above. .mzML.gz is not yet supported.</small>
                 {uploading && <div role="status" className="field-foot">Uploading {uploading.name}: {uploading.percent}% {uploading.percent===100 && uploading.name.toLowerCase().endsWith('.d.zip')?'· validating and extracting .d archive…':''} <progress aria-label="Upload progress" max={100} value={uploading.percent}/></div>}</>}
               {!isDesktop&&<div className="web-worker-path"><label htmlFor="web-worker-path">Raw file path on the worker machine</label><div className="input-with-button"><input id="web-worker-path" aria-label="Raw path on worker" placeholder="/datasets/run.mzML" value={webInput} onChange={event=>setWebInput(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();addWorkerPath();}}}/><button type="button" className="button secondary" onClick={addWorkerPath}>Add path</button></div><small>Existing direct inputs only (.mzML, .raw when supported, .d directories); choose .d.zip using Add files. Worker verifies paths and limits access to its data root.</small></div>}
               {!isDesktop&&!config.rawFiles.length&&<small className="field-foot" role="status">No raw DIA inputs selected. Use Add files, Add .d folder, or Add path.</small>}
@@ -468,6 +513,7 @@ export default function App() {
             </Field>
             <div data-tour="analysis-reference"><Field label="Proteome database or spectral library" hint="One input"><div className="input-with-button"><input value={config.reference} onChange={e=>set('reference',e.target.value)} placeholder="/path/to/database.fasta or library.pqp" aria-label="FASTA or spectral library path"/>{!isDesktop && <input hidden type="file" ref={referencePicker} accept=".fasta,.pqp,.oswpq,.tsv,.traml" onChange={e=>{void uploadChosenFiles('reference',e.target.files);e.target.value='';}}/>}
               <button type="button" className="button secondary icon-and-text" disabled={!isDesktop ? !workerConnected||!!uploading||running : false} onClick={()=>isDesktop?void chooseFiles('reference'):referencePicker.current?.click()}><FolderOpen size={16}/> Browse</button></div>
+              {!isDesktop&&<small className="field-foot">Browse uploads a private copy of the FASTA/PQP; alternatively, enter an existing absolute reference path under the worker data root to avoid duplication.</small>}
               {config.reference&&<small className="field-foot">{detectFormat(config.reference,'reference')?.description??'Unrecognized reference format'}</small>}
             </Field></div>
           </div>
@@ -521,9 +567,9 @@ export default function App() {
           <div className="log-body" role="log" aria-live="off">{visibleLogs.length?visibleLogs.map((line,i)=><div key={i}>{line}</div>):<div className="log-empty">No matching messages. Adjust the search or filters.</div>}</div></section>}
       </div>: workspace==='History'?<div className="content"><div className="page-head" data-tour="history-overview"><div><p className="eyebrow">LOCAL JOBS</p><h1>Run history</h1><p>Jobs started in the current GUI session.</p></div></div><div className="work-card" data-tour="history-list">{recent.length===0?<p className="muted">No jobs started in this session.</p>:recent.map(j=><div className="history-row" key={j.id}><History size={17}/><div><strong>{j.id}</strong><span>{j.date} · {j.outputDir}</span></div><Chip kind={j.status==='completed'?'success':j.status==='failed'?'warning':'neutral'}>{j.status}</Chip>{j.status==='completed'&&<button type="button" className="button secondary small-btn" onClick={()=>{setCompletedOutput({jobId:j.id,outputDir:j.outputDir});setWorkspace('Results');}}>Results</button>}</div>)}</div></div>:workspace==='Results'?null:workspace==='Chromatograms'?null:workspace==='Assistant'?null:<div className="content"><div className="page-head"><div><p className="eyebrow">OPEN DIA WORKSPACE</p><h1>{workspace}</h1><p>Scientific tools in one extensible application.</p></div></div><div data-tour="libraries-overview"><ComingSoon page={workspace}/></div></div>}
       {/* Preserve manual search, loaded traces, zoom and legend state across workspace switches. */}
-      <div style={{display:workspace==='Chromatograms'?'block':'none'}}><ChromatogramViewer/></div>
+      <div style={{display:workspace==='Chromatograms'?'block':'none'}}><ChromatogramViewer workerRoot={completedOutput?.outputDir||''} scienceAvailable={!isDesktop&&!!workerInfo?.scienceAvailable&&workerConnected}/></div>
       <div style={{display:workspace==='Assistant'?'block':'none'}}>{capabilities.nativeAssistant?<AssistantWorkspace config={config} status={status} result={resultData} logs={logs}/>:<section className="content"><div className="work-card web-preview-disabled"><Bot size={28}/><h2>AI Assistant requires the desktop app</h2><p>The web preview does not connect to your local Ollama service or transmit scientific results to an AI provider. A permissioned web AI service is a separate milestone.</p></div></section>}</div>
-      <div style={{display:workspace==='Results'?'block':'none'}}><ResultsExplorer data={resultData} setData={setResultData} fileName={resultFileName} setFileName={setResultFileName} linkedRun={isDesktop?completedOutput:null}/></div>
+      <div style={{display:workspace==='Results'?'block':'none'}}><ResultsExplorer data={resultData} setData={setResultData} fileName={resultFileName} setFileName={setResultFileName} linkedRun={completedOutput} workerConnected={!isDesktop&&workerConnected} scienceAvailable={!isDesktop&&!!workerInfo?.scienceAvailable&&workerConnected}/></div>
     </main>
     {tourMode&&<GuidedTour key={`${tourMode}-${tourTab}`} steps={tourSteps} tab={workspace} onTabChange={setWorkspace} onClose={()=>setTourMode(null)}/>}
     {showHelp && <HelpBrowser executable={config.executable} onClose={()=>setShowHelp(false)}/>}

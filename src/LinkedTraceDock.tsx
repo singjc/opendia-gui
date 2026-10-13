@@ -1,5 +1,6 @@
 import {useEffect,useMemo,useState} from 'react';
-import {invoke,isTauri} from '@tauri-apps/api/core';
+import {isTauri} from '@tauri-apps/api/core';
+import {scienceInvoke} from './scienceService.ts';
 import {Activity,ChevronDown,Columns2,ExternalLink} from 'lucide-react';
 import {WebviewWindow} from '@tauri-apps/api/webviewWindow';
 import type {ResultColumn} from './results.ts';
@@ -12,8 +13,8 @@ type Slot={result:TraceResponse|null;message:string;loading:boolean};
 const empty=():Slot=>({result:null,message:'',loading:false});
 
 /** Persistent per-feature dock: trace identity is verified in Rust, not inferred here. */
-export type DockSelection={root:string;columns:ResultColumn[];cells:string[];enabled:boolean};
-export default function LinkedTraceDock({root,columns,cells,enabled,popup=false}:DockSelection&{popup?:boolean}) {
+export type DockSelection={root:string;columns:ResultColumn[];cells:string[];enabled:boolean;scienceAvailable?:boolean};
+export default function LinkedTraceDock({root,columns,cells,enabled,scienceAvailable=false,popup=false}:DockSelection&{popup?:boolean}) {
   const [popoutError,setPopoutError]=useState('');
   const [files,setFiles]=useState<TraceArtifact[]>([]);
   const [discoveryError,setDiscoveryError]=useState('');
@@ -30,24 +31,24 @@ export default function LinkedTraceDock({root,columns,cells,enabled,popup=false}
   const identityKey=JSON.stringify(request);
   useEffect(()=>{setHiddenIons([]);setFocusedIon(null);setHoveredIon(null);},[identityKey]);
   useEffect(()=>{
-    if(!enabled||!root||!isTauri())return;
+    if(!enabled||!root||!(isTauri()||scienceAvailable))return;
     let cancelled=false;
     setFiles([]);setDiscoveryError('');
-    void invoke<TraceArtifact[]>('discover_saved_traces',{outputDir:root})
+    void scienceInvoke<TraceArtifact[]>('discover_saved_traces',{outputDir:root})
       .then(result=>{if(!cancelled)setFiles(result);})
       .catch(error=>{if(!cancelled)setDiscoveryError(String(error));});
     return ()=>{cancelled=true;};
-  },[root,enabled]);
+  },[root,enabled,scienceAvailable]);
   useEffect(()=>{
     let cancelled=false;
     setSlots({xic:empty(),xim:empty()});
-    if(!enabled||!isTauri()||!request||!files.length)return;
+    if(!enabled||!(isTauri()||scienceAvailable)||!request||!files.length)return;
     // XIC and XIM resolve independently. Slow XIM scans do not hold the XIC chart hostage.
     const load=(kind:Kind)=>{
       const found=traceFileForRun(files,request.run,kind);
       if(!found.file){setSlots(prev=>({...prev,[kind]:{result:null,message:found.error,loading:false}}));return;}
       setSlots(prev=>({...prev,[kind]:{result:null,message:'',loading:true}}));
-      void invoke<TraceResponse>('read_linked_traces',{
+      void scienceInvoke<TraceResponse>('read_linked_traces',{
         path:found.file.path,run:request.run,precursorId:request.precursorId,
         modifiedSequence:request.modifiedSequence,precursorCharge:request.precursorCharge,
         featureId:request.featureId,limit:16,
@@ -59,7 +60,7 @@ export default function LinkedTraceDock({root,columns,cells,enabled,popup=false}
     };
     load('xic');load('xim');
     return ()=>{cancelled=true;};
-  },[root,files,enabled,identityKey]);
+  },[root,files,enabled,identityKey,scienceAvailable]);
   function popout(){
     if(!isTauri())return;
     setPopoutError('');

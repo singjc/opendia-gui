@@ -14,6 +14,7 @@ import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, resolve, dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {hasResultsPrivacyNotice, hasResultsScoringLimitation} from './smoke-web-privacy.mjs';
 
 // The Chrome DevTools Protocol connection uses Node's built-in WebSocket.
 // Node 18 can build and test the GUI but does not expose that API.
@@ -105,9 +106,9 @@ const profile = await mkdtemp(join(tmpdir(), 'opendia-web-smoke-'));
 try {
   let url;
   if (selfTest) {
-    const html = `<!doctype html><html><body><h1>Identification and quantification QC</h1><p>Private browser viewer:</p><button>Load synthetic example</button><div id="app"></div><button>Assistant</button><button>Analysis</button><button>Results</button><script>
+    const html = `<!doctype html><html><body><h1>Identification and quantification QC</h1><div class="web-preview-banner" role="status">Browser Results: Local TSV selections stay in your browser; completed job TSV/matrix artifacts are read from the same-machine worker on request. No data is uploaded to a public server. The synthetic example is illustrative only; its q-values, intensities, IDs, and proteins are fabricated and do not represent a validated analysis.</div><button>Load synthetic example</button><div id="app"></div><button>Assistant</button><button>Analysis</button><button>Results</button><script>
       document.querySelectorAll('button').forEach(b=>b.onclick=()=>{
-        if(b.textContent==='Load synthetic example')document.querySelector('#app').innerHTML='<strong>SYNTHETIC EXAMPLE</strong><table><tr><td>Example</td></tr></table><p>Scored OSW/OSWPQ: desktop-only</p>';
+        if(b.textContent==='Load synthetic example')document.querySelector('#app').innerHTML='<strong>SYNTHETIC EXAMPLE</strong><table><tr><td>Example</td></tr></table><div class="web-preview-disabled" data-tour="results-score">Scored OSW/OSWPQ and XIC/XIM: native reader not connected in browser mode. This local worker currently serves only completed TSV/matrix artifacts; it does not generate substitute FDR values.</div>';
         if(b.textContent==='Assistant')document.querySelector('#app').innerHTML='<p>AI Assistant requires the desktop app</p>';
         if(b.textContent==='Analysis')document.querySelector('#app').innerHTML='<button disabled>Run analysis</button>';
         if(b.textContent==='Results')document.querySelector('#app').innerHTML='<strong>SYNTHETIC EXAMPLE</strong>';
@@ -158,7 +159,21 @@ try {
   if(navResult.errorText) throw new Error(`Chromium navigation failed: ${navResult.errorText}`);
   debug('navigated',await cdp.evaluate('location.href'),JSON.stringify((await cdp.evaluate('document.body?.innerText'))?.slice(0,500)));
   await until(async()=>await cdp.evaluate(`document.body?.innerText?.includes('Identification and quantification QC')`),'Results page rendering');
-  if (!await cdp.evaluate(`document.body.innerText.includes('Private browser viewer:')`)) throw new Error('Missing browser privacy notice');
+  // Verify the actual Results privacy banner, not a parent element's innerText.
+  // The same predicate has a runnable regression test using the user's DOM snapshot.
+  const privacyExpression = `(${hasResultsPrivacyNotice.toString()})(document)`;
+  try {
+    await until(async()=>await cdp.evaluate(privacyExpression),'browser privacy notice');
+  } catch(error) {
+    const rendered=await cdp.evaluate(`(()=>({
+      url:location.href,
+      resultsPresent:!!document.querySelector('.results-content'),
+      privacyPredicate:(${hasResultsPrivacyNotice.toString()})(document),
+      banners:[...document.querySelectorAll('.web-preview-banner')].map(e=>({role:e.getAttribute('role'),text:e.textContent?.slice(0,600)})),
+      visibleText:document.body?.innerText?.slice(0,1300)
+    }))()`);
+    throw new Error(`${error.message}. Rendered Results snapshot: ${JSON.stringify(rendered)}. Rebuild with npm run build if the served bundle is stale.`);
+  }
 
   async function clickButton(label) {
     const expr = `(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent?.trim()===${JSON.stringify(label)});if(!b)return false;b.click();return true;})()`;
@@ -167,7 +182,11 @@ try {
   await clickButton('Load synthetic example');
   await until(async()=>await cdp.evaluate(`document.body.innerText.includes('SYNTHETIC EXAMPLE')`),'synthetic example loading');
   if (!await cdp.evaluate(`!!document.querySelector('table')`)) throw new Error('Synthetic results table missing');
-  if (!await cdp.evaluate(`document.body.innerText.includes('Scored OSW/OSWPQ: desktop-only')`)) throw new Error('Browser-only scoring capability notice missing');
+  // Require the real Results limitation: no native scored workflow queries or invented FDR.
+  // Serialise the same tested predicate as the privacy assertion: no inline regex
+  // escaping through a JS template string (which previously broke in Chromium).
+  await until(async()=>await cdp.evaluate(`(${hasResultsScoringLimitation.toString()})(document)`),
+    'browser-only scoring limitation');
 
   await clickButton('Assistant');
   await until(async()=>await cdp.evaluate(`document.body.innerText.includes('AI Assistant requires the desktop app')`),'Assistant capability notice');

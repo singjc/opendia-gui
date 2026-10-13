@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {createLocalWorker} from '../scripts/web-analysis-server.mjs';
+import {LOCAL_WORKER_PROTOCOL, checkWorkerProtocol, collectBrukerDirectory, collectDroppedBrukerDirectory} from '../src/webAnalysis.ts';
 
 const config=(raw,ref)=>({
   rawFiles:[raw],reference:ref,outputDir:'',executable:'',libraryMode:'auto',workingFormat:'sqlite',ionMobility:'auto',
@@ -53,7 +54,11 @@ else {writeFileSync(out+'/run.results.tsv','filename\\tFullPeptideName\\tm_score
     const {url,token}=worker;
     assert.equal((await request(url,'bad','/api/local/status')).status,401);
     assert.equal((await request(url,token,'/api/local/status',null,'https://evil.example')).status,403);
-    assert.equal((await request(url,token,'/api/local/status')).body.connected,true);
+    const workerStatus=(await request(url,token,'/api/local/status')).body;
+    assert.equal(workerStatus.connected,true);
+    assert.equal(workerStatus.protocolVersion,LOCAL_WORKER_PROTOCOL);
+    assert.equal(checkWorkerProtocol(workerStatus),workerStatus);
+    assert.throws(()=>checkWorkerProtocol({...workerStatus,protocolVersion:undefined}),/Incompatible local OpenDIA worker/);
     assert.equal((await request(url,token,'/api/local/job',{config:config(elsewhere,reference)})).status,400);
     assert.equal((await request(url,token,'/api/local/job',{config:config(join(data,'linked.mzML'),reference)})).status,400);
     assert.equal((await request(url,token,'/api/local/job',{config:{...config(raw,reference),extraArgs:'-ini /tmp/evil'}})).status,400);
@@ -69,6 +74,11 @@ else {writeFileSync(out+'/run.results.tsv','filename\\tFullPeptideName\\tm_score
     assert.equal((await put('/api/local/upload?kind=raw&name=blocked.mzML',Buffer.from('test'),'wrong')).status,401);
     assert.equal((await put('/api/local/upload?kind=raw&name=blocked.mzML',Buffer.from('test'),token,'https://evil.test')).status,403);
     assert.equal((await put('/api/local/upload?kind=raw&name=run.mzML.gz',Buffer.from('bad'))).status,400);
+    // Empty standalone mzML/FASTA/PQP/ZIP inputs remain invalid.
+    for(const [kind,name] of [['raw','empty.mzML'],['reference','empty.fasta'],['reference','empty.pqp'],['raw','empty.d.zip']]){
+      const empty=await put(`/api/local/upload?kind=${kind}&name=${name}`,Buffer.alloc(0));
+      assert.equal(empty.status,400,`Empty ${name} should be rejected`);
+    }
     // Bruker .d.zip is ZIP64-capable staging, not a direct .zip argument to OpenDIA.
     const zipped=join(temp,'run.d.zip');
     const unsafe=join(temp,'unsafe.d.zip');
@@ -105,16 +115,26 @@ with zipfile.ZipFile(sys.argv[3],'w') as z:
     assert.equal(readFileSync(uploadedRef.path,'utf8'),'>sp|P12345\nPEPTIDE\n');
     assert.match(uploadedRaw.path,/\.browser-uploads/);
     assert.equal((await request(url,token,'/api/local/job',{config:config(uploadedRaw.path,elsewhere)})).status,400);
-    const folderStarted=await request(url,token,'/api/local/directory/start',{name:'sample.d',expectedFiles:2});
+    const folderStarted=await request(url,token,'/api/local/directory/start',{name:'sample.d',expectedFiles:3});
     assert.equal(folderStarted.status,201);
     const folderId=folderStarted.body.id;
     assert.equal((await put(`/api/local/directory/file?id=${folderId}&path=..%2Fescape`,Buffer.from('bad'))).status,400);
     assert.equal((await put(`/api/local/directory/file?id=${folderId}&path=analysis.tdf`,Buffer.from('TDF'))).status,201);
     assert.equal((await request(url,token,'/api/local/directory/finish',{id:folderId})).status,400);
+    // Reproduce real Bruker .d folders that contain a zero-byte metadata/lock file.
+    const marker=await put(`/api/local/directory/file?id=${folderId}&path=AcquisitionLock`,Buffer.alloc(0));
+    assert.equal(marker.status,201,await marker.text());
+    assert.equal((await request(url,token,'/api/local/directory/finish',{id:folderId})).status,400);
     assert.equal((await put(`/api/local/directory/file?id=${folderId}&path=sub%2Fframe.bin`,Buffer.from('FRAME'))).status,201);
     const folderFinished=await request(url,token,'/api/local/directory/finish',{id:folderId});
     assert.equal(folderFinished.status,201);
     assert.equal(readFileSync(join(folderFinished.body.path,'sub','frame.bin'),'utf8'),'FRAME');
+    assert.equal(readFileSync(join(folderFinished.body.path,'AcquisitionLock')).length,0);
+    // A directory consisting solely of empty marker files is still not a usable dataset.
+    const emptyFolder=await request(url,token,'/api/local/directory/start',{name:'empty.d',expectedFiles:1});
+    assert.equal(emptyFolder.status,201);
+    assert.equal((await put(`/api/local/directory/file?id=${emptyFolder.body.id}&path=empty.marker`,Buffer.alloc(0))).status,201);
+    assert.equal((await request(url,token,'/api/local/directory/finish',{id:emptyFolder.body.id})).status,400);
     assert.equal((await request(url,token,'/api/local/directory/finish',{id:folderId})).status,400);
     assert.equal((await put(`/api/local/directory/file?id=${folderId}&path=late.bin`,Buffer.from('late'))).status,400);
     const zippedRun=await request(url,token,'/api/local/job',{config:config(zippedBody.path,uploadedRef.path)});
@@ -138,8 +158,35 @@ with zipfile.ZipFile(sys.argv[3],'w') as z:
     const content=await response.text();
     assert.match(content,/9007199254741001/);
     assert.ok(readFileSync(join(completed.outputDir,'opendia.log'),'utf8').includes('FAKE_NATIVE_ENGINE'));
+    // Browser results reuse the desktop's bounded final-artifact convention.
+    writeFileSync(join(completed.outputDir,'run.protein_matrix.tsv'),'Protein\trun\nP12345\t100\n');
+    writeFileSync(join(completed.outputDir,'unrelated.tsv'),'private');
+    writeFileSync(join(completed.outputDir,'run.osw'),'not a TSV export');
+    symlinkSync(elsewhere,join(completed.outputDir,'linked.results.tsv'));
+    const artifactsResponse=await request(url,token,'/api/local/job/artifacts');
+    assert.equal(artifactsResponse.status,200);
+    assert.deepEqual(artifactsResponse.body.artifacts.map(a=>[a.name,a.kind]),[
+      ['run.protein_matrix.tsv','protein'],['run.results.tsv','results'],
+    ]);
+    const denied=await request(url,'invalid','/api/local/job/artifacts');
+    assert.equal(denied.status,401);
+    const stolen=await fetch(url+'/api/local/job/artifact?name=..%2Fprivate.mzML',{
+      headers:{'X-OpenDIA-Session':token,Origin:url}});
+    assert.equal(stolen.status,404);
+    const outside=await fetch(url+'/api/local/job/artifact?name=linked.results.tsv',{
+      headers:{'X-OpenDIA-Session':token,Origin:url}});
+    assert.equal(outside.status,404);
+    const matrix=await fetch(url+'/api/local/job/artifact?name=run.protein_matrix.tsv',{
+      headers:{'X-OpenDIA-Session':token,Origin:url}});
+    assert.equal(matrix.status,200);
+    assert.match(await matrix.text(),/P12345/);
+    const unsupported=await fetch(url+'/api/local/job/artifact?name=run.osw',{
+      headers:{'X-OpenDIA-Session':token,Origin:url}});
+    assert.equal(unsupported.status,404);
+
     const startedSlow=await request(url,token,'/api/local/job',{config:config(slow,reference)});
     assert.equal(startedSlow.status,202);
+    assert.equal((await request(url,token,'/api/local/job/artifacts')).status,409);
     assert.equal((await request(url,token,'/api/local/job',{config:config(raw,reference)})).status,409);
     assert.equal((await request(url,token,'/api/local/job/cancel',{})).status,200);
     assert.equal((await terminal(url,token)).status,'cancelled');
@@ -147,4 +194,28 @@ with zipfile.ZipFile(sys.argv[3],'w') as z:
     if(worker)await worker.close();
     rmSync(temp,{recursive:true,force:true});
   }
+});
+
+
+test('browser folder picker enumerates nested Bruker members, including empty metadata files',async()=>{
+  const leaf=(name,data)=>({kind:'file',name,getFile:async()=>new File([data],name)});
+  const folder=(name,...entries)=>({kind:'directory',name,async *values(){yield* entries;}});
+  const selected=folder('run.d',leaf('analysis.tdf','TDF'),folder('sub',leaf('marker',''),leaf('frame.bin','FRAME')));
+  const members=await collectBrukerDirectory(selected);
+  assert.deepEqual(members.map(m=>m.relativePath),['run.d/analysis.tdf','run.d/sub/marker','run.d/sub/frame.bin']);
+  assert.deepEqual(members.map(m=>m.file.size),[3,0,5]);
+  await assert.rejects(()=>collectBrukerDirectory(folder('parent',selected)),/Select the Bruker .d folder/);
+});
+
+
+test('dropped .d folders read all file batches, including zero-byte members',async()=>{
+  const file=(name,content)=>({name,isFile:true,isDirectory:false,file:done=>done(new File([content],name))});
+  const directory=(name,batches)=>({name,isFile:false,isDirectory:true,createReader:()=>{
+    let i=0;
+    return {readEntries:done=>done(batches[i++]??[])};
+  }});
+  const selected=directory('run.d',[[file('analysis.tdf','TDF')],[directory('sub',[[file('marker',''),file('frame.bin','FRAME')]])]]);
+  const members=await collectDroppedBrukerDirectory(selected);
+  assert.deepEqual(members.map(member=>member.relativePath),['run.d/analysis.tdf','run.d/sub/marker','run.d/sub/frame.bin']);
+  assert.equal(members[1].file.size,0);
 });

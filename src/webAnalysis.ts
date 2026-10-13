@@ -1,5 +1,14 @@
-/** Browser-to-localhost worker calls: session token stays in React memory. */
-export type LocalWorkerStatus = {connected:boolean; mode:string; engine:string; dataRoot:string; outputRoot:string};
+/** Browser-to-localhost worker calls: same-origin session cookie, no manually entered token. */
+// Bump when the browser/worker upload contract changes; a stale worker must never
+// appear "connected" while silently rejecting newer input formats.
+export const LOCAL_WORKER_PROTOCOL = 23;
+export type LocalWorkerStatus = {connected:boolean; mode:string; engine:string; dataRoot:string; outputRoot:string; scienceAvailable?:boolean; protocolVersion:number};
+export function checkWorkerProtocol(info:LocalWorkerStatus):LocalWorkerStatus {
+  if (info.protocolVersion !== LOCAL_WORKER_PROTOCOL) {
+    throw new Error(`Incompatible local OpenDIA worker (expected protocol ${LOCAL_WORKER_PROTOCOL}, got ${info.protocolVersion ?? 'older version'}). Stop the worker running on port 8765, restart the integrated worker from this checkout, then refresh the page.`);
+  }
+  return info;
+}
 /** Explain exactly why a localhost browser analysis cannot start. */
 export function browserRunBlocker(state:{
   connected:boolean; uploading:boolean; rawFiles:string[];
@@ -24,19 +33,21 @@ async function request(token:string,path:string,body?:object):Promise<Response>{
     throw new Error('Local analysis requires opening the worker at http://127.0.0.1:<port>/; never enter a worker token on a public site.');
   const response=await fetch(path,{
     method:body?'POST':'GET',
-    headers:{'X-OpenDIA-Session':token,...(body?{'Content-Type':'application/json'}:{})},
+    headers:{...(token?{'X-OpenDIA-Session':token}:{}),...(body?{'Content-Type':'application/json'}:{})},
     body:body?JSON.stringify(body):undefined,
-    cache:'no-store',credentials:'omit',
+    cache:'no-store',credentials:'same-origin',
   });
   if(!response.ok){
     const message=await response.json().catch(()=>({error:`Worker HTTP ${response.status}`})) as {error?:string};
     throw new Error(message.error||`Worker HTTP ${response.status}`);
   }
+  if(!response.headers.get('content-type')?.includes('application/json') && path==='/api/local/status')
+    throw new Error('This is the frontend-only Vite preview. Start the integrated local worker and open its URL instead.');
   return response;
 }
-export async function connectWorker(token:string):Promise<LocalWorkerStatus>{
-  if(!/^[0-9a-f]{48}$/.test(token))throw new Error('Paste the 48-character session token from the worker terminal.');
-  return (await (await request(token,'/api/local/status')).json()) as LocalWorkerStatus;
+export async function connectWorker(token=''):Promise<LocalWorkerStatus>{
+  if(token && !/^[0-9a-f]{48}$/.test(token))throw new Error('Invalid local worker session.');
+  return checkWorkerProtocol((await (await request(token,'/api/local/status')).json()) as LocalWorkerStatus);
 }
 export async function startWorkerJob(token:string,config:object):Promise<string>{
   const result=await (await request(token,'/api/local/job',{config})).json() as {id:string};
@@ -52,6 +63,15 @@ export async function fetchWorkerResults(token:string):Promise<Blob>{
   return (await request(token,'/api/local/job/results')).blob();
 }
 
+/** Read only recognised TSVs in the latest completed worker job. This is not OSW scoring. */
+export type WorkerTsvArtifact = {name:string;kind:'results'|'protein'|'peptide';path:string;bytes:number};
+export async function listWorkerTsvArtifacts(token:string):Promise<WorkerTsvArtifact[]> {
+  return (await (await request(token,'/api/local/job/artifacts')).json() as {artifacts:WorkerTsvArtifact[]}).artifacts;
+}
+export async function readWorkerTsvArtifact(token:string,name:string):Promise<Blob> {
+  return (await request(token,`/api/local/job/artifact?name=${encodeURIComponent(name)}`)).blob();
+}
+
 /** Stream selected browser files to the local worker; the browser cannot disclose local disk paths. */
 export function uploadWorkerFile(token:string, file:File, kind:'raw'|'reference', onProgress?:(fraction:number)=>void):Promise<string> {
   return binaryUpload(token,`/api/local/upload?kind=${kind}&name=${encodeURIComponent(file.name)}`,file,onProgress).then(result=>result.path);
@@ -63,7 +83,8 @@ function binaryUpload(token:string,path:string,file:File,onProgress?:(fraction:n
   return new Promise((resolve,reject)=>{
     const xhr=new XMLHttpRequest();
     xhr.open('POST',path);
-    xhr.setRequestHeader('X-OpenDIA-Session',token);
+    if(token) xhr.setRequestHeader('X-OpenDIA-Session',token);
+    xhr.withCredentials=true; // Same-origin HttpOnly session cookie; never crosses origins.
     xhr.setRequestHeader('Content-Type','application/octet-stream');
     xhr.upload.onprogress=e=>{if(e.lengthComputable)onProgress?.(e.loaded/e.total);};
     xhr.onerror=()=>reject(new Error(`Upload failed: ${file.name}`));
@@ -78,20 +99,75 @@ function binaryUpload(token:string,path:string,file:File,onProgress?:(fraction:n
   });
 }
 
-/** Restore a chosen Bruker .d directory on the worker without accessing browser filesystem paths. */
-export async function uploadWorkerDirectory(token:string,files:File[],onProgress?:(fraction:number)=>void):Promise<string>{
-  if(!files.length)throw new Error('Choose a non-empty Bruker .d directory.');
-  const paths=files.map(file=>file.webkitRelativePath);
+/** A native directory picker returns file handles, not webkitRelativePath strings. */
+export type BrukerMember = {file:File; relativePath:string};
+type PickerEntry = {name:string; kind:'file'|'directory'; getFile?:()=>Promise<File>; values?:()=>AsyncIterable<PickerEntry>};
+
+/** Recursively enumerate a selected .d folder while bounding the number of files. */
+export async function collectBrukerDirectory(root:PickerEntry):Promise<BrukerMember[]> {
+  if (root.kind !== 'directory' || !root.name.toLowerCase().endsWith('.d'))
+    throw new Error('Select the Bruker .d folder itself.');
+  const members:BrukerMember[]=[];
+  async function visit(directory:PickerEntry,prefix:string):Promise<void> {
+    if(!directory.values)throw new Error('The browser could not read the selected directory.');
+    for await(const entry of directory.values()){
+      if(!entry.name || entry.name==='.' || entry.name==='..' || /[\/\\]/.test(entry.name))
+        throw new Error('Invalid file name in selected Bruker directory.');
+      const relativePath=`${prefix}${entry.name}`;
+      if(entry.kind==='directory') await visit(entry,`${relativePath}/`);
+      else {
+        if(!entry.getFile)throw new Error('The browser could not read a file in the directory.');
+        const file=await entry.getFile();
+        if(file.size>32*1024**3)throw new Error(`Bruker member exceeds 32 GiB: ${relativePath}`);
+        members.push({file,relativePath:`${root.name}/${relativePath}`});
+        if(members.length>10000)throw new Error('The selected .d directory exceeds 10,000 files.');
+      }
+    }
+  }
+  await visit(root,'');
+  if(!members.length)throw new Error('The selected Bruker .d directory contains no files.');
+  return members;
+}
+
+/** Directory drag/drop fallback for Firefox's native folder-selection dialogs. */
+type DropEntry = {
+  name:string; isDirectory:boolean; isFile:boolean;
+  file?:(done:(file:File)=>void,fail:(error:Error)=>void)=>void;
+  createReader?:()=>{readEntries:(done:(entries:DropEntry[])=>void,fail:(error:Error)=>void)=>void};
+};
+export async function collectDroppedBrukerDirectory(root:DropEntry):Promise<BrukerMember[]> {
+  function adapt(entry:DropEntry):PickerEntry {
+    if(entry.isDirectory) return {name:entry.name,kind:'directory',async *values(){
+      if(!entry.createReader)throw new Error('Directory drag-and-drop is not supported by this browser.');
+      const reader=entry.createReader();
+      while(true){
+        const batch=await new Promise<DropEntry[]>((resolve,reject)=>reader.readEntries(resolve,reject));
+        if(!batch.length)break;
+        for(const member of batch)yield adapt(member);
+      }
+    }};
+    return {name:entry.name,kind:'file',getFile:()=>new Promise<File>((resolve,reject)=>{
+      if(!entry.file)reject(new Error('File drag-and-drop is not supported by this browser.'));
+      else entry.file(resolve,reject);
+    })};
+  }
+  return collectBrukerDirectory(adapt(root));
+}
+
+/** Restore a chosen Bruker .d directory on the worker without browser disk paths. */
+export async function uploadWorkerDirectory(token:string,input:(File|BrukerMember)[],onProgress?:(fraction:number)=>void):Promise<string>{
+  if(!input.length)throw new Error('Choose a non-empty Bruker .d directory.');
+  const members=input.map(item=>('file' in item?item:{file:item,relativePath:item.webkitRelativePath}));
+  const paths=members.map(item=>item.relativePath);
   const root=paths[0]?.split('/')[0];
   if(!root?.toLowerCase().endsWith('.d')||paths.some(path=>!path.startsWith(root+'/')))
     throw new Error('Choose one complete .d directory, not its parent directory.');
-  const {id}=await (await request(token,'/api/local/directory/start',{name:root,expectedFiles:files.length})).json() as {id:string};
-  const total=files.reduce((n,file)=>n+file.size,0);
+  const {id}=await (await request(token,'/api/local/directory/start',{name:root,expectedFiles:members.length})).json() as {id:string};
+  const total=members.reduce((n,item)=>n+item.file.size,0);
   let completed=0;
-  for(let i=0;i<files.length;i++){
-    const file=files[i];
-    const relativePath=paths[i].slice(root.length+1);
-    await binaryUpload(token,`/api/local/directory/file?id=${encodeURIComponent(id)}&path=${encodeURIComponent(relativePath)}`,file,fraction=>onProgress?.((completed+file.size*fraction)/Math.max(1,total)));
+  for(const {file,relativePath} of members){
+    const path=relativePath.slice(root.length+1);
+    await binaryUpload(token,`/api/local/directory/file?id=${encodeURIComponent(id)}&path=${encodeURIComponent(path)}`,file,fraction=>onProgress?.((completed+file.size*fraction)/Math.max(1,total)));
     completed+=file.size;
     onProgress?.(completed/Math.max(1,total));
   }

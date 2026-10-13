@@ -44,8 +44,8 @@ test('web surface does not expose fake OSW scores or an unrestricted browser AI 
   const results=source('src/ResultsExplorer.tsx');
   const main=source('src/main.tsx');
   assert.match(app,/capabilities\.nativeAssistant\?<AssistantWorkspace/);
-  assert.match(app,/No raw files are uploaded until/);
-  assert.match(results,/isTauri\(\)\?<div className="score-section"/);
+  assert.match(app,/No raw files are uploaded in this preview/);
+  assert.match(results,/scienceAvailable\)\?<div className="score-section"/);
   assert.match(results,/SYNTHETIC EXAMPLE/);
   assert.match(main,/const popup = isTauri\(\)/);
 });
@@ -103,8 +103,9 @@ test('browser worker token cannot be sent to a remote or public-origin web previ
     assert.equal(isWorkerOrigin(host,protocol),false);
   }
   const app=source('src/App.tsx');
-  assert.match(app,/onWorkerOrigin \?/);
-  assert.match(app,/never enter a worker token on a public site|cannot connect to or receive a local session token/);
+  assert.match(app,/connectWorker\(\)/); // same-origin cookie session; no token entry
+  assert.doesNotMatch(app,/type="password" aria-label="Local worker session token"/);
+  assert.match(source('src/webAnalysis.ts'),/credentials:'same-origin'/);
 });
 
 
@@ -159,4 +160,37 @@ test('browser run readiness explains missing DIA inputs and other blockers in pr
   assert.match(app,/title=\{runBlocker\?\?'Start OpenDIA analysis'\}/);
   assert.match(app,/No raw DIA inputs selected/);
   assert.match(app,/Reference library\/database uploaded/);
+});
+
+
+test('Bruker folder selection uses a real directory picker, with explicit Firefox fallback',()=>{
+  const app=source('src/App.tsx');
+  assert.match(app,/showDirectoryPicker/);
+  assert.match(app,/collectBrukerDirectory/);
+  assert.match(app,/webkitdirectory/);
+  assert.match(app,/onDrop=\{e=>\{void dropRawData\(e\);\}\}/);
+  assert.match(app,/onClick=\{\(\)=>isDesktop\?void chooseFiles\('rawFolder'\):void chooseBrukerDirectory\(\)\}/);
+  const worker=source('scripts/web-analysis-server.mjs');
+  assert.match(worker,/LOCAL_WORKER_PROTOCOL/);
+  assert.match(worker,/protocolVersion:LOCAL_WORKER_PROTOCOL/);
+  assert.match(worker,/\.d\.zip/);
+});
+
+
+test('browser smoke uses the tested Results banner predicate and retains the native-scoring guard',()=>{
+  const results=source('src/ResultsExplorer.tsx');
+  const smoke=source('scripts/smoke-web-preview.mjs');
+  const privacy=source('scripts/smoke-web-privacy.mjs');
+  assert.match(results,/className="web-preview-banner" role="status"/);
+  assert.match(results,/No data is uploaded to a public server/);
+  assert.match(results,/data-tour="results-score"/);
+  assert.match(results,/does not generate substitute FDR values/);
+  assert.match(smoke,/hasResultsPrivacyNotice\.toString\(\)/);
+  assert.match(privacy,/\.web-preview-banner\[role=/);
+  assert.match(privacy,/\.textContent/);
+  assert.match(smoke,/results-score/);
+  assert.match(smoke,/hasResultsScoringLimitation\.toString\(\)/);
+  assert.match(privacy,/does not generate substitute fdr values/);
+  assert.match(smoke,/Rendered Results snapshot:/);
+  assert.doesNotMatch(smoke,/const text=document\.querySelector\('\.results-content'\)\?\.innerText/);
 });

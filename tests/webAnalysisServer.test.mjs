@@ -52,6 +52,23 @@ else {writeFileSync(out+'/run.results.tsv','filename\\tFullPeptideName\\tm_score
   try{
     worker=await createLocalWorker({engine,dataRoot:data,outputRoot:outputs,distRoot:dist,port:0});
     const {url,token}=worker;
+    // A single worker URL serves the React app and grants a same-origin,
+    // HttpOnly session cookie; users never copy or paste a token.
+    const page=await fetch(url+'/');
+    assert.equal(page.status,200);
+    const cookieHeader=page.headers.get('set-cookie');
+    assert.match(cookieHeader,/^opendia_session=[0-9a-f]{48}; Path=\/; HttpOnly; SameSite=Strict$/);
+    const cookie=cookieHeader.split(';')[0];
+    const cookieRequest=(path,options={})=>fetch(url+path,{
+      ...options,headers:{Cookie:cookie,Origin:url,...options.headers},
+    });
+    assert.equal((await cookieRequest('/api/local/status')).status,200);
+    assert.equal((await cookieRequest('/api/local/job',{method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({config:config(raw,reference)})})).status,202);
+    assert.equal((await terminal(url,token)).status,'completed');
+    assert.equal((await cookieRequest('/api/local/status',{headers:{Origin:'https://evil.example'}})).status,403);
+    assert.equal((await cookieRequest('/api/local/status',{headers:{'Sec-Fetch-Site':'cross-site'}})).status,403);
+    assert.equal((await fetch(url+'/api/local/status')).status,401);
     assert.equal((await request(url,'bad','/api/local/status')).status,401);
     assert.equal((await request(url,token,'/api/local/status',null,'https://evil.example')).status,403);
     const workerStatus=(await request(url,token,'/api/local/status')).body;

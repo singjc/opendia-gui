@@ -14,9 +14,9 @@ if(invalid || !options.engine || !options.dataRoot || !options.outputRoot){
   if(options.port!==undefined)options.port=Number(options.port);
   try{
     const worker=await createLocalWorker(options);
-    const {url,token}=worker;
-    console.log(`OpenDIA local worker: ${url}`);
-    console.log(`Session token (paste in Analysis): ${token}`);
+    const {url}=worker;
+    console.log(`OpenDIA analysis and React GUI: ${url}`);
+    console.log('Open this one URL. The browser authenticates automatically; no token to paste.');
     console.log('Local uploads are staged privately under the configured output root; do not expose this worker publicly.');
     for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>{
       console.log('Stopping worker and removing session uploads...');

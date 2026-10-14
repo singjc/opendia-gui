@@ -31,7 +31,7 @@ export function ionLabel(full:string):string {
   return marker>=0?full.slice(marker+3).trim():full;
 }
 const COLORS=['#247db6','#e18b24','#319976','#a96dae','#d65b73','#5976c6','#157faa','#d3a047','#359b81','#a574af','#5b6a91','#dd6843'];
-const LEFT=78, RIGHT=884, TOP=24, WIDTH=RIGHT-LEFT;
+const LEFT=122, RIGHT=884, TOP=24, WIDTH=RIGHT-LEFT;
 type Bounds={min:number;max:number};
 const clamp=(v:number,min:number,max:number)=>Math.max(min,Math.min(max,v));
 const coord=(value:number)=>Number.isFinite(value) ? Number(value.toPrecision(6)).toLocaleString(undefined,{maximumFractionDigits:6}) : '—';
@@ -243,7 +243,7 @@ export default function TracePlot({result,compact=false,legend,title,peak}:{resu
           return <g key={`x-${i}`}><line x1={x} x2={x} y1={TOP} y2={BOTTOM} stroke="#e6edf4" strokeDasharray="3 5"/><text x={x} y={BOTTOM+18} textAnchor="middle" className="trace-axis-tick">{coord(current.min+span*i/5)}</text></g>;
         })}
         <line x1={LEFT} x2={LEFT} y1={TOP} y2={BOTTOM} stroke="#889eb1"/><line x1={LEFT} x2={RIGHT} y1={BOTTOM} y2={BOTTOM} stroke="#889eb1"/>
-        <text transform={`translate(16 ${TOP+HEIGHT/2}) rotate(-90)`} className="trace-axis-label" textAnchor="middle">Intensity</text>
+        <text transform={`translate(22 ${TOP+HEIGHT/2}) rotate(-90)`} className="trace-axis-label" textAnchor="middle">Intensity</text>
         <text x={(LEFT+RIGHT)/2} y={viewHeight-7} textAnchor="middle" className="trace-axis-label">{axis}</text>
         <g clipPath={`url(#${clipId})`}>
           {peak&&<g aria-label={`Scored feature ${result.kind==='xic'?'RT':'IM'} boundaries`}>

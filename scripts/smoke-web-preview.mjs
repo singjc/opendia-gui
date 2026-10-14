@@ -106,12 +106,11 @@ const profile = await mkdtemp(join(tmpdir(), 'opendia-web-smoke-'));
 try {
   let url;
   if (selfTest) {
-    const html = `<!doctype html><html><body><h1>Identification and quantification QC</h1><div class="web-preview-banner" role="status">Browser Results: Local TSV selections stay in your browser; completed job TSV/matrix artifacts are read from the same-machine worker on request. No data is uploaded to a public server. The synthetic example is illustrative only; its q-values, intensities, IDs, and proteins are fabricated and do not represent a validated analysis.</div><button>Load synthetic example</button><div id="app"></div><button>Assistant</button><button>Analysis</button><button>Results</button><script>
+    const html = `<!doctype html><html><body><h1>Identification and quantification QC</h1><div class="web-preview-banner" role="status">Browser Results: Local TSV selections stay in your browser; completed job TSV/matrix artifacts are read from the same-machine worker on request. No data is uploaded to a public server.</div><button>Results TSV</button><button>Open output folder</button><div class="web-preview-disabled" data-tour="results-score">Scored OSW/OSWPQ and XIC/XIM: native reader not connected in browser mode. This local worker currently serves only completed TSV/matrix artifacts; it does not generate substitute FDR values.</div><div id="app"></div><button>Assistant</button><button>Analysis</button><button>Results</button><script>
       document.querySelectorAll('button').forEach(b=>b.onclick=()=>{
-        if(b.textContent==='Load synthetic example')document.querySelector('#app').innerHTML='<strong>SYNTHETIC EXAMPLE</strong><table><tr><td>Example</td></tr></table><div class="web-preview-disabled" data-tour="results-score">Scored OSW/OSWPQ and XIC/XIM: native reader not connected in browser mode. This local worker currently serves only completed TSV/matrix artifacts; it does not generate substitute FDR values.</div>';
         if(b.textContent==='Assistant')document.querySelector('#app').innerHTML='<p>AI Assistant requires the desktop app</p>';
         if(b.textContent==='Analysis')document.querySelector('#app').innerHTML='<button disabled>Run analysis</button>';
-        if(b.textContent==='Results')document.querySelector('#app').innerHTML='<strong>SYNTHETIC EXAMPLE</strong>';
+        if(b.textContent==='Results')document.querySelector('#app').innerHTML='<h2>Unfiltered score QC</h2>';
       });</script></body></html>`;
     url = `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
   } else {
@@ -179,9 +178,11 @@ try {
     const expr = `(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent?.trim()===${JSON.stringify(label)});if(!b)return false;b.click();return true;})()`;
     if (!await cdp.evaluate(expr)) throw new Error(`Missing button: ${label}`);
   }
-  await clickButton('Load synthetic example');
-  await until(async()=>await cdp.evaluate(`document.body.innerText.includes('SYNTHETIC EXAMPLE')`),'synthetic example loading');
-  if (!await cdp.evaluate(`!!document.querySelector('table')`)) throw new Error('Synthetic results table missing');
+  // The production browser Results UI must not offer fabricated demonstration data.
+  if (await cdp.evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent?.trim()==='Load synthetic example')`))
+    throw new Error('Synthetic Results button must not be exposed in the browser workspace');
+  if (!await cdp.evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent?.trim()==='Results TSV')`))
+    throw new Error('Results TSV import is missing');
   // Require the real Results limitation: no native scored workflow queries or invented FDR.
   // Serialise the same tested predicate as the privacy assertion: no inline regex
   // escaping through a JS template string (which previously broke in Chromium).
@@ -193,11 +194,11 @@ try {
   await clickButton('Analysis');
   await until(async()=>await cdp.evaluate(`!!document.querySelector('[data-tour="analysis-run"] button[disabled]') || !!document.querySelector('button[disabled]')`),'disabled native analysis');
   await clickButton('Results');
-  await until(async()=>await cdp.evaluate(`document.body.innerText.includes('SYNTHETIC EXAMPLE')`),'Results state persistence');
+  await until(async()=>await cdp.evaluate(`document.body.innerText.includes('Identification and quantification QC')`),'Results navigation');
   await sleep(250);
   if (cdp.exceptions.length) throw new Error(`Browser exceptions: ${cdp.exceptions.join('; ')}`);
   if (cdp.remoteRequests.length) throw new Error(`Unexpected remote requests: ${cdp.remoteRequests.join('; ')}`);
-  console.log(`${selfTest?'CDP harness self-test':'OpenDIA browser preview smoke'} PASS: local page, synthetic example, results table, capabilities, navigation, and no remote requests/exceptions.`);
+  console.log(`${selfTest?'CDP harness self-test':'OpenDIA browser preview smoke'} PASS: local page, real Results import controls, native-science safety, navigation, and no remote requests/exceptions.`);
 } finally {
   try {cdp?.close();} catch {}
   try {browser?.kill('SIGTERM');} catch {}

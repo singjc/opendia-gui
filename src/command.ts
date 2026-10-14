@@ -22,6 +22,10 @@ export type AnalysisConfig = {
   resultFormat: 'tsv' | 'parquet';
   predictionNce: number | null;
   instrumentIndex: number | null;
+  readOptions?: 'cacheWorkingInMemory' | 'cache' | null;
+  maxRsPeakgroupQvalue?: number | null;
+  maxGlobalPeptideQvalue?: number | null;
+  maxGlobalProteinQvalue?: number | null;
 };
 
 const RESERVED = new Set(['in', 'tr', 'out_dir', 'ini', 'write_ini', 'help', 'helphelp', 'version', 'threads', 'workflow:library_mode', 'workflow:working_format', 'workflow:keep_intermediate_files', 'TargetedDataExtraction:ion_mobility_mode', 'TargetedDataExtraction:rt_extraction_window', 'TargetedDataExtraction:mz_extraction_window', 'TargetedDataExtraction:mz_extraction_window_ms1', 'TargetedDataExtraction:mz_extraction_window_unit', 'TargetedDataExtraction:mz_extraction_window_ms1_unit', 'TargetedDataExtraction:maxConcurrentSwaths', 'TargetedDataExtraction:write_chromatograms', 'TargetedDataExtraction:write_mobilograms', 'Export:results:format', 'PeptideQueryParameters:LibraryPrediction:nce', 'PeptideQueryParameters:LibraryPrediction:instrument_index']);
@@ -85,6 +89,10 @@ export function buildArgs(config: AnalysisConfig): string[] {
   if (config.instrumentIndex !== null && (!Number.isInteger(config.instrumentIndex) || config.instrumentIndex < 0 || config.instrumentIndex > 7)) errors.push('Invalid instrument index.');
   if (!['ppm','Th'].includes(config.ms1MzUnit) || !['ppm','Th'].includes(config.ms2MzUnit)) errors.push('Invalid m/z extraction window unit.');
   if (!['tsv','parquet'].includes(config.resultFormat)) errors.push('Invalid results format.');
+  for (const [name,value] of [['Peak-group q-value',config.maxRsPeakgroupQvalue],['Global peptide q-value',config.maxGlobalPeptideQvalue],['Global protein q-value',config.maxGlobalProteinQvalue]] as const) {
+    if (value !== undefined && value !== null && (!Number.isFinite(value) || value < 0 || value > 1)) errors.push(`${name} must be between 0 and 1.`);
+  }
+  if (config.readOptions != null && !['cacheWorkingInMemory','cache'].includes(config.readOptions)) errors.push('Unsupported extraction read option.');
   if (errors.length) throw new Error(errors.join('\n'));
   const extras = splitArgs(config.extraArgs);
   validateAdvanced(extras);
@@ -101,6 +109,10 @@ export function buildArgs(config: AnalysisConfig): string[] {
     ...optionalNumber('-TargetedDataExtraction:mz_extraction_window_ms1', config.ms1MzWindow),
     ...optionalNumber('-TargetedDataExtraction:mz_extraction_window', config.ms2MzWindow),
     ...optionalNumber('-TargetedDataExtraction:maxConcurrentSwaths', config.maxConcurrentSwaths),
+    ...(config.readOptions ? ['-TargetedDataExtraction:readOptions',config.readOptions] : []),
+    ...optionalNumber('-Export:results:max_rs_peakgroup_qvalue',config.maxRsPeakgroupQvalue??null),
+    ...optionalNumber('-Export:results:max_global_peptide_qvalue',config.maxGlobalPeptideQvalue??null),
+    ...optionalNumber('-Export:results:max_global_protein_qvalue',config.maxGlobalProteinQvalue??null),
     ...optionalNumber('-PeptideQueryParameters:LibraryPrediction:nce', config.predictionNce),
     ...optionalNumber('-PeptideQueryParameters:LibraryPrediction:instrument_index', config.instrumentIndex),
     '-TargetedDataExtraction:mz_extraction_window_ms1_unit', config.ms1MzUnit,

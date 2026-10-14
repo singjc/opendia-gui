@@ -9,6 +9,7 @@ import { assistantRequestContext, proteinFeatureEvidence, type EvidencePolicy } 
 import AssistantMarkdown from './AssistantMarkdown.tsx';
 import OllamaSetup from './OllamaSetup.tsx';
 import { planBiologyLookup } from './assistantBiologyPlan.ts';
+import {browserOllamaModels,browserOllamaPull,browserAssistantChat} from './webAssistant.ts';
 
 type Props = {config:AnalysisConfig; status:string; result:ResultData|null; logs:string[]};
 type BiologyEvidence = {text:string; sourceUrls:string[]};
@@ -33,7 +34,7 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
   const [streamed,setStreamed] = useState('');
   const [biologyTaxon,setBiologyTaxon] = useState('9606');
   const [biologyBusy,setBiologyBusy] = useState(false);
-  const [autoBiology,setAutoBiology] = useState(true);
+  const [autoBiology,setAutoBiology] = useState(isTauri());
   const [lookupStatus,setLookupStatus] = useState('');
   const [answerSources,setAnswerSources] = useState<Record<number,string[]>>({});
   const [error,setError] = useState('');
@@ -49,9 +50,9 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
   useEffect(()=>{endRef.current?.scrollIntoView({behavior:'smooth',block:'nearest'});},[messages,pending]);
   useEffect(()=>{if(permissionOpen)permissionCancelRef.current?.focus();},[permissionOpen]);
   useEffect(()=>{
-    if(provider!=='ollama'||!isTauri())return;
+    if(provider!=='ollama')return;
     let live=true;
-    invoke<string[]>('assistant_ollama_models').then(names=>{
+    (isTauri()?invoke<string[]>('assistant_ollama_models'):browserOllamaModels()).then(names=>{
       if(!live)return;
       setInstalled(names);
       setModel(previous=>names.includes(previous)?previous:(names[0]??previous));
@@ -63,7 +64,7 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
 
   async function refreshModels(prefer?:string){
     try {
-      const names=await invoke<string[]>('assistant_ollama_models');
+      const names=await (isTauri()?invoke<string[]>('assistant_ollama_models'):browserOllamaModels());
       setInstalled(names);
       if(prefer&&names.includes(prefer)){setModel(prefer);setCustomModel(false);}
       else if(names.length&&!model){setModel(names[0]);setCustomModel(false);}
@@ -75,12 +76,13 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
     setCustomModel(false);setError('');setPermissionOpen(false);
   }
   async function pullModel(){
-    if(pulling||pending||!model.trim()||!isTauri())return;
+    if(pulling||pending||!model.trim())return;
     const choice=model.trim();
     if(!window.confirm(`Download ${choice} using local Ollama? This can use several gigabytes of disk space and network traffic.`))return;
     setPulling(true);setModelNotice(`Downloading ${choice} with Ollama. This can take several minutes; progress is not streamed yet.`);setError('');
     try {
-      await invoke('assistant_ollama_pull',{model:choice});
+      if(isTauri())await invoke('assistant_ollama_pull',{model:choice});
+      else await browserOllamaPull(choice);
       await refreshModels(choice);
       setModelNotice(`Downloaded ${choice}. Ready to chat.`);
     } catch(e){setModelNotice(`Download failed: ${String(e)}`);}
@@ -138,14 +140,16 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
       if(validation)throw new Error(validation);
       setMessages(transcript);setDraft('');
       const requestId=crypto.randomUUID();
-      if(provider==='ollama'){
+      if(provider==='ollama'&&isTauri()){
         unlisten=await listen<{requestId:string;text:string}>('opendia-assistant-token',event=>{
           if(event.payload.requestId===requestId)setStreamed(previous=>previous+event.payload.text);
         });
       }
-      const answer=await invoke<string>('assistant_chat',{request:{provider,model:model.trim(),endpoint:provider==='openai_compatible'?endpoint.trim():null,
+      const chatRequest={provider,model:model.trim(),endpoint:provider==='openai_compatible'?endpoint.trim():null,
         apiKey:provider==='openai_compatible'?apiKey:null,messages:requestMessages,context:content,
-        maxOutputTokens:provider==='ollama'?maxOutputTokens:null},requestId});
+        maxOutputTokens:provider==='ollama'?maxOutputTokens:null};
+      const answer= isTauri()?await invoke<string>('assistant_chat',{request:chatRequest,requestId})
+        :await browserAssistantChat(chatRequest);
       // Capture the source array before entering the state callback (TS null narrowing).
       const sourceUrls=fetched?.sourceUrls;
       if(sourceUrls)setAnswerSources(previous=>({...previous,[transcript.length]:sourceUrls}));
@@ -155,7 +159,6 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
   }
   function send(){
     if(pending||biologyBusy||pulling||permissionOpen||!draft.trim())return;
-    if(!isTauri()){setError('Native AI networking requires the OpenDIA desktop app.');return;}
     if(provider==='ollama'&&installed.length&&!installed.includes(model.trim())){
       setError('The selected Ollama model is not installed. Use Download model first.');return;
     }
@@ -175,7 +178,7 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
       <div className="assistant-config-head"><Bot size={19}/><strong>Model connection</strong><span className="muted small">Connects to Ollama for discovery, and to your model when you send</span></div>
       <div className="assistant-model-fields" data-tour="assistant-model">
         <label>Provider<select aria-label="AI provider" value={provider} disabled={pending||pulling} onChange={e=>selectProvider(e.target.value as AssistantProvider)}>
-          <option value="ollama">Ollama (local device)</option><option value="openai_compatible">OpenAI-compatible HTTPS (cloud)</option>
+          <option value="ollama">Ollama (local device)</option><option value="openai_compatible">OpenAI HTTPS API (cloud)</option>
         </select></label>
         {provider==='ollama'?<div className="assistant-model-picker"><label>Installed Ollama models
           <select aria-label="Installed Ollama models" value={customModel||!installed.includes(model)?'__custom__':model} disabled={pending||pulling} onChange={e=>{
@@ -191,11 +194,13 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
           {pulling&&<span role="status"><LoaderCircle className="spin" size={14}/> Downloading with Ollama…</span>}
         </div>:<label>Model<input aria-label="AI model" value={model} disabled={pending} spellCheck={false} onChange={e=>setModel(e.target.value)} placeholder="Provider model name"/></label>}
         {provider==='openai_compatible'&&<>
-          <label className="assistant-endpoint">HTTPS chat completions URL<input aria-label="AI HTTPS endpoint" type="url" spellCheck={false} value={endpoint} disabled={pending} onChange={e=>setEndpoint(e.target.value)}/></label>
+          <label className="assistant-endpoint">HTTPS chat completions URL<input aria-label="AI HTTPS endpoint" type="url" spellCheck={false} value={endpoint} disabled={pending||!isTauri()} onChange={e=>setEndpoint(e.target.value)}/></label>
           <label className="assistant-key">API key (this session only)<input aria-label="AI API key" type="password" autoComplete="off" spellCheck={false} value={apiKey} disabled={pending} onChange={e=>setApiKey(e.target.value)} placeholder="Bearer token"/></label>
         </>}
       </div>
       {provider==='ollama'&&<OllamaSetup onReady={()=>{void refreshModels();}}/>}
+      {!isTauri()&&provider==='openai_compatible'&&<p className="muted small">Cloud chat uses only the official OpenAI HTTPS endpoint via this localhost service. Your chat and explicitly selected context leave your computer; the API key is used for this request and is never stored. Other arbitrary compatible endpoints remain desktop-only.</p>}
+      {!isTauri()&&provider==='ollama'&&<p className="muted small">Browser chat uses Ollama running on the same machine as the OpenDIA service. <a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">Download Ollama</a> and start its local service before refreshing models. No model output is sent to an external AI service.</p>}
       {provider==='ollama'&&<div className="assistant-output-setting" data-tour="assistant-output"><label>Response length
         <select aria-label="Ollama response length" value={maxOutputTokens} disabled={pending||pulling} onChange={e=>setMaxOutputTokens(Number(e.target.value) as 512|1024|2048)}>
           <option value={512}>Brief (512 tokens)</option>
@@ -218,8 +223,8 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
         </select></label><span className="muted small">Loaded Results TSV only; top protein-associated feature q-values. No arbitrary file access, command execution or protein-level FDR claims.</span></div>
       <div className="assistant-biology" data-tour="assistant-biology">
         <div className="assistant-context-header"><strong>Automatic biological research</strong><span className="muted small">Fixed UniProt / STRING APIs · read-only · explicit consent per lookup</span></div>
-        <label className="assistant-auto-lookup"><input type="checkbox" checked={autoBiology} disabled={pending} onChange={event=>setAutoBiology(event.target.checked)}/> Automatically resolve proteins from my question or authorised Results evidence, then ask permission to retrieve sourced annotations.</label>
-        <p className="muted small">The Assistant never treats alphabetical tied feature q-values as a unique protein ranking. Database evidence is retrieved before inference, and previous unsourced model claims are excluded from the new request.</p>
+        <label className="assistant-auto-lookup"><input type="checkbox" checked={autoBiology} disabled={pending||!isTauri()} onChange={event=>setAutoBiology(event.target.checked)}/> Automatically resolve proteins from my question or authorised Results evidence, then ask permission to retrieve sourced annotations.</label>
+        <p className="muted small">{!isTauri()&&"Automatic UniProt/STRING retrieval is not yet connected to the browser; source-dependent questions fail closed. "}The Assistant never treats alphabetical tied feature q-values as a unique protein ranking. Database evidence is retrieved before inference, and previous unsourced model claims are excluded from the new request.</p>
         <label className="assistant-taxon">STRING taxonomy (NCBI): <input aria-label="Automatic STRING species taxon" value={biologyTaxon} disabled={pending||biologyBusy} onChange={e=>setBiologyTaxon(e.target.value)} inputMode="numeric"/> <span className="muted small">Default 9606 (human); verify for your dataset before approval.</span></label>
         {lookupStatus&&<p className="muted small" role="status">{lookupStatus}</p>}
       </div>
@@ -235,13 +240,13 @@ export default function AssistantWorkspace({config,status,result,logs}:Props) {
         {messages.map((m,i)=><div className={`assistant-message assistant-${m.role}`} key={i}><div className="assistant-role">{m.role==='user'?'You':'AI assistant'}</div>{m.role==='assistant'?<><AssistantMarkdown text={m.content}/>{(answerSources[i]?.length??0)>0&&<div className="assistant-answer-sources"><strong>Sources consulted (model interpretation unverified):</strong> {answerSources[i].map(url=><a key={url} href={url} target="_blank" rel="noopener noreferrer">{url}</a>)}</div>}</>:<div>{m.content}</div>}</div>)}
         {(pending||streamed)&&<div className="assistant-message assistant-assistant assistant-partial" aria-live="off">
           <div className="assistant-role">{pending?'AI assistant · generating':'AI assistant · incomplete response'}</div>
-          {streamed?<AssistantMarkdown text={streamed}/>:<div className="assistant-thinking"><LoaderCircle className="spin" size={16}/> {lookupStatus||`Waiting for ${provider==='ollama'?'first local token':'cloud model'}…`}</div>}
+          {streamed?<AssistantMarkdown text={streamed}/>:<div className="assistant-thinking"><LoaderCircle className="spin" size={16}/> {lookupStatus||`Waiting for ${provider==='ollama'?(isTauri()?'first local token':'local Ollama response'):'cloud model'}…`}</div>}
         </div>}
         <div ref={endRef}/>
       </div>
       {error&&<p className="inline-error assistant-error" role="alert"><TriangleAlert size={15}/> {error}</p>}
       <div className="assistant-compose"><textarea aria-label="Ask the scientific assistant" rows={3} maxLength={4000} value={draft} disabled={pending||permissionOpen} placeholder="Ask about OpenDIA or your explicitly authorised results…" onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}}}/>
-        <button type="button" className="button primary" disabled={!draft.trim()||pending||pulling||permissionOpen||!isTauri()||!model.trim()} onClick={send}><Send size={15}/> Send</button></div>
+        <button type="button" className="button primary" disabled={!draft.trim()||pending||pulling||permissionOpen||!model.trim()} onClick={send}><Send size={15}/> Send</button></div>
       <p className="muted small assistant-disclaimer">Feature q-values are not protein-level FDR. Record evidence is limited to retained loaded TSV rows and does not provide unrestricted filesystem access.</p>
     </section>
     {permissionOpen&&<div className="assistant-permission-backdrop" role="presentation"><div className="assistant-permission-dialog" role="dialog" aria-modal="true" aria-labelledby="assistant-permission-title" onKeyDown={e=>{if(e.key==='Escape')setPermissionOpen(false);}}>

@@ -410,3 +410,56 @@ button.qc-bar-row:hover,button.qc-bar-row.selected{background:#eaf4fc;border-rad
 }
 .file-item .icon-button { flex: none; }
 @media (max-width:1140px) { .content-columns { grid-template-columns: minmax(0,1fr); } }
+
+/* v13.26: the navigation remains visible while main scientific tables scroll. */
+@media(min-width:681px){
+  .sidebar{position:sticky;top:0;height:100vh;overflow-y:auto;overscroll-behavior:contain;align-self:flex-start}
+}
+/* A long run status must wrap instead of pushing the action button across alerts. */
+.run-panel > div:first-child{min-width:0;flex:1 1 0}
+.run-panel .run-buttons{flex:0 0 auto;min-width:0;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.run-panel .run-buttons > span{white-space:normal;overflow-wrap:anywhere;max-width:320px}
+@media(max-width:850px){.run-panel{flex-wrap:wrap}.run-panel .run-buttons{flex-basis:100%;justify-content:flex-start}}
+
+/* A lone XIC should reveal its shared legend without hidden internal scrolling. */
+.linked-trace-body.is-single{height:auto;max-height:none;min-height:0;resize:none;overflow:visible}
+
+/* v13.30: equal-height configuration cards; full-width horizontal input rail below them. */
+@media(min-width:1141px){.content-columns{align-items:stretch}}
+.raw-files-card{margin-top:15px;padding:15px 20px 18px;min-width:0}
+.raw-file-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;color:#405870;font-size:11px;margin-bottom:11px}
+.raw-file-summary strong,.raw-file-summary span{display:block}
+.raw-file-summary span{font-size:10px;color:#738499;margin-top:4px}
+.raw-file-strip{display:flex;gap:10px;overflow-x:auto;overflow-y:hidden;min-width:0;padding:2px 2px 12px;overscroll-behavior-x:contain;scrollbar-gutter:stable}
+.raw-file-strip:focus-visible{outline:2px solid #4087c8;outline-offset:2px;border-radius:7px}
+.raw-file-tile{flex:0 0 270px;width:270px;min-width:0;align-items:flex-start;gap:8px;padding:11px}
+.raw-file-tile>div{flex:1 1 0;min-width:0}
+.raw-file-tile strong,.raw-file-tile span,.raw-file-tile em{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.raw-file-tile .icon-button{flex:none}
+@media(max-width:680px){.raw-files-card{padding:14px}.raw-file-tile{flex-basis:230px;width:230px}.raw-file-summary{align-items:flex-start}}
+.history-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.history-details{padding:8px 16px 12px 31px;border-bottom:1px solid #edf1f5;font-size:11px;color:#596f84}
+.history-details summary{cursor:pointer;font-weight:600}
+.history-log{white-space:pre-wrap;overflow:auto;max-height:260px;background:#142438;color:#d1e7ff;border-radius:7px;padding:12px;font:11px/1.5 ui-monospace,Menlo,monospace}
+@media(max-width:750px){.history-row{flex-wrap:wrap}.history-actions{width:100%;justify-content:flex-end}}
+
+/* Destructive History operation is deliberately distinct from non-destructive removal. */
+.history-delete-trigger{display:inline-flex;align-items:center;gap:5px;background:#fff7f6;border:1px solid #edc8c3;border-radius:8px;color:#a73e37;font-weight:700;padding:8px 10px}
+.history-delete-trigger:hover{background:#ffeae8}
+.history-delete-backdrop{position:fixed;inset:0;z-index:220;display:grid;place-items:center;background:#1023399c;padding:16px}
+.history-delete-dialog{width:min(540px,100%);max-height:calc(100vh - 32px);overflow-y:auto;border:2px solid #d7544b;border-radius:14px;background:#fff;padding:24px;box-shadow:0 24px 90px #06152255}
+.history-delete-heading{display:flex;align-items:flex-start;gap:12px;color:#af302a}
+.history-delete-heading svg{flex:none;margin-top:2px}
+.history-delete-heading h2{font-size:20px;margin:0 0 7px}
+.history-delete-heading p,.history-delete-scope{font-size:12px;line-height:1.6;margin:0;color:#6c3840}
+.history-delete-path{background:#fff3f1;border:1px solid #f0cac5;border-radius:9px;padding:12px;margin:16px 0}
+.history-delete-path strong,.history-delete-path code{display:block;font-size:11px}
+.history-delete-path code{overflow-wrap:anywhere;margin-top:5px;color:#5a3540;line-height:1.5}
+.history-delete-scope{color:#566677;margin-bottom:15px}
+.history-delete-label{display:block;font-size:12px;color:#5a3540;margin:12px 0 6px}
+.history-delete-dialog input{border-color:#cc948e!important}
+.history-delete-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-top:18px}
+.history-delete-confirm{background:#be332b;color:white;border-color:#b12c25}
+.history-delete-confirm:hover:not(:disabled){background:#9f2a24}
+
+.history-feedback{font-size:12px;color:#3d617b;margin:0 0 14px}

@@ -12,3 +12,6 @@ src-tauri/binaries/
 # Local release artifacts / analysis outputs (not source)
 *.AppImage
 *.tar.gz
+
+# Generated WebAssembly numerical-pilot artifacts (build locally, never stage)
+public/opendia-wasm-extraction/

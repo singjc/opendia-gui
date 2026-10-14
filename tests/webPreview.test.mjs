@@ -43,7 +43,9 @@ test('web surface does not expose fake OSW scores or an unrestricted browser AI 
   const app=source('src/App.tsx');
   const results=source('src/ResultsExplorer.tsx');
   const main=source('src/main.tsx');
-  assert.match(app,/capabilities\.nativeAssistant\?<AssistantWorkspace/);
+  assert.match(app,/isDesktop\|\|workerConnected\?<AssistantWorkspace/);
+  assert.match(source('src/webAssistant.ts'),/isWorkerOrigin/);
+  assert.match(source('scripts/web-analysis-server.mjs'),/\/api\/local\/assistant\/chat/);
   assert.match(app,/No raw files are uploaded in this preview/);
   assert.match(results,/scienceAvailable\)\?<div className="score-section"/);
   assert.match(results,/SYNTHETIC EXAMPLE/);
@@ -67,7 +69,8 @@ test('deployment requires source-matched manual acceptance and a headless browse
   const script=source('scripts/smoke-web-preview.mjs');
   assert.match(script,/Runtime\.exceptionThrown/);
   assert.match(script,/Network\.requestWillBeSent/);
-  assert.match(script,/SYNTHETIC EXAMPLE/);
+  assert.match(script,/Synthetic Results button must not be exposed/);
+  assert.match(script,/Results TSV import is missing/);
 });
 
 test('web acceptance fails closed for missing signoffs or placeholder commit', async()=>{
@@ -109,19 +112,18 @@ test('browser worker token cannot be sent to a remote or public-origin web previ
 });
 
 
-test('browser analysis uses real file pickers, authenticated uploads, and progress without changing desktop dialogs',()=>{
+test('browser and desktop share native-picker buttons; drag/drop staging remains authenticated',()=>{
   const app=source('src/App.tsx');
   const client=source('src/webAnalysis.ts');
-  assert.match(app,/rawFilePicker\.current\?\.click\(\)/);
-  assert.match(app,/referencePicker\.current\?\.click\(\)/);
-  assert.match(app,/rawFolderPicker\.current\?\.click\(\)/);
-  assert.match(app,/uploadWorkerFile/);
+  assert.match(app,/async function chooseAnalysisPath\(kind:'raw'\|'rawFolder'\|'reference'\|'output'\)/);
+  assert.match(app,/if \(isDesktop\) await chooseFiles\(kind\)/);
+  assert.match(app,/else await selectWithNativeDialog\(kind\)/);
+  assert.match(app,/uploadWorkerFile/); // Drag/drop fallback, not a redundant picker button.
   assert.match(app,/uploadWorkerDirectory/);
   assert.match(client,/X-OpenDIA-Session/);
   assert.match(client,/xhr\.upload\.onprogress/);
-  assert.match(app,/isDesktop\?void chooseFiles\('raw'\)/);
+  assert.doesNotMatch(app,/rawFilePicker|referencePicker|rawFolderPicker/);
 });
-
 
 test('browser advanced parameters remain editable and are checked by the native argument builder',()=>{
   const app=source('src/App.tsx');
@@ -135,15 +137,12 @@ test('browser advanced parameters remain editable and are checked by the native 
 });
 
 
-test('browser Bruker directory picker attaches directory mode when the Analysis tab mounts',()=>{
+test('Bruker directory selection uses the localhost native OS dialog, not a second HTML picker',()=>{
   const app=source('src/App.tsx');
-  assert.match(app,/const attachRawFolderPicker = \(node:HTMLInputElement\|null\)/);
-  assert.match(app,/node\.setAttribute\('webkitdirectory',''\)/);
-  assert.match(app,/ref=\{attachRawFolderPicker\}/);
-  assert.doesNotMatch(app,/useEffect\(\(\)=>\{rawFolderPicker\.current\?\.setAttribute/);
-  assert.match(app,/accept=\"\.mzML,\.mzXML,\.sqMass,\.raw,\.d\.zip\"/);
+  assert.match(app,/chooseAnalysisPath\('rawFolder'\)/);
+  assert.doesNotMatch(app,/showDirectoryPicker|webkitdirectory|chooseBrukerDirectory/);
+  assert.match(app,/uploadChosenDirectory\(await collectDroppedBrukerDirectory\(directories\[0\]\)\)/);
 });
-
 
 test('browser run readiness explains missing DIA inputs and other blockers in priority order',async()=>{
   const {browserRunBlocker}=await import('../src/webAnalysis.ts');
@@ -163,19 +162,17 @@ test('browser run readiness explains missing DIA inputs and other blockers in pr
 });
 
 
-test('Bruker folder selection uses a real directory picker, with explicit Firefox fallback',()=>{
+test('Bruker directory drag/drop keeps the staging fallback without extra buttons',()=>{
   const app=source('src/App.tsx');
-  assert.match(app,/showDirectoryPicker/);
-  assert.match(app,/collectBrukerDirectory/);
-  assert.match(app,/webkitdirectory/);
   assert.match(app,/onDrop=\{e=>\{void dropRawData\(e\);\}\}/);
-  assert.match(app,/onClick=\{\(\)=>isDesktop\?void chooseFiles\('rawFolder'\):void chooseBrukerDirectory\(\)\}/);
+  assert.match(app,/collectDroppedBrukerDirectory/);
+  assert.match(app,/uploadChosenDirectory/);
+  assert.match(app,/onClick=\{\(\)=>void chooseAnalysisPath\('rawFolder'\)\}/);
   const worker=source('scripts/web-analysis-server.mjs');
   assert.match(worker,/LOCAL_WORKER_PROTOCOL/);
   assert.match(worker,/protocolVersion:LOCAL_WORKER_PROTOCOL/);
   assert.match(worker,/\.d\.zip/);
 });
-
 
 test('browser smoke uses the tested Results banner predicate and retains the native-scoring guard',()=>{
   const results=source('src/ResultsExplorer.tsx');

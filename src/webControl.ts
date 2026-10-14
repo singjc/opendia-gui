@@ -1,0 +1,29 @@
+import {isWorkerOrigin} from './webAnalysis.ts';
+async function api<T>(path:string,body?:object):Promise<T>{
+  if(!isWorkerOrigin(window.location.hostname,window.location.protocol))throw new Error('Start the integrated localhost worker.');
+  const response=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+  const value=await response.json() as T & {error?:string};
+  if(!response.ok)throw new Error(value.error||`Worker HTTP ${response.status}`);
+  return value;
+}
+export async function browserHelp(detailed:boolean):Promise<string>{return (await api<{text:string}>(`/api/local/help?detailed=${detailed?'1':'0'}`)).text;}
+export async function browserManifest(name:string,content:string):Promise<string[]>{return (await api<{files:string[]}>('/api/local/manifest',{name,content})).files;}
+export async function browserOutputDirs():Promise<string[]>{return (await api<{directories:string[]}>('/api/local/output/dirs')).directories;}
+
+export type WorkerEntry={name:string;kind:'file'|'directory';path:string};
+export type WorkerListing={root:string;path:string;parent:string|null;entries:WorkerEntry[]};
+export async function browserEntries(kind:'data'|'output',path=''):Promise<WorkerListing>{
+  return api<WorkerListing>(`/api/local/fs/entries?kind=${kind}&path=${encodeURIComponent(path)}`);
+}
+export async function browserSelectResults(path:string):Promise<{job:{id:string;outputDir:string}}>{
+  return api<{job:{id:string;outputDir:string}}>('/api/local/results/select',{path});
+}
+
+/** Native OS picker is opened only by an explicit click inside the worker-served UI. */
+export async function browserNativeDialog(kind:'raw'|'rawFolder'|'reference'|'output'):Promise<string[]>{
+  return (await api<{paths:string[]}>('/api/local/dialog',{kind})).paths;
+}
+export type SavedInputsValidation={rawFiles:string[];reference:string;unavailable:{path:string;reason:string}[]};
+export async function browserValidateSavedInputs(rawFiles:string[],reference:string):Promise<SavedInputsValidation>{
+  return api<SavedInputsValidation>('/api/local/inputs/validate',{rawFiles,reference});
+}

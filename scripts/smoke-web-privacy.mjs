@@ -10,8 +10,7 @@ export function hasResultsPrivacyNotice(doc) {
     const text = (banner.textContent || '').replace(/\s+/g, ' ').toLowerCase();
     return text.includes('local tsv selections stay in your browser')
       && text.includes('no data is uploaded to a public server')
-      && text.includes('synthetic example')
-      && text.includes('fabricated');
+      && text.includes('completed job tsv/matrix artifacts');
   });
 }
 

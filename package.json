@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
+    "web:local": "npm run build && node --experimental-strip-types scripts/start-web-analysis.mjs",
     "build": "tsc --noEmit && vite build",
     "test": "node scripts/run-tests.mjs",
     "tauri": "tauri"

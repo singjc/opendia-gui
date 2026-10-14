@@ -32,3 +32,13 @@ export function filterHelp(sections: HelpSection[], query: string, heading: stri
     options: search ? s.options.filter(o => `${s.title} ${o.flag} ${o.text}`.toLowerCase().includes(search)) : s.options,
   })).filter(s => s.options.length);
 }
+
+/** Insert only a parameter/default actually advertised by OpenDIA's live help. */
+export function helpDefaultArgument(option:HelpOption):string | null {
+  if(!/^--?[A-Za-z][A-Za-z0-9:_-]*$/.test(option.flag))return null;
+  const match=option.text.match(/\(default:\s*['"]?([^'")\s,;]+)['"]?\)/i);
+  if(!match)return null;
+  const value=match[1];
+  if(!/^[A-Za-z0-9_.:+\/-]+$/.test(value))return null;
+  return `${option.flag} ${value}`;
+}

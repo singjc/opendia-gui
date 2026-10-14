@@ -1,7 +1,7 @@
 /** Browser-to-localhost worker calls: same-origin session cookie, no manually entered token. */
 // Bump when the browser/worker upload contract changes; a stale worker must never
 // appear "connected" while silently rejecting newer input formats.
-export const LOCAL_WORKER_PROTOCOL = 23;
+export const LOCAL_WORKER_PROTOCOL = 30;
 export type LocalWorkerStatus = {connected:boolean; mode:string; engine:string; dataRoot:string; outputRoot:string; scienceAvailable?:boolean; protocolVersion:number};
 export function checkWorkerProtocol(info:LocalWorkerStatus):LocalWorkerStatus {
   if (info.protocolVersion !== LOCAL_WORKER_PROTOCOL) {
@@ -12,16 +12,17 @@ export function checkWorkerProtocol(info:LocalWorkerStatus):LocalWorkerStatus {
 /** Explain exactly why a localhost browser analysis cannot start. */
 export function browserRunBlocker(state:{
   connected:boolean; uploading:boolean; rawFiles:string[];
-  reference:string; previewError:string;
+  reference:string; previewError:string; outputDir?:string;
 }):string|null {
   if(!state.connected) return 'Connect the local OpenDIA worker.';
   if(state.uploading) return 'Finish uploading the selected inputs.';
   if(!state.rawFiles.length) return 'Add at least one raw DIA file or Bruker .d dataset under Raw data.';
   if(!state.reference.trim()) return 'Select a FASTA database or spectral library under Proteome database or spectral library.';
+  if(state.outputDir?.includes('\0') || (state.outputDir?.length??0)>2048) return 'Invalid output directory path.';
   return state.previewError || null;
 }
 
-export type LocalJob = {id:string;status:'preparing'|'running'|'completed'|'failed'|'cancelled';outputDir:string;logs:string[];exitCode:number|null;resultAvailable:boolean};
+export type LocalJob = {id:string;status:'preparing'|'running'|'completed'|'failed'|'cancelled';outputDir:string;logs:string[];logCount:number;exitCode:number|null;resultAvailable:boolean};
 
 /** Never send the bearer token to GitHub Pages, a remote website or a proxy host. */
 export function isWorkerOrigin(hostname:string,protocol:string):boolean {
@@ -55,6 +56,20 @@ export async function startWorkerJob(token:string,config:object):Promise<string>
 }
 export async function pollWorkerJob(token:string):Promise<LocalJob|null>{
   return ((await (await request(token,'/api/local/job')).json()) as {job:LocalJob|null}).job;
+}
+export type PersistedWorkerJob = {id:string;status:string;createdAt:string;outputDir:string;exitCode:number|null;resultAvailable:boolean};
+export async function listWorkerHistory(token=''):Promise<PersistedWorkerJob[]>{
+  return ((await (await request(token,'/api/local/history')).json()) as {jobs:PersistedWorkerJob[]}).jobs;
+}
+export async function forgetWorkerHistory(id:string):Promise<void>{
+  await request('','/api/local/history/forget',{id});
+}
+/** Irreversible, separately confirmed deletion; never used by Remove from History. */
+export async function deleteWorkerHistoryFiles(id:string,confirmation:'DELETE'):Promise<void>{
+  await request('','/api/local/history/delete-files',{id,confirmation});
+}
+export async function readWorkerHistoryLog(id:string):Promise<string>{
+  return ((await (await request('',`/api/local/history/log?id=${encodeURIComponent(id)}`)).json()) as {text:string}).text;
 }
 export async function cancelWorkerJob(token:string):Promise<void>{
   await request(token,'/api/local/job/cancel',{});

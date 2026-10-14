@@ -72,9 +72,9 @@ export default function LinkedTraceDock({root,columns,cells,enabled,scienceAvail
     });
     void viewer.once('tauri://error',event=>setPopoutError(String(event.payload)));
   }
-  const available=(['xic','xim'] as const).filter(kind=>traceFileForRun(files,request?.run??'',kind).file!==null);
-  const both=available.length===2;
-  const kinds:Kind[]=['xic','xim'];
+  const showXim=Boolean(slots.xim.loading||slots.xim.result?.traces.length);
+  const both=Boolean(slots.xic.result?.traces.length && slots.xim.result?.traces.length);
+  const kinds:Kind[]=showXim?['xic','xim']:['xic'];
   const allTraces=[...(slots.xic.result?.traces??[]),...(slots.xim.result?.traces??[])];
   const keys=traceKeys(allTraces);
   // Multiple saved rows with one annotation are grouped in the legend, NEVER discarded.
@@ -98,7 +98,7 @@ export default function LinkedTraceDock({root,columns,cells,enabled,scienceAvail
       </div>
     </div>
     {popoutError&&<p className="inline-error" role="alert">Cannot open inspector window: {popoutError}</p>}
-    {open&&<div className="linked-trace-body">
+    {open&&<div className={`linked-trace-body ${!both?'is-single':''}`}>
       {(!root||!enabled)&&<p className="muted small">Load results from an analysis output directory to link saved traces. Manual viewing is available in Chromatograms.</p>}
       {selection.error&&<p className="muted small">{selection.error}</p>}
       {discoveryError&&<p className="inline-error" role="alert">Cannot discover traces: {discoveryError}</p>}

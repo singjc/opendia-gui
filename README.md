@@ -1,10 +1,12 @@
-# OpenDIA GUI — first implementation slice
+# OpenDIA GUI — shared React desktop and local browser interface
 
-**Status (2026-10-09, Results Explorer v5):** Desktop-first Tauri/React/Rust source scaffold with native OpenDIA execution, basic analysis configuration, flexible input recognition, staging of selected compressed formats, cancellation and live stdout/stderr logs. The Results Explorer now loads TSV results and quantification matrices with plots; XICs, an independent library workflow, AI and browser execution service are not yet implemented.
+**Historical source notes (2026-10-09):** Desktop-first Tauri/React/Rust source scaffold with native OpenDIA execution, basic analysis configuration, flexible input recognition, staging of selected compressed formats, cancellation and live stdout/stderr logs. The Results Explorer now loads TSV results and quantification matrices with plots; XICs, an independent library workflow, AI and browser execution service are not yet implemented.
 
 The GUI is **not** a replacement for OpenMS/OpenDIA. It launches an existing OpenDIA executable without a shell and leaves scientific analysis inside OpenMS. This starter does not modify the OpenMS source tree.
 
-## Quick start
+**Current developer instructions:** [Building Tauri desktop, local native browser, static preview and experimental WASM](docs/BUILD_MODES.md). The older milestone notes below are historical and may contain superseded prerequisites or feature status.
+
+## Historical first-slice quick start
 
 You need: Node.js 18.18+ (Node 20 or 22 recommended), npm, a current Rust toolchain, the [Tauri 2 platform prerequisites](https://v2.tauri.app/start/prerequisites/) (system WebView development packages on Linux), and a built OpenDIA executable. For FASTA prediction, the OpenDIA executable also needs the required ONNX runtime and model assets.
 

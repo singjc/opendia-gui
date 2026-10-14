@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {hasResultsPrivacyNotice, hasResultsScoringLimitation} from '../scripts/smoke-web-privacy.mjs';
 
 // Captured from the rendered Results snapshot of a real Chromium run.
-const actualBanner = `Browser Results: Local TSV selections stay in your browser; completed job TSV/matrix artifacts are read from the same-machine worker on request. No data is uploaded to a public server. The synthetic example is illustrative only; its q-values, intensities, IDs, and proteins are fabricated and do not represent a validated analysis.`;
+const actualBanner = `Browser Results: Local TSV selections stay in your browser; completed job TSV/matrix artifacts are read from the same-machine worker on request. No data is uploaded to a public server.`;
 const doc = (texts) => ({querySelectorAll: selector => {
   assert.equal(selector, '.web-preview-banner[role="status"]');
   return texts.map(text => ({textContent:text}));
@@ -24,8 +24,7 @@ test('privacy status check fails closed for incomplete or misleading notices', (
   for (const missing of [
     'local tsv selections stay in your browser',
     'no data is uploaded to a public server',
-    'synthetic example',
-    'fabricated',
+    'completed job tsv/matrix artifacts',
   ]) {
     const incomplete = actualBanner.replace(new RegExp(missing, 'i'), '');
     assert.equal(hasResultsPrivacyNotice(doc([incomplete])), false, `missing: ${missing}`);
@@ -55,6 +54,6 @@ test('scoring limitation CDP expression parses and evaluates in browser JavaScri
 });
 
 test('privacy predicate accepts the complete smoke fixture, not a shortened banner', () => {
-  const fixture = `Browser Results: Local TSV selections stay in your browser; completed job TSV/matrix artifacts are read from the same-machine worker on request. No data is uploaded to a public server. The synthetic example is illustrative only; its q-values, intensities, IDs, and proteins are fabricated and do not represent a validated analysis.`;
+  const fixture = `Browser Results: Local TSV selections stay in your browser; completed job TSV/matrix artifacts are read from the same-machine worker on request. No data is uploaded to a public server. `;
   assert.equal(hasResultsPrivacyNotice(doc([fixture])), true);
 });

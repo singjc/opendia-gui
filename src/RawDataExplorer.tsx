@@ -6,7 +6,7 @@ import AcquisitionScheme,{type SchemeResponse,type SchemeMode} from './Acquisiti
 
 export type RawInspectionRequest={path:string;nonce:number};
 const isIndexedMzML=(file:string)=>/\.mzml(?:\.gz)?$/i.test(file);
-export type RawOverview={totalSpectra:number;ms1Spectra:number;ms2Spectra:number;otherSpectra:number;rtStart:number;rtEnd:number;sampledMs1:number;sampledMs2?:number;ms2MapPoints?:[number,number,number,number][];mapPoints:[number,number,number,number][];isolationEventCount?:number;sampledIsolationEvents?:number;ms1Ms2Groups?:number;distinctIsolationWindows?:number;distinctWindowsExact?:boolean;isolationEvents?:[number,number,number,number][]};
+export type RawOverview={totalSpectra:number;ms1Spectra:number;ms2Spectra:number;otherSpectra:number;rtStart:number;rtEnd:number;sampledMs1:number;sampledMs2?:number;ms2MapPoints?:[number,number,number,number][];mapPoints:[number,number,number,number][];isolationEventCount?:number;sampledIsolationEvents?:number;ms1Ms2Groups?:number;averageMs1CycleTime?:number|null;ms1CycleIntervals?:number;distinctIsolationWindows?:number;distinctWindowsExact?:boolean;isolationEvents?:[number,number,number,number][]};
 export type RawSpectrum={scanIndex:number;nativeId:string;msLevel:number;rt:number;totalPeaks:number;displayPeaks:number;precursorMz:number|null;peaks:[number,number][]};
 async function preview<T>(path:string,operation:'overview'|'spectrum'|'scheme',scanIndex?:number,before?:number,after?:number):Promise<T>{
   const response=await fetch('/api/local/raw/preview',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({path,operation,scanIndex,before,after})});
@@ -123,7 +123,7 @@ export default function RawDataExplorer({workerConnected,rawFiles=[],inspectionR
           <span><strong>{overview.ms1Spectra.toLocaleString()}</strong>MS1 spectra</span>
           <span><strong>{overview.ms2Spectra.toLocaleString()}</strong>MS2 spectra</span>
           <span><strong>{axis(overview.rtEnd-overview.rtStart)} s</strong>Acquisition duration</span>
-          <span title="MS1 intervals containing at least one MS2, not a vendor-defined acquisition-cycle count"><strong>{overview.ms1Ms2Groups===undefined?'—':overview.ms1Ms2Groups.toLocaleString()}</strong>MS1→MS2 groups (cycle proxy)</span>
+          <span title={`Mean time between consecutive MS1 scans with intervening MS2 scans, from ${overview.ms1CycleIntervals??0} valid intervals. MS1-anchored estimate, not vendor-defined acquisition-cycle metadata.`}><strong>{typeof overview.averageMs1CycleTime==='number' && Number.isFinite(overview.averageMs1CycleTime)?`${axis(overview.averageMs1CycleTime)} s`:'—'}</strong>Average cycle time (MS1-based)</span>
           <span title="Unique pairs of recorded isolation lower/upper bounds, without tolerance grouping"><strong>{overview.distinctIsolationWindows===undefined?'—':`${overview.distinctWindowsExact===false?'≥':''}${overview.distinctIsolationWindows.toLocaleString()}`}</strong>Distinct recorded windows</span>
         </div>
         <div className="raw-plot-heading"><h3>Acquisition overview · MS1 precursor signal and isolation scheme</h3></div>

@@ -19,7 +19,7 @@ test('plot-local nonpassive wheel zoom, measured MS1/MS2 maps and nearest real s
   assert.match(view,/selectedScan=\{spectrum\?\.scanIndex\}/);
 });
 
-test('reported groups are an explicit cycle proxy, distinct recorded windows cannot overrun memory',()=>{
+test('overview keeps group proxy for compatibility while presenting cycle interval and bounded distinct windows',()=>{
   const native=readFileSync('native/raw-explorer/main.cpp','utf8');
   const view=readFileSync('src/RawDataExplorer.tsx','utf8');
   assert.match(native,/if \(groupHasMs2\)\+\+ms1Ms2Groups/);
@@ -28,7 +28,8 @@ test('reported groups are an explicit cycle proxy, distinct recorded windows can
   assert.match(native,/else windowsExact=false/);
   assert.match(native,/sampleMs2Count=std::min\(ms2,std::size_t\(320\)\)/);
   assert.match(native,/"ms2MapPoints/);
-  assert.match(view,/MS1→MS2 groups \(cycle proxy\)/);
+  assert.match(view,/Average cycle time \(MS1-based\)/);
+  assert.match(native,/ms1CycleIntervals/);
   assert.match(view,/Distinct recorded windows/);
   assert.match(view,/distinctWindowsExact===false/);
   assert.match(view,/not definitive vendor acquisition cycles/);

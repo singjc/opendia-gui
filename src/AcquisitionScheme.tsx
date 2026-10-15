@@ -12,6 +12,10 @@ export type SchemeResponse={
 type SampledWindow=[number,number,number,number];
 type Window={id:number;rt:number;low:number;high:number;group:number;ordinal:number;groupSize:number};
 const fmt=(value:number)=>value.toLocaleString(undefined,{maximumFractionDigits:2});
+// Keep tick labels and rotated axis titles inside the SVG at small panel widths.
+const frame={w:660,h:345,left:110,right:72,top:16,bottom:83};
+const schemeWidth=frame.w-frame.left-frame.right;
+const schemeHeight=frame.h-frame.top-frame.bottom;
 
 /** Clamp pointer-centred zoom to the measured acquisition RT extent. Display only. */
 export function zoomRtRange(rtStart:number,rtEnd:number,current:[number,number],factor:number,fraction=.5):[number,number]{
@@ -50,11 +54,11 @@ export default function AcquisitionScheme({mode,onMode,scheme,sampled,rtStart,rt
     const onWheel=(event:WheelEvent)=>{
       const rect=svg.getBoundingClientRect();
       if(rect.width<=0||rect.height<=0)return;
-      const x=(event.clientX-rect.left)/rect.width*660;
-      const y=(event.clientY-rect.top)/rect.height*300;
-      if(x<60||x>642||y<14||y>256)return;
+      const x=(event.clientX-rect.left)/rect.width*frame.w;
+      const y=(event.clientY-rect.top)/rect.height*frame.h;
+      if(x<frame.left||x>frame.left+schemeWidth||y<frame.top||y>frame.top+schemeHeight)return;
       if(event.cancelable)event.preventDefault();
-      zoomFull(event.deltaY>0?1.32:1/1.32,(x-60)/582);
+      zoomFull(event.deltaY>0?1.32:1/1.32,(x-frame.left)/schemeWidth);
     };
     svg.addEventListener('wheel',onWheel,{passive:false});
     return ()=>svg.removeEventListener('wheel',onWheel);
@@ -63,16 +67,16 @@ export default function AcquisitionScheme({mode,onMode,scheme,sampled,rtStart,rt
     onPointerDown:(event:ReactPointerEvent<SVGSVGElement>)=>{
       if(mode!=='full'||event.button!==0||(event.target as Element).closest('.raw-scheme-window'))return;
       const rect=event.currentTarget.getBoundingClientRect();
-      const x=(event.clientX-rect.left)/rect.width*660;
-      const y=(event.clientY-rect.top)/rect.height*300;
-      if(x<60||x>642||y<14||y>256)return;
+      const x=(event.clientX-rect.left)/rect.width*frame.w;
+      const y=(event.clientY-rect.top)/rect.height*frame.h;
+      if(x<frame.left||x>frame.left+schemeWidth||y<frame.top||y>frame.top+schemeHeight)return;
       drag.current={clientX:event.clientX,start:fullStart,end:fullEnd};
       event.currentTarget.setPointerCapture(event.pointerId);
     },
     onPointerMove:(event:ReactPointerEvent<SVGSVGElement>)=>{
       if(!drag.current)return;
       const rect=event.currentTarget.getBoundingClientRect();
-      const dx=(event.clientX-drag.current.clientX)/Math.max(1,rect.width)*(660/582)*(drag.current.end-drag.current.start);
+      const dx=(event.clientX-drag.current.clientX)/Math.max(1,rect.width)*(frame.w/schemeWidth)*(drag.current.end-drag.current.start);
       const span=drag.current.end-drag.current.start;
       const start=Math.min(rtEnd-span,Math.max(rtStart,drag.current.start-dx));
       setRtView([start,start+span]);
@@ -95,8 +99,8 @@ export default function AcquisitionScheme({mode,onMode,scheme,sampled,rtStart,rt
     }),count:Math.max(1,(scheme?.neighbourhoodEnd||0)-(scheme?.neighbourhoodStart||0)+1)};
   },[mode,scheme,sampled]);
   const visibleWindows=mode==='full'?windows.filter(e=>e.rt>=fullStart&&e.rt<=fullEnd):windows;
-  const w=660,h=300,left=60,right=18,top=14,bottom=44;
-  const plotWidth=w-left-right,plotHeight=h-top-bottom;
+  const {w,h,left,top}=frame;
+  const plotWidth=schemeWidth,plotHeight=schemeHeight;
   const lows=windows.map(e=>e.low),highs=windows.map(e=>e.high);
   const lo=lows.length?Math.min(...lows):400,hi=highs.length?Math.max(...highs):1200;
   const pad=Math.max(2,(hi-lo)*.035),yMin=lo-pad,yMax=hi+pad;
@@ -139,7 +143,7 @@ export default function AcquisitionScheme({mode,onMode,scheme,sampled,rtStart,rt
       <rect x={left} y={top} width={plotWidth} height={plotHeight} fill="#f8fbff" stroke="#d7e4ee"/>
       {[0,.25,.5,.75,1].map(f=><g key={f}>
         <line x1={left} x2={left+plotWidth} y1={top+f*plotHeight} y2={top+f*plotHeight} stroke="#dde9f1" strokeDasharray="3 5"/>
-        <text x={left-7} y={top+f*plotHeight+4} textAnchor="end" className="raw-plot-tick">{fmt(yMax-f*(yMax-yMin))}</text>
+        <text x={left-15} y={top+f*plotHeight+4} textAnchor="end" className="raw-plot-tick">{fmt(yMax-f*(yMax-yMin))}</text>
       </g>)}
       <defs><clipPath id="raw-scheme-plot-clip"><rect x={left} y={top} width={plotWidth} height={plotHeight}/></clipPath></defs>
       <g clipPath="url(#raw-scheme-plot-clip)">{visibleWindows.map((e,i)=>{
@@ -150,10 +154,10 @@ export default function AcquisitionScheme({mode,onMode,scheme,sampled,rtStart,rt
       })}
       </g>
       {mode==='nearby'&&Array.from({length:count-1},(_,i)=><line key={i} x1={left+(i+1)*plotWidth/count} x2={left+(i+1)*plotWidth/count} y1={top} y2={top+plotHeight} stroke="#7898b2" strokeDasharray="4 3"/>)}
-      <text x={left+plotWidth/2} y={h-6} textAnchor="middle" className="raw-plot-axis">{mode==='cycle'?'Recorded MS2 event order':mode==='nearby'?'MS1 groups / recorded MS2 event order':'Retention time (s), sampled events'}</text>
-      <text x="16" y={h/2} transform={`rotate(-90 16 ${h/2})`} textAnchor="middle" className="raw-plot-axis">Precursor isolation m/z</text>
-      <text x={left} y={h-28} className="raw-plot-tick">{mode==='full'?fmt(fullStart):mode==='cycle'?'First event':`Group ${(scheme?.neighbourhoodStart||0)+1}`}</text>
-      <text x={left+plotWidth} y={h-28} textAnchor="end" className="raw-plot-tick">{mode==='full'?fmt(fullEnd):mode==='cycle'?'Last event':`Group ${(scheme?.neighbourhoodEnd||0)+1}`}</text>
+      <text x={left+plotWidth/2} y={h-22} textAnchor="middle" className="raw-plot-axis">{mode==='cycle'?'Recorded MS2 event order':mode==='nearby'?'MS1 groups / recorded MS2 event order':'Retention time (s), sampled events'}</text>
+      <text x="18" y={h/2} transform={`rotate(-90 18 ${h/2})`} textAnchor="middle" className="raw-plot-axis">Precursor isolation m/z</text>
+      <text x={left} y={h-57} className="raw-plot-tick">{mode==='full'?fmt(fullStart):mode==='cycle'?'First event':`Group ${(scheme?.neighbourhoodStart||0)+1}`}</text>
+      <text x={left+plotWidth} y={h-57} textAnchor="end" className="raw-plot-tick">{mode==='full'?fmt(fullEnd):mode==='cycle'?'Last event':`Group ${(scheme?.neighbourhoodEnd||0)+1}`}</text>
     </svg>}
     <div className="raw-plot-info" role="status">{hover||(mode==='full'?`Sampled overview: ${visibleWindows.length.toLocaleString()} of ${windows.length.toLocaleString()} recorded sample events in the visible RT range. Zoom does not retrieve additional MS2 events.`:scheme?.truncated?`WARNING: ${scheme.totalIsolationEvents.toLocaleString()} valid events, only ${scheme.events.length.toLocaleString()} displayed.`:`${windows.length} recorded events shown. Rectangle width indicates event order, not isolation duration. Click a window to inspect its MS2 scan.`)}</div>
   </div>;

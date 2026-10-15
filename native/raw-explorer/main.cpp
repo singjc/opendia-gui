@@ -76,6 +76,11 @@ void overview(OpenMS::OnDiscMSExperiment& experiment)
   ms1.reserve(std::min(total,std::size_t(200000)));
   std::size_t isolationEventCount=0,ms2=0,other=0,ms1Ms2Groups=0;
   bool afterMs1=false,groupHasMs2=false;
+  // Intervals bounded by consecutive MS1 scans with at least one intervening MS2.
+  // This is an MS1-anchored acquisition-cycle estimate, not vendor cycle metadata.
+  double previousMs1RT=std::numeric_limits<double>::quiet_NaN();
+  long double cycleRTSum=0.;
+  std::size_t cycleRTIntervals=0;
   // ponytail: bound distinct-window memory; beyond 8192 report a lower bound, not a false exact count.
   constexpr std::size_t maxDistinctWindows=8192;
   std::set<std::pair<double,double>> distinctWindows;
@@ -86,7 +91,18 @@ void overview(OpenMS::OnDiscMSExperiment& experiment)
     const auto& scan=(*meta)[i];
     if (scan.getMSLevel()==1)
     {
-      if (groupHasMs2)++ms1Ms2Groups;
+      if (groupHasMs2)
+      {
+        ++ms1Ms2Groups;
+        const double rt=scan.getRT();
+        const double delta=rt-previousMs1RT;
+        if (std::isfinite(previousMs1RT) && std::isfinite(rt) && delta>0)
+        {
+          cycleRTSum+=delta;
+          ++cycleRTIntervals;
+        }
+      }
+      previousMs1RT=scan.getRT();
       afterMs1=true;groupHasMs2=false;
       ms1.push_back(i);
     }
@@ -126,6 +142,11 @@ void overview(OpenMS::OnDiscMSExperiment& experiment)
             << ",\"rtEnd\":" << (std::isfinite(last)?last:0)
             << ",\"sampledMs1\":" << sampleCount
             << ",\"ms1Ms2Groups\":" << ms1Ms2Groups
+            << ",\"averageMs1CycleTime\":";
+  if (cycleRTIntervals) std::cout << std::setprecision(10)
+                                   << static_cast<double>(cycleRTSum/cycleRTIntervals);
+  else std::cout << "null";
+  std::cout << ",\"ms1CycleIntervals\":" << cycleRTIntervals
             << ",\"distinctIsolationWindows\":" << distinctWindows.size()
             << ",\"distinctWindowsExact\":" << (windowsExact?"true":"false")
             << ",\"mapPoints\":[";

@@ -6,8 +6,8 @@ type Point=[number,number,number,number];
 type Isolation=[number,number,number,number];
 type Bounds={x0:number;x1:number;y0:number;y1:number};
 const fmt=(v:number)=>Number.isFinite(v)?v.toLocaleString(undefined,{maximumFractionDigits:2}):'—';
-const margin={left:69,right:13,top:20,bottom:42};
-const width=720,height=345,plotWidth=width-margin.left-margin.right,plotHeight=height-margin.top-margin.bottom;
+const margin={left:105,right:65,top:20,bottom:70};
+const width=720,height=370,plotWidth=width-margin.left-margin.right,plotHeight=height-margin.top-margin.bottom;
 const inRange=(n:number,a:number,b:number)=>n>=a&&n<=b;
 function validBounds(bounds:Bounds):Bounds{
   const x1=bounds.x1>bounds.x0?bounds.x1:bounds.x0+1;
@@ -79,11 +79,11 @@ function PlotChrome({view,xLabel,yLabel}:{view:Bounds;xLabel:string;yLabel:strin
     {ticks.map(t=><g key={t}>
       <line x1={margin.left+t*plotWidth} y1={margin.top} x2={margin.left+t*plotWidth} y2={margin.top+plotHeight} stroke="#dce7f1" strokeDasharray="3 5"/>
       <line x1={margin.left} y1={margin.top+(1-t)*plotHeight} x2={margin.left+plotWidth} y2={margin.top+(1-t)*plotHeight} stroke="#dce7f1" strokeDasharray="3 5"/>
-      <text x={margin.left+t*plotWidth} y={height-22} textAnchor="middle" className="raw-plot-tick">{fmt(view.x0+t*(view.x1-view.x0))}</text>
-      <text x={margin.left-8} y={margin.top+(1-t)*plotHeight+4} textAnchor="end" className="raw-plot-tick">{fmt(view.y0+t*(view.y1-view.y0))}</text>
+      <text x={margin.left+t*plotWidth} y={height-42} textAnchor="middle" className="raw-plot-tick">{fmt(view.x0+t*(view.x1-view.x0))}</text>
+      <text x={margin.left-15} y={margin.top+(1-t)*plotHeight+4} textAnchor="end" className="raw-plot-tick">{fmt(view.y0+t*(view.y1-view.y0))}</text>
     </g>)}
-    <text x={width/2} y={height-3} textAnchor="middle" className="raw-plot-axis">{xLabel}</text>
-    <text x="16" y={height/2} transform={`rotate(-90 16 ${height/2})`} textAnchor="middle" className="raw-plot-axis">{yLabel}</text>
+    <text x={width/2} y={height-15} textAnchor="middle" className="raw-plot-axis">{xLabel}</text>
+    <text x="18" y={height/2} transform={`rotate(-90 18 ${height/2})`} textAnchor="middle" className="raw-plot-axis">{yLabel}</text>
   </>;
 }
 function Controls({zoom,reset}:{zoom:(n:number)=>void;reset:()=>void}){

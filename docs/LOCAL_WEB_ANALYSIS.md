@@ -507,3 +507,10 @@ To accept on the workstation, verify zoom doesn't scroll Firefox's outer page,
 wheel zoom/pan/reset keep the RT range within acquisition bounds, selecting an
 MS2 window highlights exactly its recorded low/high m/z bounds, and changing
 MS1 groups switches the highlighted window. The C++ reader is unchanged.
+
+
+### v13.36E: axis spacing and estimated acquisition-cycle duration
+
+- The interactive MS1/MS2 peak maps, spectrum and DIA acquisition-scheme view reserve additional inset for rotated Y titles and numeric Y ticks, and for bottom X ticks and axis labels. The full-run RT zoom/pan hit region follows the updated scheme plot bounds.
+- The pre-analysis metric card now displays **Average cycle time (MS1-based)**, replacing the redundant MS1→MS2 group count in the UI. `averageMs1CycleTime` is the arithmetic mean (seconds) of strictly positive consecutive MS1 RT differences **when at least one MS2 acquisition intervenes**. Non-finite or non-increasing timestamps are excluded; `ms1CycleIntervals` records the number of valid differences. With none, the JSON metric is `null` and the UI shows `—`. These values derive from actual indexed mzML metadata; they are not vendor-defined acquisition-cycle metadata.
+- The native overview retains `ms1Ms2Groups` for existing consumers and compatibility. Rebuild/install `OpenDIARawExplorer`; no new worker endpoint or protocol is required.

@@ -112,7 +112,7 @@ export default function AcquisitionScheme({mode,onMode,scheme,sampled,rtStart,rt
   };
   const barWidth=(entry:Window)=>mode==='full'?Math.max(1.5,Math.min(16,plotWidth/Math.max(1,visibleWindows.length)*.75)):
     Math.max(1.5,Math.min(28,plotWidth/(mode==='cycle'?Math.max(1,windows.length):count*entry.groupSize)*.78));
-  return <div className="raw-plot-frame raw-scheme-panel">
+  return <div className="raw-plot-frame raw-scheme-panel" data-tour="raw-scheme">
     <div className="raw-plot-toolbar"><strong>DIA precursor isolation scheme</strong><span className="muted small">Recorded precursor isolation bounds (not fragment ions)</span></div>
     <div className="raw-scheme-controls" aria-label="Acquisition scheme view">
       <div className="raw-scheme-modes">

@@ -34,10 +34,10 @@ test('popup stays inside the viewport near chart edges',()=>{
 
 
 test('tour targets are anchored in existing UI or use explicitly conditional controls',()=>{
-  const sources=['App.tsx','ResultsExplorer.tsx','ChromatogramViewer.tsx','RawDataExplorer.tsx','AssistantWorkspace.tsx','OllamaSetup.tsx','ScoredCandidateTable.tsx']
+  const sources=['App.tsx','ResultsExplorer.tsx','ChromatogramViewer.tsx','RawDataExplorer.tsx','AssistantWorkspace.tsx','OllamaSetup.tsx','ScoredCandidateTable.tsx','LinkedTraceDock.tsx','AcquisitionScheme.tsx','RawPlot.tsx']
     .map(name=>readFileSync(join(process.cwd(),'src',name),'utf8')).join('\n');
   for(const step of fullTour()){
-    assert.ok(sources.includes(`data-tour="${step.target}"`) || step.target.startsWith('nav-'),step.target);
+    assert.ok(sources.includes(`data-tour="${step.target}"`) || (step.target==='raw-ms1-map' && sources.includes('data-tour={ms2?"raw-ms2-map":"raw-ms1-map"}')) || step.target.startsWith('nav-'),step.target);
   }
 });
 
@@ -50,4 +50,28 @@ test('guided tour CSS preserves the existing application theme',()=>{
   }
   assert.ok(!css.includes('export default function GuidedTour'), 'TSX was accidentally written into the stylesheet');
   assert.ok(!css.includes("import {useEffect"), 'Stylesheet contains a TypeScript import');
+});
+
+
+test('guided tour covers the recent workflow without claiming unimplemented science',()=>{
+  const analysis=TOURS.Analysis.map(step=>step.description+' '+(step.note??'')).join(' ');
+  const results=TOURS.Results.map(step=>step.description+' '+(step.note??'')).join(' ');
+  const raw=TOURS.Chromatograms.map(step=>step.description+' '+(step.note??'')).join(' ');
+  const history=TOURS.History.map(step=>step.description+' '+(step.note??'')).join(' ');
+  for(const term of [/Save state/i,/native OS picker/i,/Inspect/i,/scrollable table/i])assert.match(analysis,term);
+  for(const term of [/index large TSVs/i,/rank-1/i,/Compare runs/i,/stored peak boundaries/i])assert.match(results,term);
+  for(const term of [/mzML.gz/i,/Thermo RAW.*not yet/i,/average MS1-anchored cycle time/i,/Selected group/i,/Full-run sample/i,/wheel zoom changes only m\/z/i,/sampled/i])assert.match(raw,term);
+  assert.match(history,/across browser sessions/i);
+  assert.match(history,/desktop session/i);
+  assert.match(history,/Remove from History/i);
+  assert.match(history,/typing DELETE/i);
+  assert.doesNotMatch(raw,/direct Thermo RAW preview is supported/i);
+});
+
+test('dynamic tour panels fall back to stable workspace content without opening controls',()=>{
+  const tour=readFileSync(join(process.cwd(),'src','GuidedTour.tsx'),'utf8');
+  assert.match(tour,/step\.tab==='Chromatograms'\?'raw-explorer'/);
+  assert.match(tour,/step\.tab==='Chromatograms'\?'Raw data'/);
+  assert.match(tour,/scrollIntoView/);
+  assert.doesNotMatch(tour,/\.click\(\)/);
 });

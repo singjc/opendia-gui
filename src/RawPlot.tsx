@@ -132,7 +132,7 @@ export function RawPeakMap({points,events=[],rtStart,rtEnd,kind='ms1',showIsolat
       <title>{`Measured MS2 isolation event · scan ${id} · RT ${fmt(rt)} s · isolation ${fmt(lo)}–${fmt(hi)} m/z`}</title>
     </g>;
   }):[],[ms2,showIsolation,events,view,onSelectScan,selectedScan,focusedScan]);
-  return <div className="raw-plot-frame">
+  return <div className="raw-plot-frame" data-tour={ms2?"raw-ms2-map":"raw-ms1-map"}>
     <div className="raw-plot-toolbar"><strong>{ms2?'MS2 measured peak map':'MS1 measured peak map'}</strong><span className="muted small">Wheel: zoom · drag: pan · click a point: spectrum</span><Controls zoom={zoom} reset={reset}/></div>
     <svg ref={svgRef} className="raw-interactive-plot" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={ms2?'Interactive sampled MS2 fragment peak map with optional isolation events':'Interactive sampled MS1 peak map'} onDoubleClick={reset} onClick={mapClick} {...gestures}>
       <PlotChrome view={view} xLabel="Retention time (s)" yLabel="m/z"/>

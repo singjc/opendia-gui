@@ -186,7 +186,7 @@ export default function LinkedTraceDock({root,columns,cells,enabled,scienceAvail
   const charge=request?.precursorCharge??(columns.findIndex(c=>c.kind==='charge')>=0?cells[columns.findIndex(c=>c.kind==='charge')]:null);
   const plotTitle=`${peptide??'Selected precursor'}${charge?` · ${charge}+`:''}`;
 
-  return <section className="work-card linked-trace-dock" aria-label="Selected feature chromatograms">
+  return <section className="work-card linked-trace-dock" data-tour="results-multirun" aria-label="Selected feature chromatograms">
     <div className="linked-trace-head">
       <button type="button" className="linked-trace-collapse" aria-expanded={open} onClick={()=>setOpen(v=>!v)}><ChevronDown size={17} className={open?'':'collapsed'}/><Activity size={17}/><strong>Selected feature · chromatograms &amp; mobilograms</strong></button>
       <div className="linked-trace-head-actions">

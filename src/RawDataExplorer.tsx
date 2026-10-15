@@ -107,7 +107,7 @@ export default function RawDataExplorer({workerConnected,rawFiles=[],inspectionR
       <p className="muted small">Inspect data selected in Analysis without starting an OpenDIA run. The native inspection reader handles indexed mzML, including gzip-compressed indexed mzML staged into the worker's private disk cache. Thermo RAW and Bruker preview require additional bounded native vendor readers.</p>
       {!available&&<p className="web-preview-banner" role="status">This first read-only raw viewer requires the integrated localhost worker and its OpenMS Raw Explorer binary. Desktop support and vendor RAW readers are follow-up milestones; the saved-trace viewer remains available below.</p>}
       {available&&!rawAvailable&&<p className="web-preview-banner" role="status">Native OpenMS Raw Explorer is not installed next to the selected OpenDIA executable. Build <code>native/raw-explorer</code> as described in the local browser guide, then restart the worker.</p>}
-      <div className="raw-explorer-row"><label className="raw-explorer-grow">DIA input selected in Analysis
+      <div className="raw-explorer-row" data-tour="raw-input"><label className="raw-explorer-grow">DIA input selected in Analysis
         <select aria-label="Choose Analysis input for raw inspection" value={rawFiles.includes(path)?path:''} onChange={e=>{requestEpoch.current++;schemeEpoch.current++;setPath(e.target.value);setOverview(null);setSpectrum(null);setScheme(null);setSchemeError('');setSchemeBusy(false);setError('');setBusy(false);}} disabled={!rawFiles.length}>
           {!rawFiles.length&&<option value="">No DIA files selected</option>}
           {rawFiles.map(file=><option key={file} value={file}>{file.split(/[\\/]/).pop()||file}</option>)}
@@ -118,7 +118,7 @@ export default function RawDataExplorer({workerConnected,rawFiles=[],inspectionR
       {!rawFiles.length&&<p className="muted small">Select your acquisition files once in Analysis, then use the Inspect action in its input table to open this workspace.</p>}
       {error&&<p className="inline-error" role="alert">{error}</p>}
       {overview&&<>
-        <div className="raw-explorer-metrics">
+        <div className="raw-explorer-metrics" data-tour="raw-metrics">
           <span><strong>{overview.totalSpectra.toLocaleString()}</strong>Total spectra</span>
           <span><strong>{overview.ms1Spectra.toLocaleString()}</strong>MS1 spectra</span>
           <span><strong>{overview.ms2Spectra.toLocaleString()}</strong>MS2 spectra</span>
@@ -141,7 +141,7 @@ export default function RawDataExplorer({workerConnected,rawFiles=[],inspectionR
           <button className="button secondary" disabled={busy} onClick={()=>void loadScan()}>View MS1/MS2 spectrum</button>
           <span className="muted small">Any scan in this file, including MS2.</span></div>
       </>}
-      {spectrum&&<section className="raw-spectrum">
+      {spectrum&&<section className="raw-spectrum" data-tour="raw-spectrum">
         <h3>Measured spectrum · scan {spectrum.scanIndex} (MS{spectrum.msLevel})</h3>
         <p className="muted small">RT {axis(spectrum.rt)} s · {spectrum.nativeId} · {spectrum.totalPeaks.toLocaleString()} source peaks {spectrum.precursorMz!=null?`· precursor m/z ${axis(spectrum.precursorMz)}`:''}</p>
         <RawSpectrumPlot key={spectrum.scanIndex} peaks={spectrum.peaks}/>

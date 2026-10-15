@@ -22,7 +22,7 @@ export default function GuidedTour({steps,tab,onTabChange,onClose}:Props) {
     if (tab !== step.tab) {onTabChange(step.tab);return;}
     // A data-dependent control may not exist yet: focus the tab itself rather than a hidden element.
     const element = document.querySelector<HTMLElement>(`[data-tour="${step.target}"]`);
-    const fallback = document.querySelector<HTMLElement>(`[data-tour="${step.tab==='Results'?'results-content':step.tab==='Chromatograms'?'trace-query':'nav-'+step.tab}"]`);
+    const fallback = document.querySelector<HTMLElement>(`[data-tour="${step.tab==='Results'?'results-content':step.tab==='Chromatograms'?'raw-explorer':'nav-'+step.tab}"]`);
     const focus = element && element.getClientRects().length ? element : fallback;
     if (!focus) {setRect(null);return;}
     focus.scrollIntoView({behavior:'auto',block:'center',inline:'nearest'});
@@ -64,7 +64,7 @@ export default function GuidedTour({steps,tab,onTabChange,onClose}:Props) {
       <div className={`tour-focus ${step.shape==='circle'?'tour-focus-circle':''}`} style={{left:rect.left,top:rect.top,width:rect.right-rect.left,height:rect.bottom-rect.top}}/>
     </>:<div className="tour-shade" style={{inset:0}}/>}
     <section className="tour-popup" role="dialog" aria-modal="true" aria-labelledby="tour-title" aria-describedby="tour-desc" style={popupStyle}>
-      <div className="tour-popup-head"><span>{step.tab} · {index+1} of {steps.length}</span><button type="button" aria-label="Close guided tutorial" onClick={onClose}><X size={17}/></button></div>
+      <div className="tour-popup-head"><span>{step.tab==='Chromatograms'?'Raw data':step.tab} · {index+1} of {steps.length}</span><button type="button" aria-label="Close guided tutorial" onClick={onClose}><X size={17}/></button></div>
       <h2 id="tour-title">{step.title}</h2><p id="tour-desc">{step.description}</p>{step.note&&<p className="tour-note">{step.note}</p>}
       <div className="tour-progress" aria-hidden="true"><span style={{width:`${100*(index+1)/steps.length}%`}}/></div>
       <div className="tour-popup-actions"><button type="button" className="button secondary small-btn" onClick={onClose}>Skip tour</button><div><button type="button" className="button secondary small-btn" disabled={index===0} onClick={()=>setIndex(i=>i-1)}><ArrowLeft size={14}/> Back</button><button ref={nextRef} type="button" className="button primary small-btn" onClick={()=>finish?onClose():setIndex(i=>i+1)}>{finish?'Finish':'Next'}{!finish&&<ArrowRight size={14}/>}</button></div></div>

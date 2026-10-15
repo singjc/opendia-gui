@@ -562,3 +562,12 @@ button.qc-bar-row:hover,button.qc-bar-row.selected{background:#eaf4fc;border-rad
 .raw-fragment-details{margin-top:12px}
 .raw-fragment-details>summary{font-size:12px;font-weight:650;cursor:pointer;color:#35536e}
 .raw-fragment-details>.raw-plot-frame{margin-top:10px}
+
+/* v13.36D: full-run scheme RT-only zoom and measured MS2 isolation selection on MS1. */
+.raw-scheme-zoom-controls{display:flex;align-items:center;justify-content:flex-end;gap:5px;padding:0 11px 8px;flex-wrap:wrap}
+.raw-scheme-zoom-controls .button{padding:5px;min-width:28px;justify-content:center}
+.raw-scheme-scrollable{touch-action:none;cursor:grab}
+.raw-scheme-scrollable:active{cursor:grabbing}
+.raw-scheme-select{display:flex;align-items:center;gap:8px;padding:0 11px 8px;font-size:11px;color:#476179;flex-wrap:wrap}
+.raw-scheme-select select{min-width:0;max-width:100%;font-size:11px}
+.raw-isolation-highlight{padding:7px 12px;border-top:1px solid #e1eaf2;flex-wrap:wrap}

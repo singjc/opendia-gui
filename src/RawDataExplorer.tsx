@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {isTauri} from '@tauri-apps/api/core';
 import {ArrowRight,Search} from 'lucide-react';
 import {RawPeakMap,RawSpectrumPlot} from './RawPlot';
@@ -28,6 +28,21 @@ export default function RawDataExplorer({workerConnected,rawFiles=[],inspectionR
   const [schemeBusy,setSchemeBusy]=useState(false),[schemeError,setSchemeError]=useState('');
   const schemeEpoch=useRef(0);
   const available=workerConnected&&!isTauri();
+  const selectedIsolation=useMemo(()=>{
+    if(spectrum){
+      const exact=scheme?.events.find(e=>e.scanIndex===spectrum.scanIndex);
+      if(exact)return {rt:exact.rt,low:exact.low,high:exact.high,scanIndex:exact.scanIndex};
+      const sample=overview?.isolationEvents?.find(e=>e[3]===spectrum.scanIndex);
+      if(sample)return {rt:sample[0],low:sample[1],high:sample[2],scanIndex:sample[3]};
+      if(spectrum.msLevel===2)return null; // Never replace a selected MS2 scan's missing metadata with another window.
+    }
+    if(schemeMode==='full'){
+      const sample=overview?.isolationEvents?.[0];
+      return sample?{rt:sample[0],low:sample[1],high:sample[2],scanIndex:sample[3]}:null;
+    }
+    const first=scheme?.events.find(e=>e.groupIndex===scheme.groupIndex);
+    return first?{rt:first.rt,low:first.low,high:first.high,scanIndex:first.scanIndex}:null;
+  },[spectrum,scheme,overview,schemeMode]);
   // Inputs are owned by Analysis. Never preserve a path removed from that selection.
   useEffect(()=>{
     setPath(current=>rawFiles.includes(current)?current:(rawFiles.find(isIndexedMzML)||rawFiles[0]||''));
@@ -114,8 +129,8 @@ export default function RawDataExplorer({workerConnected,rawFiles=[],inspectionR
         <div className="raw-plot-heading"><h3>Acquisition overview · MS1 precursor signal and isolation scheme</h3></div>
         <p className="muted small">MS1 contains measured prominent m/z peaks from {overview.sampledMs1.toLocaleString()} sampled MS1 scans ({overview.ms1Spectra.toLocaleString()} total). The scheme shows <strong>recorded MS2 precursor isolation bounds</strong>. Selected and nearby groups are queried without sampling; the full-run view is explicitly sampled. Rectangle width indicates temporal order, not MS2 isolation duration.</p>
         <div className="raw-map-grid">
-          <RawPeakMap key={`${path}-ms1`} kind="ms1" points={overview.mapPoints} rtStart={overview.rtStart} rtEnd={overview.rtEnd} selectedScan={spectrum?.scanIndex} onSelectScan={id=>{if(!busy&&!schemeBusy)void loadScan(String(id));}}/>
-          <AcquisitionScheme mode={schemeMode} onMode={changeSchemeMode} scheme={scheme} sampled={overview.isolationEvents||[]} rtStart={overview.rtStart} rtEnd={overview.rtEnd} selectedScan={spectrum?.scanIndex} busy={schemeBusy} error={schemeError} onSelectScan={id=>{if(!busy&&!schemeBusy)void loadScan(String(id),schemeMode==='full');}} onNavigate={navigateScheme}/>
+          <RawPeakMap key={`${path}-ms1`} kind="ms1" points={overview.mapPoints} rtStart={overview.rtStart} rtEnd={overview.rtEnd} selectedScan={spectrum?.scanIndex} selectedIsolation={selectedIsolation} onSelectScan={id=>{if(!busy&&!schemeBusy)void loadScan(String(id));}}/>
+          <AcquisitionScheme mode={schemeMode} onMode={changeSchemeMode} scheme={scheme} sampled={overview.isolationEvents||[]} rtStart={overview.rtStart} rtEnd={overview.rtEnd} selectedScan={selectedIsolation?.scanIndex} busy={schemeBusy} error={schemeError} onSelectScan={id=>{if(!busy&&!schemeBusy)void loadScan(String(id),schemeMode==='full');}} onNavigate={navigateScheme}/>
         </div>
         <p className="muted small">Groups are defined by successive MS1 scans, not definitive vendor acquisition cycles. Missing isolation offsets remain unavailable. The scheme is in precursor m/z; MS2 fragment peaks are shown separately below.</p>
         <details className="raw-fragment-details"><summary>MS2 measured fragment peak map · {overview.sampledMs2?.toLocaleString()||0} sampled scans</summary>

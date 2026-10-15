@@ -94,7 +94,7 @@ function Controls({zoom,reset}:{zoom:(n:number)=>void;reset:()=>void}){
   </div>;
 }
 /** Two distinct scientific views: MS1 observed peaks, or MS2 isolation events at the midpoint of measured bounds. */
-export function RawPeakMap({points,events=[],rtStart,rtEnd,kind='ms1',showIsolation=false,onSelectScan,selectedScan}:{points:Point[];events?:Isolation[];rtStart:number;rtEnd:number;kind?:'ms1'|'ms2';showIsolation?:boolean;onSelectScan:(id:number)=>void;selectedScan?:number|null}){
+export function RawPeakMap({points,events=[],rtStart,rtEnd,kind='ms1',showIsolation=false,selectedIsolation=null,onSelectScan,selectedScan}:{points:Point[];events?:Isolation[];rtStart:number;rtEnd:number;kind?:'ms1'|'ms2';showIsolation?:boolean;selectedIsolation?:{rt:number;low:number;high:number;scanIndex:number}|null;onSelectScan:(id:number)=>void;selectedScan?:number|null}){
   const ms2=kind==='ms2';
   const mzValues=points.map(p=>p[1]);
   if(ms2&&showIsolation)for(const [,lo,hi] of events)mzValues.push(lo,hi);
@@ -102,6 +102,7 @@ export function RawPeakMap({points,events=[],rtStart,rtEnd,kind='ms1',showIsolat
   const {view,zoom,reset,events:gestures,moved,svgRef,svgPosition}=useViewport({x0:rtStart,x1:rtEnd,y0:mzMin,y1:mzMax});
   const [hover,setHover]=useState('');
   const [focusedScan,setFocusedScan]=useState<number|null>(null);
+  const [highlightWindow,setHighlightWindow]=useState(true);
   const highest=useMemo(()=>Math.max(1,...points.map(p=>p[2])),[points]);
   const x=(rt:number)=>margin.left+(rt-view.x0)/(view.x1-view.x0)*plotWidth;
   const y=(mz:number)=>margin.top+(1-(mz-view.y0)/(view.y1-view.y0))*plotHeight;
@@ -135,8 +136,15 @@ export function RawPeakMap({points,events=[],rtStart,rtEnd,kind='ms1',showIsolat
     <div className="raw-plot-toolbar"><strong>{ms2?'MS2 measured peak map':'MS1 measured peak map'}</strong><span className="muted small">Wheel: zoom · drag: pan · click a point: spectrum</span><Controls zoom={zoom} reset={reset}/></div>
     <svg ref={svgRef} className="raw-interactive-plot" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={ms2?'Interactive sampled MS2 fragment peak map with optional isolation events':'Interactive sampled MS1 peak map'} onDoubleClick={reset} onClick={mapClick} {...gestures}>
       <PlotChrome view={view} xLabel="Retention time (s)" yLabel="m/z"/>
-      <svg x={margin.left} y={margin.top} width={plotWidth} height={plotHeight} viewBox={`${margin.left} ${margin.top} ${plotWidth} ${plotHeight}`} overflow="hidden">{pointMarks}{isolationMarks}</svg>
+      <svg x={margin.left} y={margin.top} width={plotWidth} height={plotHeight} viewBox={`${margin.left} ${margin.top} ${plotWidth} ${plotHeight}`} overflow="hidden">
+        {pointMarks}{isolationMarks}
+        {!ms2&&highlightWindow&&selectedIsolation&&selectedIsolation.high>=view.y0&&selectedIsolation.low<=view.y1&&selectedIsolation.rt>=view.x0&&selectedIsolation.rt<=view.x1&&<g pointerEvents="none" aria-label="Recorded selected isolation window on MS1 map">
+          <line x1={x(selectedIsolation.rt)} x2={x(selectedIsolation.rt)} y1={margin.top} y2={margin.top+plotHeight} stroke="#c68124" strokeDasharray="5 5" strokeWidth="1.6"/>
+          <rect x={x(selectedIsolation.rt)-10} y={y(Math.min(view.y1,selectedIsolation.high))} width="20" height={Math.max(1,y(Math.max(view.y0,selectedIsolation.low))-y(Math.min(view.y1,selectedIsolation.high)))} fill="#f3ac48" fillOpacity=".23" stroke="#b87519" strokeDasharray="4 3" strokeWidth="1.8"/>
+        </g>}
+      </svg>
     </svg>
+    {!ms2&&<label className="raw-isolation-toggle raw-isolation-highlight"><input type="checkbox" checked={highlightWindow} onChange={event=>setHighlightWindow(event.target.checked)}/> Highlight selected precursor isolation range {selectedIsolation?<span className="muted small">({fmt(selectedIsolation.low)}–{fmt(selectedIsolation.high)} m/z · MS2 scan {selectedIsolation.scanIndex})</span>:<span className="muted small">(select an MS2 window in the scheme)</span>}<span className="muted small">Event marker width is illustrative; it does not represent isolation duration.</span></label>}
     <div className="raw-plot-info" role="status">{hover||(ms2?'Blue: measured MS2 fragment peaks. Orange: sampled isolation-window midpoints; hover for the recorded bounds.':'Click a measured peak or nearby sampled region to inspect its original scan.')}</div>
   </div>;
 }

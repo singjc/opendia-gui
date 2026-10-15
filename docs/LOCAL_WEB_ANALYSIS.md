@@ -482,3 +482,28 @@ addition to rebuilding the React frontend. The worker endpoint retains cookie,
 same-origin and authorised-input-root checks, and validates bounded scheme
 arguments. Only indexed mzML and prepared indexed `.mzML.gz` are supported by
 this native reader. Thermo RAW / Bruker direct preview remains future work.
+
+### v13.36D — Full-run scheme RT zoom and MS1 isolation-range highlight
+
+In **Raw data → DIA precursor isolation scheme → Full-run sample**, turn the mouse
+wheel over the plot to zoom retention time around the pointer; drag empty plot
+space horizontally to pan. The RT zoom buttons and reset control provide a
+keyboard-accessible alternative. The entire dataset's isolation event count is
+not changed: this remains a **sample of measured MS2 events** (not a tiled or
+complete acquisition replay). Narrow views may contain no sampled events;
+use Selected group/Nearby groups to query exact recorded MS2 isolation windows.
+
+The adjacent **MS1 measured peak map** has a **Highlight selected precursor
+isolation range** checkbox. Choose a recorded window in the scheme (via a
+rectangle or the Selected/Nearby group dropdown) to draw the corresponding
+m/z isolation bounds at that event's measured RT. The box's horizontal width
+is a visual marker **not acquisition duration**. Before selecting a spectrum,
+the first recorded event in the displayed group is highlighted; a selected
+MS1 spectrum similarly uses the first recorded event for its group. Missing
+bounds for a selected MS2 scan do not get substituted from another scan.
+The highlight is display-only and does not modify original MS1/MS2 data.
+
+To accept on the workstation, verify zoom doesn't scroll Firefox's outer page,
+wheel zoom/pan/reset keep the RT range within acquisition bounds, selecting an
+MS2 window highlights exactly its recorded low/high m/z bounds, and changing
+MS1 groups switches the highlighted window. The C++ reader is unchanged.

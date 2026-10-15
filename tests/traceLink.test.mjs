@@ -16,8 +16,9 @@ test('explicit modified peptidoform + charge is required when precursor ID absen
 });
 test('exact integer precursor ID permits missing charge and modified sequence',()=>{
   const cols=[{kind:'run',label:'source_file',sourceIndex:0},{kind:'precursorId',label:'PRECURSOR_ID',sourceIndex:1}];
-  assert.equal(traceRequest(cols,['RunA.raw','123']).request?.precursorId,123);
-  assert.equal(traceRequest(cols,['RunA.raw','9007199254740993']).request,null);
+  assert.equal(traceRequest(cols,['RunA.raw','123']).request?.precursorId,'123');
+  assert.equal(traceRequest(cols,['RunA.raw','9007199254740993']).request?.precursorId,'9007199254740993');
+  assert.equal(traceRequest(cols,['RunA.raw','9223372036854775808']).request,null);
 });
 test('strict run stem matching refuses prefixes and multiple candidate files',()=>{
   assert.equal(runKey('/folder/RunA.d.zip'),'runa');

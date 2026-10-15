@@ -35,7 +35,7 @@ const NAV: {label:Workspace; icon: typeof Play; description:string}[] = [
   { label: 'Analysis', icon: Play, description: 'New DIA analysis' },
   { label: 'Libraries', icon: Library, description: 'Predicted libraries' },
   { label: 'Results', icon: ChartNoAxesCombined, description: 'Explore identifications' },
-  { label: 'Chromatograms', icon: Activity, description: 'XIC and spectra' },
+  { label: 'Chromatograms', icon: Activity, description: 'Raw-data exploration' },
   { label: 'Assistant', icon: Bot, description: 'Optional scientific assistant' },
   { label: 'History', icon: History, description: 'Saved local runs' },
 ];
@@ -146,6 +146,8 @@ function HelpBrowser({executable, onClose, onInsert}: {executable: string; onClo
 export default function App() {
   // Start in Analysis in both Tauri and localhost browser; explicit Results/History actions still navigate normally.
   const [workspace,setWorkspace] = useState<Workspace>('Analysis');
+  // Explicit Analysis-to-Raw Data navigation; never duplicate the file chooser.
+  const [rawInspection,setRawInspection] = useState<{path:string;nonce:number}|null>(null);
   const [tourMode,setTourMode] = useState<'tab'|'all'|null>(null);
   const [tourTab,setTourTab] = useState<Workspace>('Analysis');
   const tourSteps = useMemo(()=>tourMode==='all'?fullTour():tourFor(tourTab),[tourMode,tourTab]);
@@ -198,6 +200,10 @@ export default function App() {
 
   const set = <K extends keyof AnalysisConfig>(field:K, value:AnalysisConfig[K])=>setConfig(prev=>({...prev,[field]:value}));
   const running = status === 'running' || status === 'preparing';
+  function inspectSelectedRaw(path:string){
+    setRawInspection(previous=>({path,nonce:(previous?.nonce??0)+1}));
+    setWorkspace('Chromatograms');
+  }
   const preview = useMemo(()=>{
     try {
       if (!isDesktop) {
@@ -632,7 +638,7 @@ export default function App() {
         const Icon = item.icon;
         return <button key={item.label} data-tour={`nav-${item.label}`} type="button" title={item.description} aria-current={workspace===item.label?'page':undefined}
           className={`nav-item ${workspace===item.label?'nav-active':''}`} onClick={()=>setWorkspace(item.label)}>
-          <Icon size={18}/><span>{item.label}</span>{workspace===item.label&&<span className="nav-current"/>}
+          <Icon size={18}/><span>{item.label==='Chromatograms'?'Raw data':item.label}</span>{workspace===item.label&&<span className="nav-current"/>}
         </button>;
       })}</nav>
       <div className="sidebar-grow"/>
@@ -641,7 +647,7 @@ export default function App() {
     </aside>
 
     <main className="main">
-      <header className="topbar"><div className="breadcrumb">OpenDIA <span>/</span> <strong>{workspace}</strong></div><div className="topbar-right"><span className={`dot ${running?'pulse':''}`}/>{running?'Analysis active':isDesktop?'Local workspace':workerConnected?'Browser · local worker':'Browser preview · local files'}<button type="button" className="button secondary small-btn tour-launch" onClick={()=>{setTourTab(workspace);setTourMode('tab');}}><BookOpen size={15}/> Tour this tab</button><button type="button" data-tour="analysis-help" className="icon-button" title="OpenDIA parameter help" aria-label="OpenDIA parameter help" onClick={()=>setShowHelp(true)}><CircleHelp size={18}/></button></div></header>
+      <header className="topbar"><div className="breadcrumb">OpenDIA <span>/</span> <strong>{workspace==='Chromatograms'?'Raw data':workspace}</strong></div><div className="topbar-right"><span className={`dot ${running?'pulse':''}`}/>{running?'Analysis active':isDesktop?'Local workspace':workerConnected?'Browser · local worker':'Browser preview · local files'}<button type="button" className="button secondary small-btn tour-launch" onClick={()=>{setTourTab(workspace);setTourMode('tab');}}><BookOpen size={15}/> Tour this tab</button><button type="button" data-tour="analysis-help" className="icon-button" title="OpenDIA parameter help" aria-label="OpenDIA parameter help" onClick={()=>setShowHelp(true)}><CircleHelp size={18}/></button></div></header>
       {!isDesktop && workspace==='Analysis' && !workerConnected && <div className="web-preview-banner" role="status"><strong>Browser preview:</strong> launch the integrated local OpenDIA service and open its URL to run analyses. OpenDIA WebAssembly cannot yet process mzML or Bruker data. No raw files are uploaded in this preview.</div>}
       {workspace==='Analysis'?<div className="content">
         <div className="page-head"><div><p className="eyebrow">ANALYSIS WORKSPACE</p><h1>New analysis</h1><p>Configure and launch a reproducible DIA analysis using OpenMS/OpenDIA.</p></div><div className="profile-actions"><button type="button" className="button secondary small-btn" disabled={running} onClick={()=>void loadProfile()}><FolderOpen size={15}/> Load state</button>
@@ -666,7 +672,7 @@ export default function App() {
                   <button type="button" className="button secondary small-btn" disabled={!isDesktop&&!workerConnected||running} onClick={()=>void loadManifest()}><FileText size={15}/> Load manifest</button>
                 </div>
               </div>
-              {!isDesktop && <><small className="field-foot">Upload Files and Add .d folder open the system picker in both desktop and localhost browser modes. Browser OS selections use existing files under the worker data root without copying; drop files or a complete .d folder here to stage a private copy when needed. Compressed .d.zip inputs still require drag-and-drop staging/extraction (Python 3 required). .mzML.gz is not yet supported in the localhost worker.</small>
+              {!isDesktop && <><small className="field-foot">Upload Files and Add .d folder open the system picker in both desktop and localhost browser modes. Browser OS selections use existing files under the worker data root without copying; drop files or a complete .d folder here to stage a private copy when needed. Compressed .d.zip inputs still require drag-and-drop staging/extraction (Python 3 required). .mzML.gz is streamed to a private on-disk mzML cache when read; large files need enough temporary disk space.</small>
                 {uploading && <div role="status" className="field-foot">Uploading {uploading.name}: {uploading.percent}% {uploading.percent===100 && uploading.name.toLowerCase().endsWith('.d.zip')?'· validating and extracting .d archive…':''} <progress aria-label="Upload progress" max={100} value={uploading.percent}/></div>}</>}
               {!isDesktop&&!config.rawFiles.length&&<small className="field-foot" role="status">No raw DIA inputs selected. Use Upload Files or Add .d folder.</small>}
               <small className="field-foot">Supports future formats through a shared format registry. Vendor support depends on the OpenDIA build.</small>
@@ -694,7 +700,7 @@ export default function App() {
             <button type="button" className="button secondary small-btn" disabled={running} onClick={()=>set('rawFiles',[])}>Remove all</button></div>
           <div className="raw-file-table-scroll" role="region" tabIndex={0} aria-label={`Selected DIA input files (${config.rawFiles.length}), vertically scrollable`}>
             <table className="raw-file-table" aria-label="Selected DIA input file list">
-              <thead><tr><th scope="col">#</th><th scope="col">Filename</th><th scope="col">Folder</th><th scope="col">Input type</th><th scope="col">Action</th></tr></thead>
+              <thead><tr><th scope="col">#</th><th scope="col">Filename</th><th scope="col">Folder</th><th scope="col">Input type</th><th scope="col">Actions</th></tr></thead>
               <tbody>{config.rawFiles.map((path,index)=>{
                 const format=detectFormat(path,'raw');
                 const basename=path.split(/[\\/]/).pop()||path;
@@ -704,7 +710,7 @@ export default function App() {
                   <td><div className="raw-file-name"><FileArchive size={16}/><strong title={path}>{basename}</strong></div></td>
                   <td className="raw-file-folder" title={folder}>{folder}</td>
                   <td className="raw-file-kind">{format?(format.handling==='direct'?'Direct input':`Prepare: ${format.handling.replaceAll('_',' ')}`):'Unrecognised'}</td>
-                  <td className="raw-file-action"><button className="icon-button" type="button" title="Remove input" aria-label={`Remove ${path}`} disabled={running} onClick={()=>setConfig(previous=>({...previous,rawFiles:previous.rawFiles.filter(x=>x!==path)}))}><X size={17}/></button></td>
+                  <td className="raw-file-action"><button className="button secondary small-btn" type="button" title={`Inspect ${basename} in Raw Data Explorer`} aria-label={`Inspect ${basename}`} onClick={()=>inspectSelectedRaw(path)}><Search size={13}/> Inspect</button><button className="icon-button" type="button" title="Remove input" aria-label={`Remove ${path}`} disabled={running} onClick={()=>setConfig(previous=>({...previous,rawFiles:previous.rawFiles.filter(x=>x!==path)}))}><X size={17}/></button></td>
                 </tr>;
               })}</tbody>
             </table>
@@ -778,7 +784,7 @@ export default function App() {
         </section>
       </div>:workspace==='Results'?null:workspace==='Chromatograms'?null:workspace==='Assistant'?null:<div className="content"><div className="page-head"><div><p className="eyebrow">OPEN DIA WORKSPACE</p><h1>{workspace}</h1><p>Scientific tools in one extensible application.</p></div></div><div data-tour="libraries-overview"><ComingSoon page={workspace}/></div></div>}
       {/* Preserve manual search, loaded traces, zoom and legend state across workspace switches. */}
-      <div style={{display:workspace==='Chromatograms'?'block':'none'}}><ChromatogramViewer workerRoot={completedOutput?.outputDir||''} scienceAvailable={!isDesktop&&!!workerInfo?.scienceAvailable&&workerConnected}/></div>
+      <div style={{display:workspace==='Chromatograms'?'block':'none'}}><ChromatogramViewer workerRoot={completedOutput?.outputDir||''} scienceAvailable={!isDesktop&&!!workerInfo?.scienceAvailable&&workerConnected} workerConnected={!isDesktop&&workerConnected} rawFiles={config.rawFiles} inspectionRequest={rawInspection} onConfigureInputs={()=>setWorkspace('Analysis')}/></div>
       <div style={{display:workspace==='Assistant'?'block':'none'}}>{isDesktop||workerConnected?<AssistantWorkspace config={config} status={status} result={resultData} logs={logs}/>:<section className="content"><div className="work-card web-preview-disabled"><Bot size={28}/><h2>Open the local OpenDIA service for AI chat</h2><p>The static website cannot access Ollama. Start the integrated local worker to use the existing Assistant interface.</p></div></section>}</div>
       <div style={{display:workspace==='Results'?'block':'none'}}><ResultsExplorer data={resultData} setData={setResultData} fileName={resultFileName} setFileName={setResultFileName} linkedRun={completedOutput} resultSelectionNonce={resultSelectionNonce} workerConnected={!isDesktop&&workerConnected} scienceAvailable={!isDesktop&&!!workerInfo?.scienceAvailable&&workerConnected}/></div>
     </main>

@@ -90,7 +90,8 @@ else {writeFileSync(out+'/run.results.tsv','filename\\tFullPeptideName\\tm_score
     }
     assert.equal((await put('/api/local/upload?kind=raw&name=blocked.mzML',Buffer.from('test'),'wrong')).status,401);
     assert.equal((await put('/api/local/upload?kind=raw&name=blocked.mzML',Buffer.from('test'),token,'https://evil.test')).status,403);
-    assert.equal((await put('/api/local/upload?kind=raw&name=run.mzML.gz',Buffer.from('bad'))).status,400);
+    // Compressed mzML is accepted as a selected source, then streamed into worker staging.
+    assert.equal((await put('/api/local/upload?kind=raw&name=run.mzML.gz',Buffer.from('bad'))).status,201);
     // Empty standalone mzML/FASTA/PQP/ZIP inputs remain invalid.
     for(const [kind,name] of [['raw','empty.mzML'],['reference','empty.fasta'],['reference','empty.pqp'],['raw','empty.d.zip']]){
       const empty=await put(`/api/local/upload?kind=${kind}&name=${name}`,Buffer.alloc(0));

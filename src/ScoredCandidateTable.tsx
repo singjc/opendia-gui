@@ -128,7 +128,7 @@ export default function ScoredCandidateTable({path,root,scienceAvailable=false}:
       <p className="muted small results-scroll-note">Scroll to browse {fmt(total)} scored rows. Native queries filter and sort all candidates before displaying at most {WINDOW} rows. Feature and precursor IDs remain exact decimal strings.</p>
       {selected&&<div className="results-detail"><div><h3>Selected scored candidate</h3><button className="text-button" type="button" onClick={()=>setSelected(null)}>Close detail</button></div><p>Rank {selected.rank} · {selected.decoy?'Decoy':'Target'} · {selected.qValue===null?'No stored MS2 q-value':`Stored MS2 q-value ${selected.qValue}`}. Scored candidates are not automatically accepted identifications.</p></div>}
     </section>
-    {selectedCells&&<LinkedTraceDock root={root} columns={SCORED_TRACE_COLUMNS} cells={selectedCells} enabled={!!root} scienceAvailable={scienceAvailable}/>}
+    {selectedCells&&<LinkedTraceDock root={root} columns={SCORED_TRACE_COLUMNS} cells={selectedCells} enabled={!!root} scienceAvailable={scienceAvailable} scoringPath={path}/>}
     {!root&&<p className="muted small">Select the matching OpenDIA output directory to link saved XIC/XIM.</p>}
   </div>;
 }

@@ -242,7 +242,7 @@ export default function LinkedTraceDock({root,columns,cells,enabled,scienceAvail
               {overlayChoices.map(key=><option key={key} value={key}>{key}</option>)}
             </select></label>
             {overlayResult?.traces.length?<TracePlot result={overlayResult} title={`${plotTitle} · ${selectedIon} · cross-run overlay`}
-              exportName="multi-run-overlay" relativeIntensity={intensityMode==='relative'} colorKeys={visibleRuns.map(entry=>entry.run)}
+              exportName="multi-run-overlay" compactHover relativeIntensity={intensityMode==='relative'} colorKeys={visibleRuns.map(entry=>entry.run)}
               sharedX={comparisonDomain?{domain:comparisonDomain,view:sharedView,onChange:setSharedView}:undefined}/>
               :<p className="muted small" role="status">{comparisonTraces.length?'No measured traces match this fragment in the selected runs.':'Loading verified XICs for comparison…'}</p>}
             <p className="muted small">Each colour represents a run; multiple source rows with the same fragment annotation remain separate traces. Relative mode scales each run's selected fragment to its own measured maximum (100%).</p>

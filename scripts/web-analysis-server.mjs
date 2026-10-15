@@ -12,6 +12,7 @@ import {buildArgs, splitArgs} from '../src/command.ts';
 import {LOCAL_WORKER_PROTOCOL} from '../src/webAnalysis.ts';
 import {pickNativePaths} from './native-file-dialog.mjs';
 import {ensureResultsIndex,indexedResultsSummary,indexedResultsPage} from './worker-results-index.mjs';
+import {prepareCompressedMzML} from './prepare-compressed-mzml.mjs';
 
 const sourceRoot=resolve(process.cwd()); // Run from the OpenDIA GUI repository root.
 const execFileAsync=promisify(execFile);
@@ -44,7 +45,7 @@ function typedFields(raw){
   return raw;
 }
 
-export async function createLocalWorker({engine,dataRoot,outputRoot,distRoot=join(sourceRoot,'dist'),port=8765,scienceExecutable,ollamaPort=11434,openaiFetch=fetch,nativePicker=pickNativePaths,sessionToken=randomBytes(24).toString('hex')}={}){
+export async function createLocalWorker({engine,dataRoot,outputRoot,distRoot=join(sourceRoot,'dist'),port=8765,scienceExecutable,ollamaPort=11434,openaiFetch=fetch,nativePicker=pickNativePaths,rawExplorerExecutable,sessionToken=randomBytes(24).toString('hex')}={}){
   if(!Number.isInteger(port)||port<0||port>65535)throw wrong('Invalid port.');
   if(!Number.isInteger(ollamaPort)||ollamaPort<1||ollamaPort>65535)throw wrong('Invalid local Ollama port.');
   if(!engine||!dataRoot||!outputRoot)throw wrong('Required: --engine, --data-root and --output-root.');
@@ -57,6 +58,10 @@ export async function createLocalWorker({engine,dataRoot,outputRoot,distRoot=joi
   // Bundled read-only Rust functions; never accept the executable path from the browser.
   const scienceExe=resolve(scienceExecutable||join(sourceRoot,'src-tauri/target/release',process.platform==='win32'?'opendia-science.exe':'opendia-science'));
   const scienceAvailable=existsSync(scienceExe)&&statSync(scienceExe).isFile()&&!lstatSync(scienceExe).isSymbolicLink();
+  const rawExe=resolve(rawExplorerExecutable||join(dirname(exe),process.platform==='win32'?'OpenDIARawExplorer.exe':'OpenDIARawExplorer'));
+  const rawAvailable=existsSync(rawExe)&&statSync(rawExe).isFile()&&!lstatSync(rawExe).isSymbolicLink();
+  let activeRaw=false,launchPending=false;
+  const mzMLCache=join(outputs,'.opendia-mzml-cache');
   const uploadRoot=join(outputs,'.browser-uploads',randomUUID());
   mkdirSync(uploadRoot,{recursive:true,mode:0o700});
   const uploadedFiles=new Set(),folders=new Map();
@@ -395,7 +400,7 @@ export async function createLocalWorker({engine,dataRoot,outputRoot,distRoot=joi
   }
   function uploadFormat(name,kind){
     const f=registry.find(item=>item.kind===kind&&name.toLowerCase().endsWith(item.suffix)
-      && (item.handling==='direct'||(kind==='raw'&&item.handling==='unzip_d')));
+      && (item.handling==='direct'||(kind==='raw'&&['unzip_d','gunzip'].includes(item.handling))));
     if(!f || (kind==='raw'&&f.suffix==='.d'))throw wrong('Upload a supported raw file, including .d.zip, or use Add .d folder for Bruker directories.');
     return f;
   }
@@ -489,11 +494,52 @@ export async function createLocalWorker({engine,dataRoot,outputRoot,distRoot=joi
     const staged=uploadedFiles.has(canonical) || [...folders.values()].some(folder=>folder.complete && canonical===folder.path);
     if(!inside(data,canonical) && !staged)throw wrong(`${kind} must be inside configured data root or a completed browser upload.`);
     const name=file.toLowerCase();
-    const format=registry.find(f=>f.kind===kind && name.endsWith(f.suffix) && f.handling==='direct');
+    const format=registry.find(f=>f.kind===kind && name.endsWith(f.suffix) &&
+      (f.handling==='direct'||(kind==='raw'&&f.handling==='gunzip')));
     if(!format)throw wrong(`Unsupported or staging-required ${kind} format in local web mode: ${file}`);
     const info=statSync(canonical);
     if(format.suffix==='.d'?!info.isDirectory():!info.isFile())throw wrong(`Invalid ${kind} file/directory: ${file}`);
     return canonical;
+  }
+  // Dedicated OpenMS read-only helper, independent of completed analysis jobs.
+  // Retain the existing worker cookie, origin and file-root controls.
+  async function rawPreview(payload){
+    if(!rawAvailable)throw wrong('OpenMS Raw Explorer is not built. Build native/raw-explorer and install OpenDIARawExplorer alongside OpenDIA.',503);
+    if(!payload||typeof payload!=='object'||Array.isArray(payload)||
+       typeof payload.path!=='string'||payload.path.length>2048||!isAbsolute(payload.path))
+      throw wrong('Select a worker-readable absolute .mzML or .mzML.gz path.');
+    const original=resolve(payload.path);
+    let canonical;
+    try{canonical=realpathSync(original);}catch{throw wrong('Raw file does not exist.',404);}
+    if(!inside(data,canonical)||lstatSync(original).isSymbolicLink()||!statSync(canonical).isFile()||
+       !/\.mzml(?:\.gz)?$/i.test(canonical))throw wrong('Only .mzML and .mzML.gz under the authorised input root are supported.',403);
+    const operation=payload.operation;
+    if(!['overview','spectrum','scheme'].includes(operation))throw wrong('Unknown raw-data operation.');
+    const args=[operation,canonical];
+    if(operation==='spectrum'){
+      if(!Number.isSafeInteger(payload.scanIndex)||payload.scanIndex<0)
+        throw wrong('Scan index must be a nonnegative integer.');
+      args.push(String(payload.scanIndex));
+    }
+    if(operation==='scheme'){
+      if(!Number.isSafeInteger(payload.scanIndex)||payload.scanIndex<0||
+         !Number.isInteger(payload.before)||payload.before<0||payload.before>2||
+         !Number.isInteger(payload.after)||payload.after<0||payload.after>2)
+        throw wrong('Choose an exact scan index and at most two neighbouring groups each way.');
+      args.push(String(payload.scanIndex),String(payload.before),String(payload.after));
+    }
+    if(activeRaw)throw wrong('A raw-data read is already running. Retry after it completes.',429);
+    activeRaw=true;
+    try{
+      // Only the worker derives the cached path; the browser may request the original input only.
+      if(canonical.toLowerCase().endsWith('.mzml.gz'))args[1]=await prepareCompressedMzML(canonical,mzMLCache);
+      const {stdout}=await execFileAsync(rawExe,args,{shell:false,windowsHide:true,timeout:120_000,maxBuffer:8*1024*1024});
+      return JSON.parse(stdout);
+    }catch(e){
+      if(e.code==='ERR_CHILD_PROCESS_STDIO_MAXBUFFER')throw wrong('Raw preview response exceeded 8 MiB.',413);
+      if(e.killed)throw wrong('Raw preview exceeded the 120-second deadline.',503);
+      throw wrong(`OpenMS raw preview failed: ${String(e.stderr||e.message).slice(0,260)}`,422);
+    }finally{activeRaw=false;}
   }
   async function readJson(req){
     if(!(req.headers['content-type']||'').startsWith('application/json'))throw wrong('Expected JSON.');
@@ -634,9 +680,16 @@ export async function createLocalWorker({engine,dataRoot,outputRoot,distRoot=joi
     }
   }
   async function launch(config){
-    if(current && ['preparing','running'].includes(current.status))throw wrong('Another OpenDIA job is already running.',409);
+    if(launchPending||(current && ['preparing','running'].includes(current.status)))throw wrong('Another OpenDIA job is already running.',409);
+    launchPending=true;
+    try{
     const raw=typedFields(config);
-    const paths=raw.rawFiles.map(file=>checkPath(file,'raw'));
+    const paths=[];
+    for(const file of raw.rawFiles){
+      const canonical=checkPath(file,'raw');
+      paths.push(canonical.toLowerCase().endsWith('.mzml.gz')
+        ? await prepareCompressedMzML(canonical,mzMLCache):canonical);
+    }
     const reference=checkPath(raw.reference,'reference');
     const id=randomUUID(),outputDir=join(outputParent(raw.outputDir),id);
     // Frontend and server share buildArgs; only server chooses executable/output.
@@ -667,6 +720,7 @@ export async function createLocalWorker({engine,dataRoot,outputRoot,distRoot=joi
       job.logStream.end();recordJob(job);
     });
     return {id};
+    }finally{launchPending=false;}
   }
   function cancel(){
     if(!current||!['preparing','running'].includes(current.status)||!current.child?.pid)throw wrong('No active job.',409);
@@ -687,10 +741,14 @@ export async function createLocalWorker({engine,dataRoot,outputRoot,distRoot=joi
         if(req.headers.origin && req.headers.origin!==base)throw wrong('Unexpected Origin header.',403);
         if(pathname==='/api/local/health'&&req.method==='GET')return json(res,200,{service:'OpenDIA localhost worker',connected:false});
         if(!authorized(req))throw wrong('Worker session token is missing or incorrect.',401);
-        if(req.method==='GET'&&pathname==='/api/local/status')return json(res,200,{connected:true,mode:'localhost-only',engine:exe,dataRoot:data,outputRoot:outputs,scienceAvailable,protocolVersion:LOCAL_WORKER_PROTOCOL});
+        if(req.method==='GET'&&pathname==='/api/local/status')return json(res,200,{connected:true,mode:'localhost-only',engine:exe,dataRoot:data,outputRoot:outputs,scienceAvailable,rawAvailable,protocolVersion:LOCAL_WORKER_PROTOCOL});
         if(req.method==='GET'&&pathname==='/api/local/help')return json(res,200,{text:await engineHelp(url.searchParams.get('detailed')==='1')});
         if(req.method==='GET'&&pathname==='/api/local/fs/entries')return json(res,200,browseEntries(url.searchParams.get('kind'),url.searchParams.get('path')));
         if(req.method==='GET'&&pathname==='/api/local/output/dirs')return json(res,200,{directories:outputFolders()});
+        if(req.method==='POST'&&pathname==='/api/local/raw/preview'){
+          if(req.headers.origin!==base)throw wrong('Expected same-origin browser request.',403);
+          return json(res,200,{ok:true,result:await rawPreview(await readJson(req))});
+        }
         if(req.method==='POST'&&pathname==='/api/local/dialog'){
           if(req.headers.origin!==base)throw wrong('Expected same-origin browser request.',403);
           const {kind}=await readJson(req);return json(res,200,await nativeDialog(kind));

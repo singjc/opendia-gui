@@ -15,7 +15,7 @@ export default function WorkerPathPicker({mode,onSelect,onClose}:{mode:Mode;onSe
   useEffect(()=>{void open();},[kind]);
   const accept=(name:string,isDirectory:boolean)=>{
     if(mode==='output'||mode==='results')return isDirectory;
-    if(mode==='raw')return isDirectory?name.toLowerCase().endsWith('.d'):/\.(mzml|mzxml|sqmass|raw)$/i.test(name);
+    if(mode==='raw')return isDirectory?name.toLowerCase().endsWith('.d'):/\.(?:mzml(?:\.gz)?|mzxml|sqmass|raw)$/i.test(name);
     return !isDirectory&&/\.(fasta|fa|pqp|oswpq|tsv|traml)$/i.test(name);
   };
   return <div className="help-backdrop" role="presentation" onClick={onClose}>

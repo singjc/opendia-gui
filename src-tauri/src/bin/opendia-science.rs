@@ -23,7 +23,7 @@ struct TraceArg { path: String, query: String, limit: Option<usize> }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct LinkedArg {
-    path: String, run: String, precursor_id: Option<i64>,
+    path: String, run: String, precursor_id: Option<i64>, precursor_id_text: Option<String>,
     modified_sequence: Option<String>, precursor_charge: Option<i64>,
     feature_id: Option<String>, limit: Option<usize>,
 }
@@ -59,7 +59,7 @@ async fn execute(command: &str, args: Value) -> Result<Value, String> {
         "read_linked_traces" => {
             let a: LinkedArg = parse(args)?;
             Ok(json!(traces::read_linked_traces(
-                a.path, a.run, a.precursor_id, a.modified_sequence,
+                a.path, a.run, a.precursor_id, a.precursor_id_text, a.modified_sequence,
                 a.precursor_charge, a.feature_id, a.limit,
             ).await?))
         },

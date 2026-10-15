@@ -1,3 +1,9 @@
+
+## Raw Data Explorer: shared Analysis selection (v13.35B)
+
+Choose acquisition files once in **Analysis** using the OS picker. The selected-input table has an **Inspect** action that switches directly to **Raw data** and selects that exact path; the Raw Data workspace also offers a dropdown of the same inputs and a **Manage Analysis inputs** link. The separate worker folder browser has been removed from this workspace. No file is uploaded or copied by this navigation.
+
+**Important format distinction:** The OpenDIA engine may read Thermo `.raw` and Bruker `.d` with its optional vendor support, but the dedicated read-only preview helper currently uses `OnDiscMSExperiment` and supports only *indexed `.mzML`*. RAW and `.d` appear in the shared input dropdown but display an explicit unavailable message and cannot be sent to the mzML-only native preview endpoint. OpenMS `ThermoRawFile::load` materialises a complete `MSExperiment`; do not add that memory-heavy shortcut for large Astral datasets. True vendor RAW previews need a bounded scan-reader/bridge implementation with measured memory and scientific parity. Desktop Tauri raw preview similarly remains unavailable until native IPC is added.
 # OpenDIA local browser guide
 
 **Current build/run instructions:** [BUILD_MODES.md](BUILD_MODES.md). The milestones below are historical; the newest browser protocol is **27**, adding autosaved browser state, no-copy authorised directory selection, nested output folders, and historical Results folder selection to the existing worker features.
@@ -326,3 +332,153 @@ science worker allows **two `read_linked_traces` processes concurrently** but
 continues running expensive scoring/index queries exclusively and keeps its
 existing FIFO queue, timeout, memory, output-size and path authorization rules.
 The selected-run XIM remains a Single run feature.
+
+### v13.34D — Compact multi-run hover and proposed raw-data workspace
+
+The multi-run single-fragment **Overlay** uses a smaller hover annotation so it
+obscures less of the measured chromatogram. Its measured RT, absolute/relative
+intensity, precursor ID and transition ID retain their original provenance.
+Single-run plots and small multiples retain the existing tooltip size. The
+change is presentational only; no spectrum values, scored boundaries, native
+readers or worker endpoints change.
+
+The current **Chromatograms** tab is still a viewer for already saved `.xic`
+and `.xim` artifacts. A future **Raw Data Explorer** should be a distinct,
+on-demand read-only investigation workspace: MS1 RT–m/z peak map, actual MS1
+and MS2 scan spectra, m/z-window XIC extraction, and ion-mobility-based
+visualization/extraction when the original file contains mobility data. Reuse
+OpenMS/native vendor-capable scientific readers behind bounded, authenticated
+native APIs, with tile/scan streaming and cacheable source indices. Do not
+pretend saved XIC files provide a full raw peak map or make up missing scans.
+The existing saved-trace viewer should remain available until the raw-data
+reader is implemented and accepted. This paragraph is a roadmap, not a claim
+of implemented raw scan or XIC/XIM extraction.
+
+
+### v13.35A — Raw Data Explorer, first indexed-mzML milestone
+
+The **Raw data** workspace now offers a separate pre-analysis viewer, backed by an
+optional `OpenDIARawExplorer` native C++ utility using the same installed OpenMS.
+It does not depend on a completed OpenDIA analysis. It reads **indexed, uncompressed
+`.mzML` only**, using OpenMS `OnDiscMSExperiment` rather than materializing all
+spectrum peak arrays in the browser. It reports complete scan-level MS1/MS2 counts
+and acquisition RT span from stored mzML metadata. The displayed RT–m/z peak map
+is explicitly a **sample of up to 320 MS1 scans × 16 strongest measured peaks per
+scan**, not a full-resolution map or a quantitative quality score. Select a
+point or enter an exact zero-based scan index to inspect the actual MS1/MS2
+spectrum, displaying up to 1,500 highest-intensity measured source peaks. No
+GUI peak picking, rescoring or calculated identification claims are introduced.
+
+Build the extra native reader on the workstation with its **exact current
+OpenMS build**, then place the resulting binary beside the selected OpenDIA
+executable. Example (adjust `OpenMS_DIR` if CMake cannot find the build):
+
+```bash
+cd /home/sing/Documents/github/opendia-gui
+cmake -S native/raw-explorer -B /tmp/opendia-raw-explorer-build \
+  -DOpenMS_DIR=/home/sing/Documents/github/openms-build
+cmake --build /tmp/opendia-raw-explorer-build -j 4
+# Inspect and confirm the utility before copying to the OpenDIA bin directory.
+if [ -x /tmp/opendia-raw-explorer-build/OpenDIARawExplorer ]; then
+  cp /tmp/opendia-raw-explorer-build/OpenDIARawExplorer \
+    /home/sing/Documents/github/openms-build/bin/OpenDIARawExplorer
+else
+  echo 'OpenDIARawExplorer build failed; inspect CMake/compilation output.'
+fi
+```
+
+Run the normal integrated localhost worker with `--data-root` containing the
+mzML. The worker discovers this helper beside its selected `--engine`, does not
+accept an executable path from web clients, validates the canonical mzML under
+the authorised data root, uses existing same-origin session auth, and enforces
+a single native raw-reader process with bounded output and a 120-second deadline.
+The helper reads files in-place without uploading them to a public service.
+The legacy saved `.xic`/`.xim` viewer is retained under **Previously extracted
+chromatograms & mobilograms**.
+
+Not yet implemented or claimed: native Tauri raw inspection, vendor Thermo
+`.raw` or Bruker `.d` support, non-indexed/gzipped mzML, full-resolution
+LOD peak tiles, extracted raw XIC/XIM, mobility plots, numerical validation on
+actual datasets, or packaging the helper for end users. These are later
+milestones, not capabilities supplied by this initial reader.
+
+
+### Compressed mzML selection and native vendor-preview scope (v13.35C)
+
+The same **Upload Files** OS picker used by Analysis accepts existing `.mzML.gz` inputs within the authorised `--data-root`. For preview and analysis, the worker streams decompression with Node's built-in gzip reader into an immutable private `.opendia-mzml-cache` under the configured **output root**. A file is reused until its canonical source path, size or modification time changes. Peak arrays are never unpacked into the browser. Ensure there is disk space for the uncompressed mzML; the worker limits a single expanded file to 96 GiB as a decompression-bomb safety bound. Failed or corrupt gzip streams leave no partial cached files. To reclaim disk space, stop the worker, inspect and remove only this worker-managed cache directory.
+
+Raw Data Explorer **still requires indexed mzML after decompression**. A valid gzip stream containing non-indexed mzML must be converted to indexed mzML separately. A gzip file is not a vendor RAW format. Thermo `.raw` and Bruker timsTOF `.d` direct-analysis support is distinct from bounded-memory native *preview*: existing `ThermoRawFile::load` and generic TOPPView `FileHandler::loadExperiment` materialise experiments. Do not use those whole-file APIs as a default Astral preview path. The next reader milestone is direct per-scan Thermo bridge access and Bruker frame-window reads (the OpenMS `BrukerTimsFile` API exposes `frame_id_min`/`frame_id_max`).
+
+### Interactive raw spectra and observed MS2 isolation windows (v13.36A)
+
+The indexed-mzML Raw Data Explorer now uses interactive SVG peak-map and
+spectrum views. Mouse wheel zooms at the pointer, drag pans, double-click or
+Reset returns to the complete view, and the toolbar offers explicit zoom buttons.
+Hover reports source m/z, intensity, retention time and zero-based scan index.
+Click a measured peak to inspect that scan, including MS2 when selected.
+
+The optional orange overlay represents **sampled individual MS2 isolation
+*events*** read from OpenMS `Precursor` metadata: its measured RT, target m/z
+minus lower offset, target m/z plus upper offset, and zero-based scan index.
+It does **not** imply continuous isolation over intervening RT. The helper
+enumerates all metadata events but transmits at most 2,400 individual events,
+selected in short consecutive blocks spread across the acquisition, keeping
+coverage representative of repeated DIA cycles. The UI explicitly reports
+both total and sampled event counts. Missing or zero isolation offsets are
+not guessed. DDA isolation events may also appear: presence of an isolation
+window alone does not establish a DIA acquisition scheme.
+
+Frontend plot content remains sampled (320 MS1 spectra × at most 16 source
+peaks; up to 1,500 source peaks for the selected spectrum). The native helper
+performs a second metadata-only pass and retains a bounded set of event
+positions, rather than all MS2 isolation events. Worker same-origin cookies,
+canonical data-root checks, `.mzML.gz` preparation and size/deadline limits
+are unchanged. **Recompile and reinstall `OpenDIARawExplorer`** beside the
+selected OpenDIA executable, and restart the worker. A frontend-only restart
+cannot add acquisition windows to an old helper's JSON output.
+
+Not implemented: continuous/tiled full-resolution raw peak maps, true
+vendor RAW/.d preview, MS2 isolation metadata where the mzML omits explicit
+widths, per-scan native instrument overlays, TIC/BPC and XIC/XIM raw extraction.
+Real OpenMS and Firefox tests are necessary before scientific acceptance.
+
+
+### v13.36B interactive raw acquisition panels
+
+- Peak-map wheel zoom uses a native `wheel` event listener with `passive:false` **on each SVG only**, preventing the browser document from scrolling while zooming the plot. Pan, reset, source scan and native spectra are unchanged.
+- Displays independent **measured MS1** and **measured MS2 fragment** peak-map previews side by side on wide viewports (stacking when narrower). Each map uses at most 320 uniformly spaced scans of its MS level and up to 16 actual intense source peaks per scan. Clicking a mark, or close to a sampled mark (within 24 SVG px), reads that zero-based **source** scan through the pre-existing authenticated worker route; no interpolated or invented spectra.
+- The MS2 plot optionally overlays dots at the **display midpoint** of measured isolation lower/upper bounds. Hover reveals the original measured bounds and source scan; the focused event shows its actual m/z extent. This avoids filling the acquisition map with wide orange strips. Dots are discrete measured events, not continuous DIA coverage.
+- Metadata cards distinguish `ms1Ms2Groups` (**MS1-anchored groups containing at least one MS2, only a cycle proxy**) from `distinctIsolationWindows` (exact pairs of observed precursor lower/upper m/z bounds). Distinct pairs are stored up to 8,192; a greater count is explicitly reported as a lower bound `≥8,192`, rather than silently truncating a scientific count. These values do not classify a run as DIA or infer a vendor-defined cycle scheme.
+- Rebuild `OpenDIARawExplorer` against workstation OpenMS and restart `npm run web:local`. Live mzML metadata parity, browser wheel scrolling, MS1/MS2 click-to-spectrum and performance are workstation acceptance gates. No new worker protocol or file-access permission changes.
+
+## v13.36C — precursor-isolation scheme and spectrum m/z zoom
+
+Raw Data Explorer shows the measured MS1 RT–m/z peak map beside a separate
+**DIA precursor isolation scheme**. The scheme renders each *recorded* valid
+MS2 isolation window from the selected MS1-anchored group as a rectangle. Its
+vertical geometry is the mzML-recorded isolation lower/upper m/z; its horizontal
+width indicates an acquisition-event slot, **not** isolation duration.
+
+Use **Selected group** (default) or **Nearby groups** for a complete, bounded
+metadata query of the selected MS1 group or the two adjacent MS1 groups.
+**Full-run sample** uses the existing sampled overview and is not a complete
+acquisition-cycle reconstruction. Click a measured MS1 peak to choose its
+MS1-anchored group, use Previous/Next to navigate, or click a recorded window
+to load its real MS2 spectrum. The MS2 fragment peak map remains in a
+collapsible section. Groups use MS1 boundaries as a cycle proxy; they are **not**
+claimed to be vendor-defined acquisition cycles. Files without an MS1 anchor,
+with missing isolation offsets, or with nonstandard acquisition structure may
+show an explicit unavailable state. Native responses explicitly flag any
+exceptional group truncated beyond 4,096 returned isolation events.
+
+The selected spectrum uses **horizontal m/z-only wheel zoom and horizontal
+panning**. Its vertical intensity axis starts at zero and is re-scaled to the
+maximum *measured displayed* peak intensity inside the visible m/z range.
+Neither underlying m/z nor intensity arrays are modified. The existing
+non-passive plot-local wheel handler prevents page scrolling during zoom.
+
+Build/install the updated `OpenDIARawExplorer` from `native/raw-explorer` in
+addition to rebuilding the React frontend. The worker endpoint retains cookie,
+same-origin and authorised-input-root checks, and validates bounded scheme
+arguments. Only indexed mzML and prepared indexed `.mzML.gz` are supported by
+this native reader. Thermo RAW / Bruker direct preview remains future work.

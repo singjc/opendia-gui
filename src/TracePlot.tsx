@@ -38,11 +38,13 @@ export type SharedTraceAxis={domain:TraceBounds;view:TraceBounds|null;onChange:(
 const clamp=(v:number,min:number,max:number)=>Math.max(min,Math.min(max,v));
 const coord=(value:number)=>Number.isFinite(value) ? Number(value.toPrecision(6)).toLocaleString(undefined,{maximumFractionDigits:6}) : '—';
 const intensity=(value:number)=>value>=1e5?value.toExponential(2):value<1?coord(value):Math.round(value).toLocaleString();
-export default function TracePlot({result,compact=false,legend,title,peak,sharedX,exportName,relativeIntensity=false,colorKeys}:{result:TraceResponse;compact?:boolean;legend?:LegendControls;title?:string;peak?:FeaturePeak|null;sharedX?:SharedTraceAxis;exportName?:string;relativeIntensity?:boolean;colorKeys?:string[]}){
+export default function TracePlot({result,compact=false,legend,title,peak,sharedX,exportName,relativeIntensity=false,colorKeys,compactHover=false}:{result:TraceResponse;compact?:boolean;legend?:LegendControls;title?:string;peak?:FeaturePeak|null;sharedX?:SharedTraceAxis;exportName?:string;relativeIntensity?:boolean;colorKeys?:string[];compactHover?:boolean}){
   const traces=result.traces;
   const BOTTOM=compact?458:341;
   const HEIGHT=BOTTOM-TOP;
   const viewHeight=compact?520:403;
+  const hoverWidth=compactHover?265:310;
+  const hoverHeight=compactHover?82:101;
   const clipId=useId().replaceAll(':','_');
   const [hidden,setHidden]=useState<number[]>([]);
   const [focus,setFocus]=useState<number|null>(null);
@@ -217,6 +219,8 @@ export default function TracePlot({result,compact=false,legend,title,peak,shared
 
   const axis=result.kind==='xic'?'Retention time (s)':'Ion mobility (1/K₀)';
   const valueLabel=relativeIntensity?'Relative intensity (%)':'Intensity';
+  const hoverLabel=observation?ionLabel(observation.trace.label):'Cursor position';
+  const displayHoverLabel=compactHover&&hoverLabel.length>31?`${hoverLabel.slice(0,30)}…`:hoverLabel;
   return <section className="trace-figure">
     <div className="trace-figure-head"><div><h3>{!title&&<Activity size={17}/>} {title??(result.kind==='xic'?'Extracted ion chromatograms':'Ion mobilograms')}</h3></div>
       <div className="trace-chart-actions" aria-label="Chart navigation">
@@ -266,12 +270,12 @@ export default function TracePlot({result,compact=false,legend,title,peak,shared
           {observation&&<circle cx={px(observation.x)} cy={py(observation.y)} r="4.5" fill="white" stroke={traceColor(ionLabel(observation.trace.label),keys)} strokeWidth="2"/>}
         </g>
         {box&&<rect className="trace-zoom-selection" x={px(Math.min(box.a,box.b))} y={TOP} width={Math.abs(px(box.b)-px(box.a))} height={HEIGHT} fill="#3a8ecd" fillOpacity="0.15" stroke="#247db6" strokeDasharray="6 4" pointerEvents="none"/>}
-        {cursor&&!box&&cursor.px>=LEFT&&cursor.px<=RIGHT&&cursor.py>=TOP&&cursor.py<=BOTTOM&&<g className="trace-hover-box" transform={`translate(${clamp(cursor.px+15,LEFT,RIGHT-310)},${clamp(cursor.py-117,TOP,BOTTOM-107)})`}>
-          <rect x="0" y="0" width="310" height="101" rx="6" fill="#fff" stroke="#cbd8e5" opacity="0.98"/>
-          <text x="9" y="22" fontSize="19" fontWeight="600" fill="#324b64">{observation?ionLabel(observation.trace.label).slice(0,43):'Cursor position'}</text>
-          <text x="9" y="44" fontSize="17" fill="#47627a">{axis}: {coord(observation?.x??cursor.x)}</text>
-          <text x="9" y="65" fontSize="17" fill="#47627a">{valueLabel}: {relativeIntensity?`${coord(observation?.y??cursor.y)}%`:intensity(observation?.y??cursor.y)}</text>
-          <text x="9" y="88" fontSize="15" fill="#47627a">{observation?`Precursor: ${observation.trace.precursorId??'—'} · Transition: ${observation.trace.transitionId??'MS1'}`:'No measured point within cursor tolerance'}</text>
+        {cursor&&!box&&cursor.px>=LEFT&&cursor.px<=RIGHT&&cursor.py>=TOP&&cursor.py<=BOTTOM&&<g className="trace-hover-box" transform={`translate(${clamp(cursor.px+15,LEFT,RIGHT-hoverWidth)},${clamp(cursor.py-hoverHeight-16,TOP,BOTTOM-hoverHeight-6)})`}>
+          <rect x="0" y="0" width={hoverWidth} height={hoverHeight} rx="6" fill="#fff" stroke="#cbd8e5" opacity="0.98"/>
+          <text x="9" y={compactHover?18:22} fontSize={compactHover?15:19} fontWeight="600" fill="#324b64">{compactHover?displayHoverLabel:hoverLabel.slice(0,43)}</text>
+          <text x="9" y={compactHover?36:44} fontSize={compactHover?13:17} fill="#47627a">{axis}: {coord(observation?.x??cursor.x)}</text>
+          <text x="9" y={compactHover?53:65} fontSize={compactHover?13:17} fill="#47627a">{valueLabel}: {relativeIntensity?`${coord(observation?.y??cursor.y)}%`:intensity(observation?.y??cursor.y)}</text>
+          <text x="9" y={compactHover?71:88} fontSize={compactHover?10:15} fill="#47627a">{observation?compactHover?`P: ${observation.trace.precursorId??'—'} · T: ${observation.trace.transitionId??'MS1'}`:`Precursor: ${observation.trace.precursorId??'—'} · Transition: ${observation.trace.transitionId??'MS1'}`:'No measured point within cursor tolerance'}</text>
         </g>}
       </svg>
       {peak&&<p className="muted small">Scored feature {result.kind==='xic'?'RT':'IM'} {coord(peak.left)}–{coord(peak.right)} {result.kind==='xic'?'s':'1/K₀'}{peak.apex===null?'':` · apex ${coord(peak.apex)} ${result.kind==='xic'?'s':'1/K₀'}`}</p>}

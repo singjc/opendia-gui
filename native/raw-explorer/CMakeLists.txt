@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.24)
+project(OpenDIARawExplorer LANGUAGES CXX)
+find_package(OpenMS CONFIG REQUIRED)
+add_executable(OpenDIARawExplorer main.cpp)
+target_compile_features(OpenDIARawExplorer PRIVATE cxx_std_17)
+target_link_libraries(OpenDIARawExplorer PRIVATE OpenMS::OpenMS)

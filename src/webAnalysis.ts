@@ -1,7 +1,7 @@
 /** Browser-to-localhost worker calls: same-origin session cookie, no manually entered token. */
 // Bump when the browser/worker upload contract changes; a stale worker must never
 // appear "connected" while silently rejecting newer input formats.
-export const LOCAL_WORKER_PROTOCOL = 30;
+export const LOCAL_WORKER_PROTOCOL = 31;
 export type LocalWorkerStatus = {connected:boolean; mode:string; engine:string; dataRoot:string; outputRoot:string; scienceAvailable?:boolean; protocolVersion:number};
 export function checkWorkerProtocol(info:LocalWorkerStatus):LocalWorkerStatus {
   if (info.protocolVersion !== LOCAL_WORKER_PROTOCOL) {
@@ -82,6 +82,17 @@ export async function fetchWorkerResults(token:string):Promise<Blob>{
 export type WorkerTsvArtifact = {name:string;kind:'results'|'protein'|'peptide';path:string;bytes:number};
 export async function listWorkerTsvArtifacts(token:string):Promise<WorkerTsvArtifact[]> {
   return (await (await request(token,'/api/local/job/artifacts')).json() as {artifacts:WorkerTsvArtifact[]}).artifacts;
+}
+// Indexed Results TSV API: source-wide summaries + bounded database queries.
+// Never download the original multi-GB TSV or retain all feature rows in React.
+import type {ResultData,ResultRow,ResultSort,ColumnFilters} from './results.ts';
+export async function indexWorkerResults(token:string,name:string):Promise<ResultData> {
+  const result=await (await request(token,`/api/local/results/index?name=${encodeURIComponent(name)}`)).json() as {summary:ResultData};
+  return result.summary;
+}
+export type WorkerResultsPage = {count:number;offset:number;rows:ResultRow[]};
+export async function pageWorkerResults(token:string,name:string,query:{offset:number;limit:number;query:string;run:string;maxQ:number|null;sort:ResultSort;columnFilters:ColumnFilters}):Promise<WorkerResultsPage>{
+  return await (await request(token,'/api/local/results/page',{name,...query})).json() as WorkerResultsPage;
 }
 export async function readWorkerTsvArtifact(token:string,name:string):Promise<Blob> {
   return (await request(token,`/api/local/job/artifact?name=${encodeURIComponent(name)}`)).blob();

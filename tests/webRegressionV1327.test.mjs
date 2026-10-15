@@ -80,8 +80,8 @@ test('browser selection, log clearing, single XIC layout are anchored in shared 
   assert.match(results,/await browserSelectResults\(linkedRun\.outputDir\)/);
   assert.match(app,/await browserSelectResults\(item\.outputDir\)/);
   assert.match(app,/publishedCompletedWorkerJob\.current!==job\.id/);
-  assert.match(results,/if\(changedRoot\)\{manualResultRef\.current=false;setData\(null\)/);
-  assert.match(dock,/linked-trace-body \$\{!both\?'is-single':''\}/);
+  assert.match(results,/if\(changedRoot\)\{setIndexedResults\(\x27\x27\);setIndexedPage\(null\);manualResultRef\.current=false;setData\(null\)/);
+  assert.match(dock,/linked-trace-body \$\{compare&&availableRuns\.length>1\?'is-comparison':!both\?'is-single':''\}/);
   assert.match(css,/\.linked-trace-body\.is-single\{height:auto;max-height:none/);
   assert.match(plot,/const LEFT=122, RIGHT=884/);
 });

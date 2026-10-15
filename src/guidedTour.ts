@@ -34,9 +34,10 @@ export const TOURS: Record<TourTab, TourStep[]> = {
     {tab:'Results',target:'results-content',title:'5. Check quantification QC',description:'When peptide or protein matrices are loaded, use run-level completeness and intensity plots to review their quantitative coverage. The GUI does not silently normalize the data.'},
   ],
   Chromatograms: [
-    {tab:'Chromatograms',target:'trace-file',title:'1. Open saved traces',description:'Select an OpenDIA saved .xic or .xim file. This standalone viewer does not re-extract raw spectra.'},
-    {tab:'Chromatograms',target:'trace-query',title:'2. Choose the ion or peptide',description:'Enter a peptide sequence, precursor ID or transition ID, then choose Read traces. Only matching saved rows are decoded.'},
-    {tab:'Chromatograms',target:'trace-viewer',title:'3. Explore chromatograms and mobilograms',description:'When data are loaded, zoom, pan and inspect sampled points and transition legends. For feature-linked views, scored RT/IM boundaries are shaded only if valid metadata exist.',note:'Saved traces are downsampled for display; their intensities are not GUI-rescored.'},
+    {tab:'Chromatograms',target:'raw-explorer',title:'1. Inspect raw mzML',description:'Choose acquisition files in Analysis and click Inspect to open this tab. Indexed mzML preview shows genuine MS1/MS2 counts and a sampled MS1 RT–m/z map before running a search. Click a measured map point or enter a scan index to inspect its spectrum. This first milestone needs the separate OpenMS Raw Explorer executable.'},
+    {tab:'Chromatograms',target:'trace-file',title:'2. Open optional saved traces',description:'Select an OpenDIA saved .xic or .xim file. This standalone viewer does not re-extract raw spectra.'},
+    {tab:'Chromatograms',target:'trace-query',title:'3. Choose the ion or peptide',description:'Enter a peptide sequence, precursor ID or transition ID, then choose Read traces. Only matching saved rows are decoded.'},
+    {tab:'Chromatograms',target:'trace-viewer',title:'4. Explore saved chromatograms and mobilograms',description:'When data are loaded, zoom, pan and inspect sampled points and transition legends. For feature-linked views, scored RT/IM boundaries are shaded only if valid metadata exist.',note:'Saved traces are downsampled for display; their intensities are not GUI-rescored.'},
   ],
   Assistant: [
     {tab:'Assistant',target:'assistant-model',title:'1. Select an AI provider and model',description:'Choose an installed Ollama model or a configured HTTPS model provider. Ollama models can be discovered locally and downloaded after confirmation.'},

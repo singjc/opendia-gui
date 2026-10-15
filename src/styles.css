@@ -517,3 +517,48 @@ button.qc-bar-row:hover,button.qc-bar-row.selected{background:#eaf4fc;border-rad
 .linked-compare-pagination button:disabled{opacity:.45;cursor:not-allowed}
 .linked-compare-grid.is-stacked{grid-template-columns:minmax(0,1fr);max-height:920px;overflow-y:auto;overscroll-behavior:contain;padding-right:5px}
 .linked-compare-overlay{display:grid;gap:9px}
+/* Pre-analysis read-only raw-data explorer; preserve the old saved trace reader beneath it. */
+.raw-explorer-card{display:grid;gap:12px;margin-bottom:16px}.raw-explorer-card h2{margin:0;font-size:16px}.raw-explorer-card h3{font-size:13px;margin:9px 0 0}.raw-explorer-row{display:flex;align-items:end;gap:10px;flex-wrap:wrap}.raw-explorer-row label{font-size:12px;color:#41566b;font-weight:650;display:grid;gap:6px;min-width:165px}.raw-explorer-grow{flex:1}.raw-explorer-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.raw-explorer-metrics span{border:1px solid #dfebf3;border-radius:8px;padding:12px;color:#73849a;font-size:11px}.raw-explorer-metrics strong{display:block;color:#203b54;font-size:20px}.raw-explorer-map{width:100%;max-height:380px;display:block}.raw-spectrum{border-top:1px solid #e4ebf2;margin-top:12px;padding-top:12px}.raw-saved-traces{margin-top:16px}.raw-saved-traces>summary{cursor:pointer;font-size:13px;font-weight:700}.raw-saved-traces-body{margin-top:18px}.raw-saved-traces .trace-toolbar{box-shadow:none}@media(max-width:740px){.raw-explorer-metrics{grid-template-columns:1fr 1fr}}
+
+/* A single Analysis-owned input list and its Raw Data inspection action. */
+.raw-file-table th:nth-child(5){width:146px}
+.raw-file-action{overflow:visible!important;white-space:nowrap!important;text-align:right}
+.raw-file-action .button{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;padding:5px 8px;margin-right:5px;font-size:11px}
+
+/* v13.36: native measured raw preview with inspectable isolation events */
+.raw-plot-heading,.raw-plot-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.raw-plot-toolbar{padding:10px 12px;border-bottom:1px solid #e1eaf2}
+.raw-plot-toolbar strong{font-size:12px;color:#243d57}
+.raw-isolation-toggle{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:600;color:#4a6075}
+.raw-plot-frame{border:1px solid #d8e5ef;border-radius:10px;background:#fff;overflow:hidden;min-width:0}
+.raw-plot-controls{display:flex;align-items:center;gap:5px}
+.raw-plot-controls .button{min-width:30px;padding:6px;justify-content:center}
+.raw-interactive-plot{display:block;width:100%;height:auto;max-height:480px;touch-action:none;cursor:crosshair}
+.raw-interactive-plot circle,.raw-interactive-plot rect[stroke-width=".35"]{cursor:pointer}
+.raw-plot-tick{font-size:10px;fill:#71859b;pointer-events:none}
+.raw-plot-axis{font-size:13px;font-weight:600;fill:#4a6680;pointer-events:none}
+.raw-plot-info{font-size:11px;min-height:31px;padding:9px 12px;background:#f3f8fd;border-top:1px solid #e1eaf2;color:#405c75;overflow-wrap:anywhere}
+
+/* v13.36B: two independent measured overview panels; stack when plots would become illegible. */
+.raw-explorer-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
+.raw-map-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;min-width:0}
+.raw-map-grid>.raw-plot-frame{min-width:0}
+.raw-map-grid .raw-plot-toolbar .small{display:none}
+.raw-map-grid .raw-interactive-plot{width:100%;height:auto;max-height:none}
+@media(max-width:1020px){.raw-map-grid{grid-template-columns:minmax(0,1fr)}.raw-explorer-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.raw-explorer-metrics{grid-template-columns:minmax(0,1fr)}}
+.raw-map-grid .raw-plot-tick{font-size:15px}
+.raw-map-grid .raw-plot-axis{font-size:17px}
+
+/* v13.36C: recorded precursor-isolation geometry, visually separate from MS2 fragments. */
+.raw-scheme-panel{min-width:0}
+.raw-scheme-controls{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 11px;flex-wrap:wrap}
+.raw-scheme-modes,.raw-scheme-navigation{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.raw-scheme-controls .button{font-size:11px;padding:6px 9px}
+.raw-scheme-svg{display:block;width:100%;height:auto}
+.raw-scheme-window{cursor:pointer}
+.raw-scheme-window:hover,.raw-scheme-window:focus-visible{stroke:#a65a08;stroke-width:2.2;outline:none}
+.raw-scheme-message{margin:8px 12px}
+.raw-fragment-details{margin-top:12px}
+.raw-fragment-details>summary{font-size:12px;font-weight:650;cursor:pointer;color:#35536e}
+.raw-fragment-details>.raw-plot-frame{margin-top:10px}

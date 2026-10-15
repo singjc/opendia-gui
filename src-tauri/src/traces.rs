@@ -18,15 +18,14 @@ use std::time::SystemTime;
 const MAX_DISPLAY_POINTS: usize = 1800;
 const MAX_DECODE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_ARRAY_POINTS: usize = 200_000;
-const MAX_SCAN_ROWS: usize = 25_000_000;
 const TRACE_CACHE_ENTRIES: usize = 32;
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Trace {
     pub label: String,
-    pub precursor_id: Option<i64>,
-    pub transition_id: Option<i64>,
+    pub precursor_id: Option<String>,
+    pub transition_id: Option<String>,
     pub x: Vec<f64>,
     pub y: Vec<f64>,
 }
@@ -314,33 +313,24 @@ fn cached_read(path: &Path, selection: Selection, limit: usize) -> Result<TraceR
 // Only skip a row group when exact Parquet statistics conclusively exclude
 // the requested precursor. Absent, approximate or differently typed statistics
 // are NOT grounds for exclusion. This matters for scientific identity checks.
-fn row_group_can_match(group: &RowGroupMetaData, selection: &Selection) -> bool {
-    let id = match selection {
-        Selection::Linked(link) => match link.precursor_id {
-            Some(id) => id,
-            None => return true,
-        },
-        Selection::Manual(_) => return true, // Numeric manual queries can be transition IDs.
-    };
+fn exact_stat_includes(group: &RowGroupMetaData, name: &str, id: i64) -> bool {
     let Some(column) = group.columns().iter().find(|column| {
-        column
-            .column_descr()
-            .name()
-            .eq_ignore_ascii_case("PRECURSOR_ID")
-    }) else {
-        return true;
-    };
+        column.column_descr().name().eq_ignore_ascii_case(name)
+    }) else { return true; };
     match column.statistics() {
-        Some(Statistics::Int64(stats)) if stats.min_is_exact() && stats.max_is_exact() => stats
-            .min_opt()
-            .zip(stats.max_opt())
-            .is_none_or(|(min, max)| id >= *min && id <= *max),
-        Some(Statistics::Int32(stats)) if stats.min_is_exact() && stats.max_is_exact() => stats
-            .min_opt()
-            .zip(stats.max_opt())
-            .is_none_or(|(min, max)| id >= *min as i64 && id <= *max as i64),
-        _ => true,
+        Some(Statistics::Int64(stats)) if stats.min_is_exact() && stats.max_is_exact() =>
+            stats.min_opt().zip(stats.max_opt()).is_none_or(|(min,max)| id>=*min && id<=*max),
+        Some(Statistics::Int32(stats)) if stats.min_is_exact() && stats.max_is_exact() =>
+            stats.min_opt().zip(stats.max_opt()).is_none_or(|(min,max)| id>=*min as i64 && id<=*max as i64),
+        _ => true, // Unknown statistics must never exclude potentially valid measurements.
     }
+}
+
+// Prune only using exact Parquet statistics, never approximate/bloom-only values.
+fn row_group_can_match(group: &RowGroupMetaData, selection: &Selection, kind: &str) -> bool {
+    let Selection::Linked(link) = selection else { return true; };
+    link.precursor_id.is_none_or(|id| exact_stat_includes(group,"PRECURSOR_ID",id))
+        && (kind != "xim" || link.feature_id.is_none_or(|id| exact_stat_includes(group,"FEATURE_ID",id)))
 }
 
 fn read_file(path: &Path, selection: Selection, limit: usize) -> Result<TraceResponse, String> {
@@ -348,10 +338,8 @@ fn read_file(path: &Path, selection: Selection, limit: usize) -> Result<TraceRes
     let kind = trace_kind(path)?;
     let reader = SerializedFileReader::new(File::open(path).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
-    let count = reader.metadata().file_metadata().num_rows();
-    if count < 0 || count as u64 > MAX_SCAN_ROWS as u64 {
-        return Err(format!("Trace file has {count} rows; exceeds the bounded {MAX_SCAN_ROWS}-row identity scan. Re-export or narrow the file."));
-    }
+    // Process Parquet row groups sequentially. Dataset-wide row ceilings reject
+    // valid acquisitions; the projections and per-request trace limits bound memory.
     let identity_schema = projected_schema(
         &reader,
         &[
@@ -389,7 +377,7 @@ fn read_file(path: &Path, selection: Selection, limit: usize) -> Result<TraceRes
     let mut identities = HashSet::new();
     let mut feature_ids = HashSet::new();
     for group_index in 0..reader.num_row_groups() {
-        if !row_group_can_match(reader.metadata().row_group(group_index), &selection) {
+        if !row_group_can_match(reader.metadata().row_group(group_index), &selection, kind) {
             continue;
         }
         let group = reader
@@ -504,8 +492,8 @@ fn read_file(path: &Path, selection: Selection, limit: usize) -> Result<TraceRes
                                 .map(|id| id.to_string())
                                 .unwrap_or_else(|| "MS1".into()))
                     ),
-                    precursor_id: precursor,
-                    transition_id: transition,
+                    precursor_id: precursor.map(|id| id.to_string()),
+                    transition_id: transition.map(|id| id.to_string()),
                     x,
                     y,
                 }),
@@ -559,6 +547,7 @@ pub async fn read_linked_traces(
     path: String,
     run: String,
     precursor_id: Option<i64>,
+    precursor_id_text: Option<String>,
     modified_sequence: Option<String>,
     precursor_charge: Option<i64>,
     feature_id: Option<String>,
@@ -567,6 +556,17 @@ pub async fn read_linked_traces(
     if run.trim().is_empty() {
         return Err("Results row has no verifiable run identifier".into());
     }
+    // New GUI sends exact decimal IDs as strings; older native callers can still send i64.
+    let precursor_id = match precursor_id_text {
+        Some(text) => {
+            let parsed = text.parse::<i64>().map_err(|_| "Invalid signed 64-bit PRECURSOR_ID".to_string())?;
+            if precursor_id.is_some_and(|id| id != parsed) {
+                return Err("Conflicting PRECURSOR_ID values".into());
+            }
+            Some(parsed)
+        }
+        None => precursor_id,
+    };
     if precursor_id.is_none()
         && (modified_sequence.as_deref().unwrap_or("").is_empty() || precursor_charge.is_none())
     {

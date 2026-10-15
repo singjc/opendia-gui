@@ -78,5 +78,5 @@ test('layout and destructive History actions remain separate and bounded',()=>{
   assert.match(worker,/if\(confirmation!=='DELETE'\)/);
   assert.match(worker,/runName!==id/);
   assert.match(worker,/await removeDirectory\(dir,\{recursive:true,force:false,maxRetries:0\}\)/);
-  assert.match(protocol,/LOCAL_WORKER_PROTOCOL = 30/);
+  assert.match(protocol,/LOCAL_WORKER_PROTOCOL = 31/);
 });

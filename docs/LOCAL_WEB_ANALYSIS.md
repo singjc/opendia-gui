@@ -248,3 +248,33 @@ fail the compatibility check intentionally.
 ### Selected RAW input review (v13.30.2)
 
 The Analysis page displays selected inputs in a **scrollable table beneath** Input data and Analysis settings. Its bounded height, sticky header, row number, filename, containing folder, input-handling label and per-file Remove control accommodate larger batches without stretching either configuration card. The full selected path is retained for OpenDIA and available in the filename tooltip; `Remove all` is disabled during execution. Narrow screens may scroll **inside the table** horizontally to inspect the columns, without forcing the overall page sideways. This presentation change does not stage/copy files, change picker behaviour or change engine arguments.
+
+## v13.31 — Large Results TSV and saved traces
+
+In the integrated localhost browser worker (Node.js 22), completed `*.results.tsv` exports are **indexed from a streamed file read** into a private SQLite projection at `<output-root>/.opendia-results-index/`. The React Results explorer requests summary aggregates and bounded visible pages through authenticated `/api/local/results/index` (GET) and `/api/local/results/page` (POST). Search, stored-q-value filtering, run filtering, table column filters and sorts apply across the full indexed TSV, not just the first 150,000 exported records. The source TSV remains unchanged, and full decimal feature/precursor IDs remain strings. The cache validates source path/inode/size/mtime and rebuilds if the source changes. The cache may occupy several times the TSV's on-disk size; allow free disk space and do not treat it as a source artifact. Node 22's `node:sqlite` API is experimental; validate on every supported installation platform.
+
+Source-wide counts are calculated from the index without sending individual feature records to the browser. Only current table windows (maximum 200 per response) leave the local worker. Row size and response bounds remain safety controls, **not** whole-file limits. Browser manual `File` TSV import, desktop Tauri's direct Results reader, and matrix TSV remain on their previous parser pathways; they do not yet benefit from this indexing. Do not claim full desktop or manual import parity before implementing and measuring those paths.
+
+The Rust XIC/XIM reader remains the scientific source for saved OpenMS traces. It now walks source Parquet row groups without a whole-file 25-million-row rejection, skips groups only when exact precursor/feature-ID statistics exclude the requested identity, and consumes each selected projected row once. Individual decoded trace arrays and returned chart samples still have bounded memory/display budgets; the displayed 1,800 points per trace are a visualization and not a replacement for raw full-resolution files. For particularly large individual chromatograms, benchmark exact native decoding and consider a bounded/chunked decode API rather than removing memory safeguards.
+
+Protocol **31** requires stopping the previous integrated worker, rebuilding (`npm run build`), restarting `npm run web:local`, and refreshing the browser. Test source-wide summary parity, filters across early and late TSV records, multiple runs, feature/precursor IDs beyond 2^53, exact matched XIC/XIM and scientific source provenance on the actual OpenDIA OSWPQ/TSV/XIC/XIM set before release. The SQLite index is local-derived cache, not another DIA scoring/FDR engine.
+
+### v13.32 — Results browsing and trace PNG exports
+
+Results TSV indexing continues to be source-wide and disk-backed. The localhost
+worker now groups histogram-bin counts in SQL instead of issuing one scan per
+bin, and reuses immutable summaries and matching filtered-row counts while the
+same SQLite index remains in place. The cache keys include the index inode and
+modification timestamp, so atomic index rebuilds invalidate cached counts.
+First-time indexing still reads the source TSV once; a source change still
+requires a rebuild, and large OSW/OSWPQ archives have their own native scoring
+index and should be benchmarked separately.
+
+The SVG-to-PNG rasterisation path loads a generated `blob:` image; the localhost
+worker and Tauri WebView CSP permit `blob:` **only in `img-src`**, not scripts.
+Both scored and exported feature tables pin their column labels above the
+filters while vertically scrolling, with ordinary horizontal table scrolling.
+
+## v13.33 — Smooth virtual feature-table scrolling
+
+The scored rank-1 and worker-indexed exported TSV tables keep a fetched row window visible while a neighbouring window is prefetched. Requests start before the visible viewport reaches the end of the cached window. Dragging directly to an uncached position shows a temporary labelled loading placeholder instead of an empty white table; source rows are never fabricated and stale sort/filter windows are never displayed. Requests remain bounded (200 scored rows, 96 TSV rows), and sticky column labels and column filters stay in place. This changes only GUI paging; underlying OpenMS scoring and XIC/XIM readers are unchanged.

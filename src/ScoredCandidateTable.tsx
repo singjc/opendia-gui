@@ -4,9 +4,11 @@ import {ArrowDown,ArrowUp,ArrowUpDown,Search} from 'lucide-react';
 import type {ScoredFeature,ScoredPage,ScoredQuery,ScoredSort,ScoredSortColumn} from './scoring.ts';
 import {SCORED_TRACE_COLUMNS,scoredTraceCells,scoredWindowOffset} from './scoring.ts';
 import LinkedTraceDock from './LinkedTraceDock.tsx';
+import {pageNeedsRefresh,pageContainsViewport} from './virtualPage.ts';
 
 const WINDOW=200;
 const ROW_HEIGHT=35;
+const VIEW_ROWS=20;
 const fmt=(n:number)=>n.toLocaleString();
 const display=(v:number|null)=>v===null?'—':Number(v).toPrecision(6);
 type Range={min:string;max:string};
@@ -50,19 +52,24 @@ export default function ScoredCandidateTable({path,root,scienceAvailable=false}:
   const [error,setError]=useState('');
   useEffect(()=>{const timer=setTimeout(()=>setDebounced(filters),250);return ()=>clearTimeout(timer);},[filters]);
   useEffect(()=>()=>{if(scrollTimer.current!==null)clearTimeout(scrollTimer.current);},[]);
-  const offset=scoredWindowOffset(scrollTop,ROW_HEIGHT);
+  const topRow=Math.floor(scrollTop/ROW_HEIGHT);
+  const filterKey=JSON.stringify(asQuery(path,debounced,sort,0));
+  const cachedPage=response?.key===filterKey&&debounced===filters?response.page:null;
+  // Prefetch before the viewport reaches the end of the 200-row native window.
+  // Keeping the current page mounted avoids white flashes during normal scrolling.
+  const offset=cachedPage&&!pageNeedsRefresh(cachedPage,topRow,VIEW_ROWS,40,cachedPage.total)
+    ?cachedPage.offset:scoredWindowOffset(scrollTop,ROW_HEIGHT);
   const query=useMemo(()=>asQuery(path,debounced,sort,offset),[path,debounced,sort,offset]);
-  const queryKey=JSON.stringify(query);
   useEffect(()=>{
     if(!path)return;
     let cancelled=false;
     setLoading(true);setError('');
     void scienceInvoke<ScoredPage>('query_scored_features',{query})
-      .then(result=>{if(!cancelled)setResponse({key:queryKey,page:result});})
+      .then(result=>{if(!cancelled)setResponse({key:filterKey,page:result});})
       .catch(e=>{if(!cancelled){setError(String(e));setResponse(null);}})
       .finally(()=>{if(!cancelled)setLoading(false);});
     return ()=>{cancelled=true;};
-  },[query,queryKey]);
+  },[query,filterKey]);
   function resetPosition(){
     if(scrollTimer.current!==null){clearTimeout(scrollTimer.current);scrollTimer.current=null;}
     setSelected(null);setScrollTop(0);
@@ -81,12 +88,13 @@ export default function ScoredCandidateTable({path,root,scienceAvailable=false}:
   function orderBy(key:ScoredSortColumn){setSort(old=>old===`${key}_asc`?`${key}_desc`:`${key}_asc`);resetPosition();}
   // A prior page at the same offset must never be presented as a new
   // target/decoy filter or sort result while its native query is pending.
-  const current=response?.key===queryKey&&debounced===filters;
-  // Keep the known total while a new window loads to avoid a collapsing scrollbar.
-  const total=response?.page.total??0;
-  const shown=current?response!.page.rows:[];
-  const above=current?response!.page.offset:offset;
-  const below=Math.max(0,total-above-shown.length);
+  const total=cachedPage?.total??response?.page.total??0;
+  const hasViewport=pageContainsViewport(cachedPage,topRow,VIEW_ROWS,total);
+  const shown=hasViewport?cachedPage!.rows:[];
+  const pending=!!path&&!hasViewport&&total>0;
+  const above=hasViewport?cachedPage!.offset:topRow;
+  const pendingRows=pending?Math.min(VIEW_ROWS,Math.max(0,total-above)):0;
+  const below=Math.max(0,total-above-shown.length-pendingRows);
   const selectedCells=selected?scoredTraceCells(selected):null;
   const range=(key:'charge'|'score'|'q'|'rt'|'left'|'right',title:string)=><div className="results-column-range">
     <input type="number" step={key==='charge'?'1':'any'} aria-label={`${title} minimum`} placeholder="Min" value={filters[key].min} onChange={e=>updateRange(key,'min',e.target.value)}/>
@@ -111,9 +119,10 @@ export default function ScoredCandidateTable({path,root,scienceAvailable=false}:
           {shown.map((row,i)=><tr key={`${row.runId}:${row.featureId}:${above+i}`} tabIndex={0} aria-selected={selected?.runId===row.runId&&selected?.featureId===row.featureId} onClick={()=>setSelected(row)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setSelected(row);}}} className={selected?.runId===row.runId&&selected?.featureId===row.featureId?'selected':''}>
             <td title={`${row.run} · run ID: ${row.runId}`}>{row.run}</td><td>{row.featureId}</td><td>{row.precursorId}</td><td title={row.peptide??'No library modified sequence'}>{row.peptide||'—'}</td><td>{row.charge??'—'}</td><td>{row.decoy?'Decoy':'Target'}</td><td>{display(row.score)}</td><td>{display(row.qValue)}</td><td>{display(row.rt)}</td><td>{display(row.rtLeft)}</td><td>{display(row.rtRight)}</td>
           </tr>)}
+          {pending&&<tr className="results-window-placeholder"><td colSpan={HEADERS.length} style={{height:pendingRows*ROW_HEIGHT}} role="status">Loading scored feature rows…</td></tr>}
           {below>0&&<tr className="results-virtual-spacer" aria-hidden="true"><td colSpan={HEADERS.length} style={{height:below*ROW_HEIGHT}}/></tr>}
         </tbody></table>
-        {loading&&<p role="status" className="scored-window-status">Loading scored feature rows…</p>}
+        {loading&&!pending&&<p role="status" className="scored-window-status">Fetching more scored rows…</p>}
         {!loading&&total===0&&<p className="results-no-matches">No matching scored candidates.</p>}
       </div>
       <p className="muted small results-scroll-note">Scroll to browse {fmt(total)} scored rows. Native queries filter and sort all candidates before displaying at most {WINDOW} rows. Feature and precursor IDs remain exact decimal strings.</p>

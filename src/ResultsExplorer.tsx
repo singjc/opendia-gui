@@ -14,7 +14,8 @@ import {readMatrix, type MatrixLevel, type MatrixQC} from './matrix.ts';
 import {exampleResultsTsv, exampleMatrixTsv, EXAMPLE_RESULTS_NAME, EXAMPLE_MATRIX_NAME} from './browserPreview.ts';
 import WorkerPathPicker from './WorkerPathPicker.tsx';
 import {browserSelectResults} from './webControl.ts';
-import {listWorkerTsvArtifacts, readWorkerTsvArtifact} from './webAnalysis.ts';
+import {listWorkerTsvArtifacts, readWorkerTsvArtifact, indexWorkerResults, pageWorkerResults, type WorkerResultsPage} from './webAnalysis.ts';
+import {pageNeedsRefresh,pageContainsViewport} from './virtualPage.ts';
 
 type Artifact = {path:string; name:string; kind:'results' | MatrixLevel; bytes:number};
 type LinkedRun = {jobId:string; outputDir:string};
@@ -70,6 +71,9 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
   const [artifacts,setArtifacts] = useState<Artifact[]>([]);
   const [selectedResultPath,setSelectedResultPath] = useState('');
   const [manualResults,setManualResults] = useState(false);
+  const [indexedResults,setIndexedResults] = useState('');
+  const [indexedPage,setIndexedPage] = useState<{key:string;page:WorkerResultsPage}|null>(null);
+  const [indexedBusy,setIndexedBusy] = useState(false);
   const manualResultRef=useRef(false);
   const sourceRootRef=useRef('');
   const [matrices,setMatrices] = useState<Record<MatrixLevel,MatrixQC|null>>({peptide:null,protein:null});
@@ -113,7 +117,7 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
     const sourceKey=JSON.stringify([root,manualRoot?'manual':linkedRun?.jobId??'',resultSelectionNonce]);
     const changedRoot=sourceRootRef.current!==sourceKey;
     sourceRootRef.current=sourceKey;
-    if(changedRoot){manualResultRef.current=false;setData(null);setFileName('');setSelectedResultPath('');setManualResults(false);setExampleLoaded(false);}
+    if(changedRoot){setIndexedResults('');setIndexedPage(null);manualResultRef.current=false;setData(null);setFileName('');setSelectedResultPath('');setManualResults(false);setExampleLoaded(false);}
     setMatrices({peptide:null,protein:null});
     setQuery('');setRun('');setMaxQ(null);setColumnFilters({});setTableScrollTop(0);setSort(null);setSelected(null);
     void (async()=>{
@@ -127,9 +131,10 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
       const warnings:string[]=[];
       if (results.length===1) {
         try {
-          const blob = isTauri() ? new Blob([await invoke<string>('read_result_artifact',{outputDir:root,path:results[0].path})]) : await readWorkerTsvArtifact(workerToken,results[0].name);
-          const parsed = await readResults(blob);
-          if (!cancelled && !manualResultRef.current) {setData(parsed);setFileName(results[0].name);setSelectedResultPath(results[0].path);setManualResults(false);setExampleLoaded(false);}
+          const parsed = isTauri()
+            ? await readResults(new Blob([await invoke<string>('read_result_artifact',{outputDir:root,path:results[0].path})]))
+            : await indexWorkerResults(workerToken,results[0].name);
+          if (!cancelled && !manualResultRef.current) {setIndexedResults(isTauri()?'':results[0].name);setData(parsed);setFileName(results[0].name);setSelectedResultPath(results[0].path);setManualResults(false);setExampleLoaded(false);}
         } catch(e) {warnings.push(`Results: ${String(e)}`);}
       } else if (results.length>1) warnings.push('Multiple results TSVs found: select a file below.');
       for (const kind of ['protein','peptide'] as const) {
@@ -209,12 +214,15 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
   async function loadFromArtifact(artifact:Artifact) {
     setBusy(true);setError('');
     try {
-      const blob=isTauri() ? new Blob([await invoke<string>('read_result_artifact',{outputDir:root,path:artifact.path})]) : await readWorkerTsvArtifact(workerToken,artifact.name);
       if (artifact.kind==='results') {
-        const parsed=await readResults(blob);
+        const parsed=isTauri()
+          ? await readResults(new Blob([await invoke<string>('read_result_artifact',{outputDir:root,path:artifact.path})]))
+          : await indexWorkerResults(workerToken,artifact.name);
+        setIndexedResults(isTauri()?'':artifact.name);setIndexedPage(null);
         manualResultRef.current=false;setData(parsed);setFileName(artifact.name);setSelectedResultPath(artifact.path);setManualResults(false);setExampleLoaded(false);
         setRun('');setQuery('');setMaxQ(null);setColumnFilters({});setTableScrollTop(0);setSelected(null);
       } else {
+        const blob=isTauri() ? new Blob([await invoke<string>('read_result_artifact',{outputDir:root,path:artifact.path})]) : await readWorkerTsvArtifact(workerToken,artifact.name);
         const parsed=await readMatrix(blob,artifact.kind);
         setMatrices(prev=>({...prev,[artifact.kind]:parsed}));
         setMatrixNames(prev=>({...prev,[artifact.kind]:artifact.name}));setLevel(artifact.kind);
@@ -229,7 +237,7 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
       if (!file.name.toLowerCase().endsWith('.tsv')) throw new Error('Use a TSV export. Parquet/OSW will need a dedicated reader.');
       if (kind==='results') {
         const parsed=await readResults(file);
-        manualResultRef.current=true;setData(parsed);setFileName(file.name);setSelectedResultPath('');setManualResults(true);setExampleLoaded(false);
+        setIndexedResults('');setIndexedPage(null);manualResultRef.current=true;setData(parsed);setFileName(file.name);setSelectedResultPath('');setManualResults(true);setExampleLoaded(false);
         setQuery('');setRun('');setMaxQ(null);setColumnFilters({});setTableScrollTop(0);setSort(null);setSelected(null);
       } else {
         const parsed=await readMatrix(file,manualMatrixLevel);
@@ -246,7 +254,7 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
         readResults(new Blob([exampleResultsTsv()])),
         readMatrix(new Blob([exampleMatrixTsv()]), 'protein'),
       ]);
-      setData(example);setFileName(EXAMPLE_RESULTS_NAME);setExampleLoaded(true);
+      setIndexedResults('');setIndexedPage(null);setData(example);setFileName(EXAMPLE_RESULTS_NAME);setExampleLoaded(true);
       setManualResults(true);setSelectedResultPath('');setQuery('');setRun('');setMaxQ(null);
       setColumnFilters({});setTableScrollTop(0);setSort(null);setSelected(null);
       setMatrices(prev=>({...prev,protein:proteinMatrix}));
@@ -260,12 +268,36 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
       if (selected && typeof selected==='string') {setManualRoot(selected);setError('');}
     } catch(e) {setError(String(e));}
   }
-  // Apply filters and sort once per search change; scroll only changes the rendered slice.
-  const filtered=useMemo(()=>data?filterResultRows(data.rows,query,run,maxQ,Number.MAX_SAFE_INTEGER,0,data.columns,sort,columnFilters):{count:0,rows:[]},[data,query,run,maxQ,sort,columnFilters]);
-  const firstRow=Math.max(0,Math.min(Math.floor(tableScrollTop/rowHeight)-8,Math.max(0,filtered.rows.length-visibleRows)));
-  const windowRows=filtered.rows.slice(firstRow,firstRow+visibleRows);
-  const bottomRows=Math.max(0,filtered.rows.length-firstRow-windowRows.length);
-  useEffect(()=>{if(tableScrollRef.current)tableScrollRef.current.scrollTop=0;setTableScrollTop(0);},[query,run,maxQ,sort,columnFilters,data]);
+  // Indexed browser mode keeps only the requested window; desktop/manual files retain
+  // their established in-browser virtual table until native Tauri indexing is added.
+  const localFiltered=useMemo(()=>data&&!indexedResults?filterResultRows(data.rows,query,run,maxQ,Number.MAX_SAFE_INTEGER,0,data.columns,sort,columnFilters):{count:0,rows:[]},[data,indexedResults,query,run,maxQ,sort,columnFilters]);
+  const topRow=Math.floor(tableScrollTop/rowHeight);
+  const indexedKey=JSON.stringify([workerToken,indexedResults,query,run,maxQ,sort,columnFilters]);
+  const cachedPage=indexedPage?.key===indexedKey?indexedPage.page:null;
+  // Request the next bounded window early; keep rendering the old one meanwhile.
+  // Quantized offsets avoid cancelling a request on every mouse-wheel event.
+  const remoteOffset=cachedPage&&!pageNeedsRefresh(cachedPage,topRow,20,18,cachedPage.count)
+    ?cachedPage.offset:Math.max(0,Math.floor(Math.max(0,topRow-16)/40)*40);
+  const indexedTotal=cachedPage?.count??data?.totalRows??0;
+  const indexedHasViewport=!!indexedResults&&pageContainsViewport(cachedPage,topRow,20,indexedTotal);
+  const filtered=indexedResults?{count:indexedTotal,rows:cachedPage?.rows??[]}:localFiltered;
+  const firstRow=indexedResults?(indexedHasViewport?cachedPage!.offset:topRow):Math.max(0,Math.min(Math.max(0,topRow-8),Math.max(0,filtered.rows.length-visibleRows)));
+  const windowRows=indexedResults?(indexedHasViewport?cachedPage!.rows:[]):filtered.rows.slice(firstRow,firstRow+visibleRows);
+  const pendingRows=indexedResults&&!indexedHasViewport?Math.min(20,Math.max(0,filtered.count-firstRow)):0;
+  const bottomRows=Math.max(0,filtered.count-firstRow-windowRows.length-pendingRows);
+  useEffect(()=>{
+    if(!indexedResults||!data||isTauri())return;
+    let cancelled=false;
+    const timeout=setTimeout(()=>{
+      setIndexedBusy(true);
+      void pageWorkerResults(workerToken,indexedResults,{offset:remoteOffset,limit:96,query,run,maxQ,sort,columnFilters})
+        .then(page=>{if(!cancelled){setIndexedPage({key:indexedKey,page});setError('');}})
+        .catch(e=>{if(!cancelled)setError(`Results query: ${String(e)}`);})
+        .finally(()=>{if(!cancelled)setIndexedBusy(false);});
+    },90);
+    return ()=>{cancelled=true;clearTimeout(timeout);};
+  },[indexedResults,workerToken,data,remoteOffset,query,run,maxQ,sort,columnFilters,indexedKey]);
+  useEffect(()=>{if(tableScrollRef.current)tableScrollRef.current.scrollTop=0;setTableScrollTop(0);setIndexedPage(null);},[query,run,maxQ,sort,columnFilters,data]);
   const updateColumn=(kind:string,key:keyof ColumnFilter,value:string)=>{
     setColumnFilters(old=>({...old,[kind]:{...old[kind],[key]:value}}));
     setSelected(null);
@@ -323,7 +355,7 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
         {scoreQc&&<option value="scored">All scored rank-1 candidates (OSW/OSWPQ)</option>}
         {data&&<option value="exported">Exported identifications (results.tsv)</option>}
       </select>
-      <span className="muted small">{scoreQc&&tableSource==='scored'?'Complete native scored index · includes decoys and candidates above FDR thresholds':'Filtered export · searchable retained TSV rows only'}</span>
+      <span className="muted small">{scoreQc&&tableSource==='scored'?'Complete native scored index · includes decoys and candidates above FDR thresholds':indexedResults?'Filtered export · server-indexed entire TSV':'Filtered export · searchable retained TSV rows only'}</span>
     </div>}
     {scoreQc&&scorePath&&tableSource==='scored'&&scoredFdr&&<>
       <div className="results-metrics" aria-label="Stored q-value identification counts">
@@ -346,8 +378,8 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
     </>}
     {scoreQc&&scorePath&&tableSource==='scored'&&<ScoredCandidateTable key={scorePath} path={scorePath} root={root} scienceAvailable={scienceAvailable}/>}
     {data&&<>
-      <div className="results-file"><FileText size={16}/><strong>{fileName}</strong><span>{manualResults?'Manually loaded TSV · ':''}{fmt(data.totalRows)} exported feature rows · {data.sourceColumns} source columns</span><button type="button" className="text-button" onClick={()=>{setData(null);setFileName('');setSelectedResultPath('');setExampleLoaded(false);}}>Close</button></div>
-      {data.totalRows>data.rows.length&&<div className="alert amber"><TriangleAlert size={17}/>Plots summarise all {fmt(data.totalRows)} rows; table/search cover the first {fmt(data.rows.length)}.</div>}
+      <div className="results-file"><FileText size={16}/><strong>{fileName}</strong><span>{manualResults?'Manually loaded TSV · ':''}{fmt(data.totalRows)} exported feature rows · {data.sourceColumns} source columns</span><button type="button" className="text-button" onClick={()=>{setData(null);setIndexedResults('');setIndexedPage(null);setFileName('');setSelectedResultPath('');setExampleLoaded(false);}}>Close</button></div>
+      {!indexedResults&&data.totalRows>data.rows.length&&<div className="alert amber"><TriangleAlert size={17}/>Plots summarise all {fmt(data.totalRows)} rows; table/search cover the first {fmt(data.rows.length)}.</div>}
       {data.malformedRows>0&&<div className="alert amber"><TriangleAlert size={17}/>{fmt(data.malformedRows)} malformed result rows were skipped.</div>}
       {(!scoreQc||tableSource==='exported')&&<>
         <div className="results-summary-head"><strong>Exported TSV summary</strong><label>Confidence threshold <select aria-label="Summary q-value threshold" value={data.thresholdCounts?summaryQ:'all'} disabled={!data.thresholdCounts} onChange={e=>setSummaryQ(e.target.value as '0.01'|'0.05'|'all')}>
@@ -370,15 +402,15 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
         <section className="work-card results-plot"><div className="results-plot-title"><BarChart3 size={18}/><div><h2>Exported positive feature intensities</h2><p>Histogram by log₁₀ decade; y-axis = all exported feature rows</p></div></div>{data.intensityCount?<Histogram bins={data.intensityBins}/>:<p className="muted small">No positive intensity column.</p>}</section>
       </div>
 
-      {(!scoreQc||tableSource==='exported')&&<section className="work-card results-table-card" data-tour="results-table"><div className="results-table-header"><div><h2>Exported identification feature table</h2><p>{fmt(filtered.count)} matching rows{data.rows.length<data.totalRows?' in searchable subset':''}</p></div><label className="results-search"><Search size={16}/><input type="search" value={query} onChange={e=>{setQuery(e.target.value);setTableScrollTop(0);setSelected(null);}} placeholder="Find peptide, protein, run…" aria-label="Search identification rows"/></label></div>
+      {(!scoreQc||tableSource==='exported')&&<section className="work-card results-table-card" data-tour="results-table"><div className="results-table-header"><div><h2>Exported identification feature table</h2><p>{fmt(filtered.count)} matching rows{indexedResults?' in full indexed TSV':data.rows.length<data.totalRows?' in searchable subset':''}{indexedBusy?' · loading window…':''}</p></div><label className="results-search"><Search size={16}/><input type="search" value={query} onChange={e=>{setQuery(e.target.value);setTableScrollTop(0);setSelected(null);}} placeholder="Find peptide, protein, run…" aria-label="Search identification rows"/></label></div>
         <div className="results-filters"><select aria-label="Filter by run" value={run} onChange={e=>changeRun(e.target.value)}><option value="">All runs</option>{data.runs.map(r=><option key={r.label} value={r.label}>{r.label}</option>)}</select><select aria-label="Filter by q-value" disabled={!data.columns.some(c=>c.kind==='q')} value={maxQ===null?'all':String(maxQ)} onChange={e=>{setMaxQ(e.target.value==='all'?null:Number(e.target.value));setTableScrollTop(0);}}><option value="all">All exported q-values</option><option value="0.01">q ≤ 0.01</option><option value="0.05">q ≤ 0.05</option></select><button type="button" className="button secondary small-btn" onClick={()=>{setQuery('');changeRun('');setMaxQ(null);setColumnFilters({});setTableScrollTop(0);}}>Clear filters</button></div>
         <div ref={tableScrollRef} className="results-table-scroll" onScroll={e=>{const offset=e.currentTarget.scrollTop;setTableScrollTop(old=>Math.floor(old/rowHeight)===Math.floor(offset/rowHeight)?old:offset);}}><table className="results-table"><thead><tr>{data.columns.map(c=><th key={c.kind} aria-sort={sort?.kind===c.kind?(sort.direction==='asc'?'ascending':'descending'):'none'}><button type="button" className="results-sort-button" onClick={()=>changeSort(c.kind)} title={`Sort ${c.label}`}>
           {c.kind==='run'?'File basename':c.label}{sort?.kind!==c.kind?<ArrowUpDown size={13}/>:sort.direction==='asc'?<ArrowUp size={13}/>:<ArrowDown size={13}/>}
         </button></th>)}</tr><tr className="results-column-filters">{data.columns.map(c=><th key={c.kind}>
           {NUMERIC_COLUMNS.has(c.kind)?<div className="results-column-range"><input type="number" step="any" aria-label={`${c.label} minimum`} placeholder="Min" value={columnFilters[c.kind]?.min??''} onChange={e=>updateColumn(c.kind,'min',e.target.value)}/><input type="number" step="any" aria-label={`${c.label} maximum`} placeholder="Max" value={columnFilters[c.kind]?.max??''} onChange={e=>updateColumn(c.kind,'max',e.target.value)}/></div>:c.kind==='decoy'?<select aria-label={`Filter ${c.label}`} value={columnFilters[c.kind]?.text??'all'} onChange={e=>updateColumn(c.kind,'text',e.target.value)}><option value="all">All</option><option value="0">Target (0)</option><option value="1">Decoy (1)</option><option value="[empty]">Missing</option><option value="[present]">Present</option></select>:<input type="search" aria-label={`Filter ${c.label}`} placeholder={c.kind==='featureId'||c.kind==='precursorId'?'Exact ID':'Filter / [empty]'} value={columnFilters[c.kind]?.text??''} onChange={e=>updateColumn(c.kind,'text',e.target.value)}/>}
           {(columnFilters[c.kind]?.text||columnFilters[c.kind]?.min||columnFilters[c.kind]?.max)&&<button type="button" className="results-column-clear" aria-label={`Clear ${c.label} filter`} onClick={()=>setColumnFilters(old=>{const next={...old};delete next[c.kind];return next;})}>Clear</button>}
-        </th>)}</tr></thead><tbody>{firstRow>0&&<tr className="results-virtual-spacer" aria-hidden="true"><td colSpan={data.columns.length} style={{height:firstRow*rowHeight}}/></tr>}{windowRows.map((row,i)=><tr key={firstRow+i} tabIndex={0} aria-selected={selected===row.cells} onClick={()=>setSelected(row.cells)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setSelected(row.cells);}}} className={selected===row.cells?'selected':''}>{row.cells.map((cell,j)=><td key={j} title={cell}>{data.columns[j]?.kind==='run'?displayRunBasename(cell):cell}</td>)}</tr>)}{bottomRows>0&&<tr className="results-virtual-spacer" aria-hidden="true"><td colSpan={data.columns.length} style={{height:bottomRows*rowHeight}}/></tr>}</tbody></table>{filtered.count===0&&<p className="results-no-matches">No matching rows.</p>}</div>
-        <p className="muted small results-scroll-note">Scroll to browse {fmt(filtered.count)} retained TSV rows (maximum {fmt(data.rows.length)}). {isTauri()?'For complete rank-1 scored candidates, select the native OSW/OSWPQ table above.':'Native OSW/OSWPQ queries require the local Rust science service.'}</p>
+        </th>)}</tr></thead><tbody>{firstRow>0&&<tr className="results-virtual-spacer" aria-hidden="true"><td colSpan={data.columns.length} style={{height:firstRow*rowHeight}}/></tr>}{windowRows.map((row,i)=><tr key={firstRow+i} tabIndex={0} aria-selected={selected===row.cells} onClick={()=>setSelected(row.cells)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setSelected(row.cells);}}} className={selected===row.cells?'selected':''}>{row.cells.map((cell,j)=><td key={j} title={cell}>{data.columns[j]?.kind==='run'?displayRunBasename(cell):cell}</td>)}</tr>)}{pendingRows>0&&<tr className="results-window-placeholder"><td colSpan={data.columns.length} style={{height:pendingRows*rowHeight}} role="status">Loading identification rows…</td></tr>}{bottomRows>0&&<tr className="results-virtual-spacer" aria-hidden="true"><td colSpan={data.columns.length} style={{height:bottomRows*rowHeight}}/></tr>}</tbody></table>{filtered.count===0&&<p className="results-no-matches">No matching rows.</p>}</div>
+        <p className="muted small results-scroll-note">{indexedResults?`Scroll through all ${fmt(filtered.count)} matching source TSV rows; only the visible window is transferred from the worker.`:`Scroll to browse ${fmt(filtered.count)} retained TSV rows (maximum ${fmt(data.rows.length)}).`} {isTauri()?'For complete rank-1 scored candidates, select the native OSW/OSWPQ table above.':'Native OSW/OSWPQ queries require the local Rust science service.'}</p>
         {selected&&<div className="results-detail"><div><h3>Selected feature</h3><button type="button" className="text-button" onClick={()=>setSelected(null)}>Close detail</button></div><dl>{data.columns.map((c,i)=><div key={c.kind}><dt>{c.label}</dt><dd>{selected[i]||'—'}</dd></div>)}</dl></div>}
       </section>}
       {(isTauri()||scienceAvailable)&&selected&&(!scoreQc||tableSource==='exported')&&<LinkedTraceDock root={root} columns={data.columns} cells={selected} enabled={!!root&&!manualResults} scienceAvailable={scienceAvailable}/>}

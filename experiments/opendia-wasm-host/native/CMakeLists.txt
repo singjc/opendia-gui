@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.24)
+project(OpenDIASpectralParityReference LANGUAGES CXX)
+find_package(OpenMS CONFIG REQUIRED)
+add_executable(OpenDIASpectralParityReference main.cpp)
+target_compile_features(OpenDIASpectralParityReference PRIVATE cxx_std_17)
+target_link_libraries(OpenDIASpectralParityReference PRIVATE OpenMS::OpenMS)

@@ -16,7 +16,7 @@ test('Analysis uses desktop-identical file buttons with zero-copy local browser 
   const raw=app.split('<Field label="Raw data"')[1].split('<div data-tour="analysis-reference">')[0];
   const reference=app.split('<div data-tour="analysis-reference">')[1].split('</Field>')[0];
   const output=app.split('<Field label="Output directory">')[1].split('</Field>')[0];
-  assert.equal((raw.match(/<button\b/g)||[]).length,3); // File choices stay in the input card; selected inputs are in a separate rail.
+  assert.equal((raw.match(/<button\b/g)||[]).length,3); // File choices stay in the input card; selected inputs are in a separate table.
   assert.equal((reference.match(/<button\b/g)||[]).length,1);
   assert.equal((output.match(/<button\b/g)||[]).length,1);
   for(const [section,kind] of [[raw,'raw'],[raw,'rawFolder'],[reference,'reference'],[output,'output']]){
@@ -43,4 +43,25 @@ test('browser Results reuses Rust scoring and traces through the authenticated l
   assert.match(results,/scienceAvailable\)\&\&selected/);
   assert.match(worker,/function jobArtifacts\(\)/);
   assert.match(worker,/function checkedScienceFile\(/);
+});
+
+test('selected DIA files use a vertically scrollable semantic table beneath configuration cards',()=>{
+  const gridEnd=app.indexOf('<section className="work-card raw-files-card"');
+  assert.ok(gridEnd>app.indexOf('data-tour="analysis-settings"'));
+  assert.ok(gridEnd<app.indexOf('data-tour="analysis-scientific"'));
+  const section=app.slice(gridEnd,app.indexOf('data-tour="analysis-scientific"',gridEnd));
+  assert.match(section,/className="raw-file-table-scroll" role="region" tabIndex=\{0\}/);
+  assert.match(section,/<table className="raw-file-table"/);
+  assert.match(section,/<thead><tr>/);
+  assert.match(section,/<th scope="col">Filename<\/th>/);
+  assert.match(section,/<th scope="col">Folder<\/th>/);
+  assert.match(section,/<th scope="col">Input type<\/th>/);
+  assert.match(section,/<tbody>\{config\.rawFiles\.map/);
+  assert.match(section,/title=\{path\}/);
+  assert.match(section,/aria-label=\{`Remove \$\{path\}`\}/);
+  assert.match(section,/set\('rawFiles',\[\]\)/);
+  assert.doesNotMatch(section,/raw-file-strip|raw-file-tile/);
+  assert.match(css,/\.raw-file-table-scroll\{max-height:280px;max-width:100%;min-width:0;overflow:auto/);
+  assert.match(css,/\.raw-file-table th\{position:sticky;top:0/);
+  assert.match(css,/\.raw-file-table\{width:100%;min-width:650px/);
 });

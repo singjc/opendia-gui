@@ -689,16 +689,24 @@ export default function App() {
           </div>
         </div>
         {config.rawFiles.length>0&&<section className="work-card raw-files-card" aria-label="Selected DIA inputs">
-          <div className="raw-file-summary"><div><strong>{config.rawFiles.length} DIA input{config.rawFiles.length===1?'':'s'} selected</strong><span>Scroll horizontally to review files. Paths remain unchanged for OpenDIA.</span></div>
+          <div className="raw-file-summary"><div><strong>{config.rawFiles.length} DIA input{config.rawFiles.length===1?'':'s'} selected</strong><span>Review selected files below. The complete paths are retained for OpenDIA.</span></div>
             <button type="button" className="button secondary small-btn" disabled={running} onClick={()=>set('rawFiles',[])}>Remove all</button></div>
-          <div className="raw-file-strip" role="region" tabIndex={0} aria-label={`Selected raw input paths (${config.rawFiles.length}), horizontally scrollable`}>
-            {config.rawFiles.map(path=>{
-              const format=detectFormat(path,'raw');
-              return <div className="file-item raw-file-tile" key={path}>
-                <FileArchive size={17}/><div><strong title={path}>{path.split(/[\\/]/).pop()}</strong><span title={path}>{path}</span>{format&&<em>{format.handling==='direct'?'Direct input':`Prepare: ${format.handling.replaceAll('_',' ')}`}</em>}</div>
-                <button className="icon-button" type="button" title="Remove input" aria-label={`Remove ${path}`} disabled={running} onClick={()=>setConfig(previous=>({...previous,rawFiles:previous.rawFiles.filter(x=>x!==path)}))}><X size={17}/></button>
-              </div>;
-            })}
+          <div className="raw-file-table-scroll" role="region" tabIndex={0} aria-label={`Selected DIA input files (${config.rawFiles.length}), vertically scrollable`}>
+            <table className="raw-file-table" aria-label="Selected DIA input file list">
+              <thead><tr><th scope="col">#</th><th scope="col">Filename</th><th scope="col">Folder</th><th scope="col">Input type</th><th scope="col">Action</th></tr></thead>
+              <tbody>{config.rawFiles.map((path,index)=>{
+                const format=detectFormat(path,'raw');
+                const basename=path.split(/[\\/]/).pop()||path;
+                const folder=path.slice(0,Math.max(0,path.length-basename.length)).replace(/[\\/]$/,'')||'—';
+                return <tr key={path}>
+                  <td className="raw-file-row-number">{index+1}</td>
+                  <td><div className="raw-file-name"><FileArchive size={16}/><strong title={path}>{basename}</strong></div></td>
+                  <td className="raw-file-folder" title={folder}>{folder}</td>
+                  <td className="raw-file-kind">{format?(format.handling==='direct'?'Direct input':`Prepare: ${format.handling.replaceAll('_',' ')}`):'Unrecognised'}</td>
+                  <td className="raw-file-action"><button className="icon-button" type="button" title="Remove input" aria-label={`Remove ${path}`} disabled={running} onClick={()=>setConfig(previous=>({...previous,rawFiles:previous.rawFiles.filter(x=>x!==path)}))}><X size={17}/></button></td>
+                </tr>;
+              })}</tbody>
+            </table>
           </div>
         </section>}
         <section className="work-card below-card" data-tour="analysis-scientific"><button className="expander" type="button" aria-expanded={showCommon} onClick={()=>setShowCommon(!showCommon)}>

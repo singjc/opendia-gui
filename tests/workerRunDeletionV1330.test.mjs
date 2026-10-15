@@ -69,8 +69,8 @@ test('layout and destructive History actions remain separate and bounded',()=>{
   const gridEnd=app.indexOf('<section className="work-card raw-files-card"');
   assert.ok(gridEnd>app.indexOf('data-tour="analysis-settings"'));
   assert.ok(gridEnd<app.indexOf('data-tour="analysis-scientific"'));
-  assert.match(app,/raw-file-strip/);
-  assert.match(css,/\.raw-file-strip\{display:flex;gap:10px;overflow-x:auto/);
+  assert.match(app,/raw-file-table-scroll/);
+  assert.match(css,/\.raw-file-table-scroll\{max-height:280px;max-width:100%;min-width:0;overflow:auto/);
   assert.match(app,/>Remove from History<\/button>/);
   assert.match(app,/> Delete files…<\/button>/);
   assert.match(app,/role="alertdialog" aria-modal="true"/);

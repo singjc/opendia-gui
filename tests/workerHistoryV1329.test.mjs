@@ -71,8 +71,8 @@ test('source contracts: filename display is basename-only but the selected raw f
   const app=readFileSync('src/App.tsx','utf8');
   const css=readFileSync('src/styles.css','utf8');
   assert.match(app,/raw-file-summary/);
-  assert.match(app,/raw-file-strip/);
-  assert.match(css,/\.raw-file-strip\{display:flex;gap:10px;overflow-x:auto/);
+  assert.match(app,/raw-file-table-scroll/);
+  assert.match(css,/\.raw-file-table-scroll\{max-height:280px;max-width:100%;min-width:0;overflow:auto/);
 });
 
 test('score QC reuses an existing valid indexed source and worker bounds long reads',()=>{

@@ -424,19 +424,34 @@ button.qc-bar-row:hover,button.qc-bar-row.selected{background:#eaf4fc;border-rad
 /* A lone XIC should reveal its shared legend without hidden internal scrolling. */
 .linked-trace-body.is-single{height:auto;max-height:none;min-height:0;resize:none;overflow:visible}
 
-/* v13.30: equal-height configuration cards; full-width horizontal input rail below them. */
+/* v13.30.2: matching-height configuration cards; bounded vertical input table below them. */
 @media(min-width:1141px){.content-columns{align-items:stretch}}
 .raw-files-card{margin-top:15px;padding:15px 20px 18px;min-width:0}
 .raw-file-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;color:#405870;font-size:11px;margin-bottom:11px}
 .raw-file-summary strong,.raw-file-summary span{display:block}
 .raw-file-summary span{font-size:10px;color:#738499;margin-top:4px}
-.raw-file-strip{display:flex;gap:10px;overflow-x:auto;overflow-y:hidden;min-width:0;padding:2px 2px 12px;overscroll-behavior-x:contain;scrollbar-gutter:stable}
-.raw-file-strip:focus-visible{outline:2px solid #4087c8;outline-offset:2px;border-radius:7px}
-.raw-file-tile{flex:0 0 270px;width:270px;min-width:0;align-items:flex-start;gap:8px;padding:11px}
-.raw-file-tile>div{flex:1 1 0;min-width:0}
-.raw-file-tile strong,.raw-file-tile span,.raw-file-tile em{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.raw-file-tile .icon-button{flex:none}
-@media(max-width:680px){.raw-files-card{padding:14px}.raw-file-tile{flex-basis:230px;width:230px}.raw-file-summary{align-items:flex-start}}
+.raw-file-table-scroll{max-height:280px;max-width:100%;min-width:0;overflow:auto;overscroll-behavior:contain;border:1px solid #e2eaf2;border-radius:9px;scrollbar-gutter:stable}
+.raw-file-table-scroll:focus-visible{outline:2px solid #4087c8;outline-offset:2px}
+.raw-file-table{width:100%;min-width:650px;border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:11px;text-align:left}
+.raw-file-table th{position:sticky;top:0;z-index:1;background:#f0f5fa;color:#395570;padding:10px 12px;border-bottom:1px solid #d9e5f0;font-size:10px;font-weight:700}
+.raw-file-table th:nth-child(1){width:44px}
+.raw-file-table th:nth-child(2){width:33%}
+.raw-file-table th:nth-child(4){width:140px}
+.raw-file-table th:nth-child(5){width:66px;text-align:center}
+.raw-file-table td{padding:8px 12px;border-bottom:1px solid #e9eff5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#40556b}
+.raw-file-table tbody tr:last-child td{border-bottom:0}
+.raw-file-table tbody tr:nth-child(even){background:#f8fbfe}
+.raw-file-table tbody tr:hover{background:#edf6ff}
+.raw-file-row-number{font-variant-numeric:tabular-nums;color:#8090a3!important}
+.raw-file-name{display:flex;align-items:center;gap:8px;min-width:0}
+.raw-file-name svg{flex:none;color:#4488c2}
+.raw-file-name strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#263a50;font-size:11px}
+.raw-file-folder{color:#6d8095!important}
+.raw-file-kind{color:#4c718d!important}
+.raw-file-action{text-align:center}
+.raw-file-action .icon-button{padding:5px;border-radius:6px}
+.raw-file-action .icon-button:hover{background:#fce9e7;color:#9c3730}
+@media(max-width:680px){.raw-files-card{padding:14px}.raw-file-summary{align-items:flex-start}.raw-file-table-scroll{max-height:248px}}
 .history-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .history-details{padding:8px 16px 12px 31px;border-bottom:1px solid #edf1f5;font-size:11px;color:#596f84}
 .history-details summary{cursor:pointer;font-weight:600}

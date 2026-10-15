@@ -157,6 +157,16 @@ try {
   const navResult=await cdp.send('Page.navigate',{url}); debug('navigation result',JSON.stringify(navResult));
   if(navResult.errorText) throw new Error(`Chromium navigation failed: ${navResult.errorText}`);
   debug('navigated',await cdp.evaluate('location.href'),JSON.stringify((await cdp.evaluate('document.body?.innerText'))?.slice(0,500)));
+  async function clickButton(label) {
+    const expr = `(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent?.trim()===${JSON.stringify(label)});if(!b)return false;b.click();return true;})()`;
+    if (!await cdp.evaluate(expr)) throw new Error(`Missing button: ${label}`);
+  }
+  // The installed application starts on Analysis in both Tauri and browser mode.
+  // This harness self-test has its own static Results fixture, so check real startup only for the Vite app.
+  if (!selfTest) {
+    await until(async()=>await cdp.evaluate(`document.body?.innerText?.includes('New analysis')`),'Analysis startup page');
+    await clickButton('Results');
+  }
   await until(async()=>await cdp.evaluate(`document.body?.innerText?.includes('Identification and quantification QC')`),'Results page rendering');
   // Verify the actual Results privacy banner, not a parent element's innerText.
   // The same predicate has a runnable regression test using the user's DOM snapshot.
@@ -174,10 +184,6 @@ try {
     throw new Error(`${error.message}. Rendered Results snapshot: ${JSON.stringify(rendered)}. Rebuild with npm run build if the served bundle is stale.`);
   }
 
-  async function clickButton(label) {
-    const expr = `(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent?.trim()===${JSON.stringify(label)});if(!b)return false;b.click();return true;})()`;
-    if (!await cdp.evaluate(expr)) throw new Error(`Missing button: ${label}`);
-  }
   // The production browser Results UI must not offer fabricated demonstration data.
   if (await cdp.evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent?.trim()==='Load synthetic example')`))
     throw new Error('Synthetic Results button must not be exposed in the browser workspace');

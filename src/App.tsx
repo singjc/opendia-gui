@@ -144,7 +144,8 @@ function HelpBrowser({executable, onClose, onInsert}: {executable: string; onClo
 }
 
 export default function App() {
-  const [workspace,setWorkspace] = useState<Workspace>(isDesktop ? 'Analysis' : 'Results');
+  // Start in Analysis in both Tauri and localhost browser; explicit Results/History actions still navigate normally.
+  const [workspace,setWorkspace] = useState<Workspace>('Analysis');
   const [tourMode,setTourMode] = useState<'tab'|'all'|null>(null);
   const [tourTab,setTourTab] = useState<Workspace>('Analysis');
   const tourSteps = useMemo(()=>tourMode==='all'?fullTour():tourFor(tourTab),[tourMode,tourTab]);

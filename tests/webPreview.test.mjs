@@ -17,6 +17,16 @@ test('browser preview never advertises native execution or local installer capab
   assert.equal(platformCapabilities(true).nativeAnalysis,true);
 });
 
+test('desktop and localhost browser start on Analysis; preview smoke explicitly visits Results',()=>{
+  const app=source('src/App.tsx');
+  const smoke=source('scripts/smoke-web-preview.mjs');
+  assert.match(app,/const \[workspace,setWorkspace\] = useState<Workspace>\('Analysis'\)/);
+  assert.doesNotMatch(app,/isDesktop\s*\?\s*'Analysis'\s*:\s*'Results'/);
+  assert.match(smoke,/Analysis startup page/);
+  assert.match(smoke,/if \(!selfTest\) \{[\s\S]*?await clickButton\('Results'\)/);
+  assert.match(app,/setResultSelectionNonce\(value=>value\+1\);setWorkspace\('Results'\)/);
+});
+
 test('synthetic preview uses the actual Results parser and exact decimal feature IDs',async()=>{
   const rows=await readResults(new Blob([exampleResultsTsv()]));
   assert.match(EXAMPLE_RESULTS_NAME,/SYNTHETIC/);

@@ -81,6 +81,7 @@ test('score QC reuses an existing valid indexed source and worker bounds long re
   assert.match(scoring,/fn score_qc_from_cached_index\(/);
   assert.match(scoring,/version != SCORE_INDEX_VERSION/);
   assert.match(scoring,/if let Some\(qc\) = score_qc_from_cached_index/);
-  assert.match(worker,/activeScience>=1/);
+  assert.match(worker,/activeScoring===0&&activeScience<2/);
+  assert.match(worker,/command!==\'read_linked_traces\'\)activeScoring\+\+/);
   assert.match(worker,/10\*60\*1000/);
 });

@@ -7,7 +7,7 @@ import {save} from '@tauri-apps/plugin-dialog';
 import type {FeaturePeak} from './traceLink.ts';
 import {inspectNearest,nearestScreenPoint,restrictView} from './traceMath.ts';
 
-export type Trace={label:string;precursorId:number|null;transitionId:number|null;x:number[];y:number[]};
+export type Trace={label:string;precursorId:string|null;transitionId:string|null;x:number[];y:number[]};
 export type TraceResponse={traces:Trace[];matchedRows:number;skippedRows:number;kind:string};
 export type LegendControls={keys:string[];hidden:string[];focused:string|null;hovered:string|null;toggle:(key:string)=>void;focus:(key:string)=>void;hover:(key:string|null)=>void};
 export function traceKeys(traces:Trace[]):string[]{return [...new Set(traces.map(t=>ionLabel(t.label)))];}
@@ -32,11 +32,13 @@ export function ionLabel(full:string):string {
 }
 const COLORS=['#247db6','#e18b24','#319976','#a96dae','#d65b73','#5976c6','#157faa','#d3a047','#359b81','#a574af','#5b6a91','#dd6843'];
 const LEFT=122, RIGHT=884, TOP=24, WIDTH=RIGHT-LEFT;
-type Bounds={min:number;max:number};
+export type TraceBounds={min:number;max:number};
+type Bounds=TraceBounds;
+export type SharedTraceAxis={domain:TraceBounds;view:TraceBounds|null;onChange:(view:TraceBounds|null)=>void};
 const clamp=(v:number,min:number,max:number)=>Math.max(min,Math.min(max,v));
 const coord=(value:number)=>Number.isFinite(value) ? Number(value.toPrecision(6)).toLocaleString(undefined,{maximumFractionDigits:6}) : '—';
 const intensity=(value:number)=>value>=1e5?value.toExponential(2):value<1?coord(value):Math.round(value).toLocaleString();
-export default function TracePlot({result,compact=false,legend,title,peak}:{result:TraceResponse;compact?:boolean;legend?:LegendControls;title?:string;peak?:FeaturePeak|null}){
+export default function TracePlot({result,compact=false,legend,title,peak,sharedX,exportName,relativeIntensity=false,colorKeys}:{result:TraceResponse;compact?:boolean;legend?:LegendControls;title?:string;peak?:FeaturePeak|null;sharedX?:SharedTraceAxis;exportName?:string;relativeIntensity?:boolean;colorKeys?:string[]}){
   const traces=result.traces;
   const BOTTOM=compact?458:341;
   const HEIGHT=BOTTOM-TOP;
@@ -61,14 +63,16 @@ export default function TracePlot({result,compact=false,legend,title,peak}:{resu
     return {min,max};
   },[traces]);
   useEffect(()=>{setView(null);setHidden([]);setFocus(null);setCursor(null);setBox(null);},[result]);
-  const keys=legend?.keys??traceKeys(traces);
+  const keys=colorKeys??legend?.keys??traceKeys(traces);
   const activeHidden=legend?.hidden??hidden.map(i=>ionLabel(traces[i]?.label??''));
   const activeHighlight=legend?(legend.hovered??legend.focused):hoverLegend!==null?ionLabel(traces[hoverLegend]?.label??''):focus!==null?ionLabel(traces[focus]?.label??''):null;
   const ownLegend:LegendControls={keys,hidden:activeHidden,focused:focus===null?null:ionLabel(traces[focus]?.label??''),hovered:hoverLegend===null?null:ionLabel(traces[hoverLegend]?.label??''),
     toggle:(key)=>setHidden(old=>{const indices=traces.flatMap((t,i)=>ionLabel(t.label)===key?[i]:[]);return indices.every(i=>old.includes(i))?old.filter(i=>!indices.includes(i)):[...new Set([...old,...indices])];}),
     focus:(key)=>setFocus(old=>old!==null&&ionLabel(traces[old]?.label??'')===key?null:traces.findIndex(t=>ionLabel(t.label)===key)),
     hover:(key)=>setHoverLegend(key===null?null:traces.findIndex(t=>ionLabel(t.label)===key))};
-  const current=view??full;
+  const current=sharedX?(sharedX.view??sharedX.domain):(view??full);
+  const domain=sharedX?.domain??full;
+  const updateView=(next:Bounds|null)=>{if(sharedX)sharedX.onChange(next);else setView(next);};
   const span=Math.max(1e-12,current.max-current.min);
   const visible=useMemo(()=>traces.map((t,i)=>({...t,index:i})).filter(t=>!activeHidden.includes(ionLabel(t.label))),[traces,activeHidden.join('\u0000')]);
   const yMax=useMemo(()=>{
@@ -111,7 +115,7 @@ export default function TracePlot({result,compact=false,legend,title,peak}:{resu
     return {trace,index:trace.index,x:nearest.x,y:nearest.y};
   },[cursor,visible,highlighted,current.min,current.max,yMax]);
   function zoom(factor:number,centre=(current.min+current.max)/2){
-    setView(restrictView({min:centre-(centre-current.min)*factor,max:centre+(current.max-centre)*factor},full));
+    updateView(restrictView({min:centre-(centre-current.min)*factor,max:centre+(current.max-centre)*factor},domain));
   }
   function pointerPosition(e:PointerEvent<SVGSVGElement>){
     const rect=svg.current?.getBoundingClientRect();
@@ -134,7 +138,7 @@ export default function TracePlot({result,compact=false,legend,title,peak}:{resu
       const delta=(e.clientX-drag.current.start)*900/rect.width/WIDTH;
       const bounds=drag.current.bounds;
       const distance=(bounds.max-bounds.min)*delta;
-      setView(restrictView({min:bounds.min-distance,max:bounds.max-distance},full));
+      updateView(restrictView({min:bounds.min-distance,max:bounds.max-distance},domain));
     } else {const screen=pointerPosition(e);setCursor({x:eventX(e),y:Math.max(0,(BOTTOM-screen.y)*yMax/HEIGHT),px:screen.x,py:screen.y});}
   }
   const zoomLatest=useRef(zoom);
@@ -180,7 +184,8 @@ export default function TracePlot({result,compact=false,legend,title,peak}:{resu
       clone.insertBefore(style,clone.firstChild);
       const data=new XMLSerializer().serializeToString(clone);
       const blob=new Blob([data],{type:'image/svg+xml;charset=utf-8'});
-      const file=`opendia-${result.kind}-visible.${format}`;
+      const suffix=exportName?exportName.replace(/[^a-zA-Z0-9._-]/g,'_').slice(0,96):'visible';
+      const file=`opendia-${result.kind}-${suffix}.${format}`;
       async function writeExport(content:Blob){
         if(isTauri()){
           const path=await save({title:`Save ${result.kind.toUpperCase()} plot as ${format.toUpperCase()}`,defaultPath:file,
@@ -211,6 +216,7 @@ export default function TracePlot({result,compact=false,legend,title,peak}:{resu
   }
 
   const axis=result.kind==='xic'?'Retention time (s)':'Ion mobility (1/K₀)';
+  const valueLabel=relativeIntensity?'Relative intensity (%)':'Intensity';
   return <section className="trace-figure">
     <div className="trace-figure-head"><div><h3>{!title&&<Activity size={17}/>} {title??(result.kind==='xic'?'Extracted ion chromatograms':'Ion mobilograms')}</h3></div>
       <div className="trace-chart-actions" aria-label="Chart navigation">
@@ -219,16 +225,16 @@ export default function TracePlot({result,compact=false,legend,title,peak}:{resu
         <button type="button" title="Drag a box to zoom" aria-label="Box zoom mode" aria-pressed={boxMode} className={boxMode?'active':''} onClick={()=>{setBoxMode(v=>!v);setBox(null);}}><ScanSearch size={16}/></button>
         <button type="button" title="Save visible plot as SVG" aria-label="Save SVG" onClick={()=>void savePlot('svg')}><Download size={16}/> SVG</button>
         <button type="button" title="Save visible plot as PNG" aria-label="Save PNG" onClick={()=>void savePlot('png')}><Download size={16}/> PNG</button>
-        <button type="button" title="Reset axes" aria-label="Reset axes" onClick={()=>setView(null)}><RotateCcw size={16}/></button>
+        <button type="button" title="Reset axes" aria-label="Reset axes" onClick={()=>updateView(null)}><RotateCcw size={16}/></button>
       </div>
     </div>
     {traces.length>0?<>
-      <svg ref={svg} viewBox={`0 0 900 ${viewHeight}`} className={`trace-plot ${boxMode?'is-box-mode':''}`} role="img" aria-label={`${axis}, intensity. Wheel to zoom; drag to ${boxMode?'select a zoom rectangle':'pan'}.`}
+      <svg ref={svg} viewBox={`0 0 900 ${viewHeight}`} className={`trace-plot ${boxMode?'is-box-mode':''}`} role="img" aria-label={`${axis}, ${valueLabel}. Wheel to zoom; drag to ${boxMode?'select a zoom rectangle':'pan'}.`}
         onPointerDown={e=>{if(e.button!==0)return;drag.current={start:e.clientX,bounds:{...current},mode:boxMode?'box':'pan',origin:eventX(e)};if(boxMode)setBox({a:eventX(e),b:eventX(e)});svg.current?.setPointerCapture(e.pointerId);}}
         onPointerUp={e=>{
           if(drag.current?.mode==='box'){
             const end=eventX(e),low=Math.min(drag.current.origin,end),high=Math.max(drag.current.origin,end);
-            if(high-low>span*0.005) setView(restrictView({min:low,max:high},full));
+            if(high-low>span*0.005) updateView(restrictView({min:low,max:high},domain));
           }
           setBox(null);drag.current=null;if(svg.current?.hasPointerCapture(e.pointerId))svg.current.releasePointerCapture(e.pointerId);
         }}
@@ -236,14 +242,14 @@ export default function TracePlot({result,compact=false,legend,title,peak}:{resu
         <defs><clipPath id={clipId}><rect x={LEFT} y={TOP} width={WIDTH} height={HEIGHT}/></clipPath></defs>
         {[0,1,2,3,4].map(i=>{
           const y=BOTTOM-HEIGHT*i/4;
-          return <g key={`y-${i}`}><line x1={LEFT} x2={RIGHT} y1={y} y2={y} stroke="#e6edf4"/><text x={LEFT-10} y={y+4} textAnchor="end" className="trace-axis-tick">{intensity(i*yMax/4)}</text></g>;
+          return <g key={`y-${i}`}><line x1={LEFT} x2={RIGHT} y1={y} y2={y} stroke="#e6edf4"/><text x={LEFT-10} y={y+4} textAnchor="end" className="trace-axis-tick">{relativeIntensity?`${coord(i*yMax/4)}%`:intensity(i*yMax/4)}</text></g>;
         })}
         {[0,1,2,3,4,5].map(i=>{
           const x=LEFT+WIDTH*i/5;
           return <g key={`x-${i}`}><line x1={x} x2={x} y1={TOP} y2={BOTTOM} stroke="#e6edf4" strokeDasharray="3 5"/><text x={x} y={BOTTOM+18} textAnchor="middle" className="trace-axis-tick">{coord(current.min+span*i/5)}</text></g>;
         })}
         <line x1={LEFT} x2={LEFT} y1={TOP} y2={BOTTOM} stroke="#889eb1"/><line x1={LEFT} x2={RIGHT} y1={BOTTOM} y2={BOTTOM} stroke="#889eb1"/>
-        <text transform={`translate(22 ${TOP+HEIGHT/2}) rotate(-90)`} className="trace-axis-label" textAnchor="middle">Intensity</text>
+        <text transform={`translate(22 ${TOP+HEIGHT/2}) rotate(-90)`} className="trace-axis-label" textAnchor="middle">{valueLabel}</text>
         <text x={(LEFT+RIGHT)/2} y={viewHeight-7} textAnchor="middle" className="trace-axis-label">{axis}</text>
         <g clipPath={`url(#${clipId})`}>
           {peak&&<g aria-label={`Scored feature ${result.kind==='xic'?'RT':'IM'} boundaries`}>
@@ -264,7 +270,7 @@ export default function TracePlot({result,compact=false,legend,title,peak}:{resu
           <rect x="0" y="0" width="310" height="101" rx="6" fill="#fff" stroke="#cbd8e5" opacity="0.98"/>
           <text x="9" y="22" fontSize="19" fontWeight="600" fill="#324b64">{observation?ionLabel(observation.trace.label).slice(0,43):'Cursor position'}</text>
           <text x="9" y="44" fontSize="17" fill="#47627a">{axis}: {coord(observation?.x??cursor.x)}</text>
-          <text x="9" y="65" fontSize="17" fill="#47627a">Intensity: {intensity(observation?.y??cursor.y)}</text>
+          <text x="9" y="65" fontSize="17" fill="#47627a">{valueLabel}: {relativeIntensity?`${coord(observation?.y??cursor.y)}%`:intensity(observation?.y??cursor.y)}</text>
           <text x="9" y="88" fontSize="15" fill="#47627a">{observation?`Precursor: ${observation.trace.precursorId??'—'} · Transition: ${observation.trace.transitionId??'MS1'}`:'No measured point within cursor tolerance'}</text>
         </g>}
       </svg>

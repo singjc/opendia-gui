@@ -278,3 +278,51 @@ filters while vertically scrolling, with ordinary horizontal table scrolling.
 ## v13.33 — Smooth virtual feature-table scrolling
 
 The scored rank-1 and worker-indexed exported TSV tables keep a fetched row window visible while a neighbouring window is prefetched. Requests start before the visible viewport reaches the end of the cached window. Dragging directly to an uncached position shows a temporary labelled loading placeholder instead of an empty white table; source rows are never fabricated and stale sort/filter windows are never displayed. Requests remain bounded (200 scored rows, 96 TSV rows), and sticky column labels and column filters stay in place. This changes only GUI paging; underlying OpenMS scoring and XIC/XIM readers are unchanged.
+
+### Multi-run XIC comparison (v13.34A)
+
+In Results, select a scored or exported precursor and open **Selected feature · chromatograms & mobilograms**. If the current analysis output contains multiple distinct `.xic` run files, choose **Compare runs**. The grid reads the *same precursor* in each selected run using the existing native Parquet/Numpress reader, with two requests scheduled at a time and a common measured RT zoom/pan range. The checkboxes choose which saved XIC files to inspect; each panel reports absent/ambiguous/unmatched traces instead of inferring a peak. Colours label fragment ions consistently across panels, while Y axes are independently scaled absolute intensities (not normalized). The selected run's scored feature boundaries can be shown only for that selected feature; no boundary/feature ID is borrowed for another run. XIMs remain in Single run mode. SVG and PNG export filenames for comparison include the run key.
+
+The run list comes from saved XIC artifacts in the selected output directory, *not* a pooled library or independently proven cross-run identification list. Filename-stem matching produces candidates; Rust separately checks exact SOURCE_FILE/RUN_ID and precursor identity in each Parquet file. Runs with different saved precursor IDs, or without a matching identity, display a no-match status. Multi-run q-value or aligned-retention-time inference is not performed. The protocol is unchanged (31); rebuild the frontend and, because v13.34A extends the Rust reader IPC to carry exact 64-bit precursor IDs as text, rebuild `opendia-science` and desktop Rust binaries before testing.
+
+### Multi-run XIC scored peak boundaries (v13.34B)
+
+The Results multi-run XIC grid can draw a *different stored feature RT interval per run*
+when an OSW/OSWPQ scoring source is selected. The GUI requests a bounded exact
+precursor-ID window from the existing source-keyed scored index and matches
+scored rows to saved XIC runs by canonical run basename. Only one unambiguous
+rank-1 feature with finite, ordered stored RT limits enables shading. The
+selected run retains its selected feature identity and boundaries. Other runs
+without a trustworthy match still display their measured XIC, with the reason
+why their scored region is unavailable. If more than 200 candidates belong to
+the same precursor, the incomplete candidate page is not used to infer peak
+boundaries. No new scoring or chromatogram extraction is performed. A separate
+scored workflow per run or a missing indexed precursor ID can leave some runs
+unshaded; consolidate the scoring source or implement an explicitly scoped
+multi-source lookup only if needed.
+
+### v13.34C — Overlay, intensity display and larger multi-run cohorts
+
+In **Compare runs**, choose **Small multiples** (measured XICs with their own
+per-run scored peak boundaries) or **Overlay** (one selected fragment ion over
+chosen acquisition runs). The overlay draws each measured source trace as-is,
+colours it by run, and retains multiple source rows with the same ion label;
+these rows are not summed or averaged. Per-run peak-boundary shading remains in
+small multiples because an overlay does not have one common scored feature.
+
+**Absolute intensity** (default) preserves native stored intensities.
+**Relative intensity (%)** is display-only: each small-multiple plot is scaled
+to the maximum measured ion intensity in that run; in Overlay, only the
+selected fragment's measured traces set each run's 100% reference. Neither
+mode modifies saved arrays, identification scores, normalization results,
+retention times, or the OpenDIA engine.
+
+When **more than ten runs are selected**, the GUI shows ten run panels per page
+in a vertically scrollable stack, and the run chooser becomes a searchable
+collapsible list. The run count is not capped; only the visible page's XICs are
+requested, and page changes free the previously mounted plots. Runs absent
+from the current output directory cannot be fetched automatically. The native
+science worker allows **two `read_linked_traces` processes concurrently** but
+continues running expensive scoring/index queries exclusively and keeps its
+existing FIFO queue, timeout, memory, output-size and path authorization rules.
+The selected-run XIM remains a Single run feature.

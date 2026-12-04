@@ -14,7 +14,7 @@ const LIMIT = 10_000;
 const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 const metadata = new Set(['protein','proteinid','proteinname','peptide','peptideid','modifiedsequence',
   'fullpeptidename','sequence','charge','precursor','precursorid','gene','geneid','transitiongroupid',
-  'id','rowid','feature','featureid']);
+  'id','rowid','feature','featureid','unmodifiedsequence','proteins','genes','proteingroup']);
 
 export async function readMatrix(file: Blob, level: MatrixLevel): Promise<MatrixQC> {
   if (file.size > 4 * 1024 ** 3) throw new Error('Matrix exceeds the 4 GiB streaming reader limit.');

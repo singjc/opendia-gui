@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { detectFormat, parsePaths, checkInputSelection } from '../src/formats.ts';
-import { splitArgs, validateAdvanced, buildArgs } from '../src/command.ts';
+import { splitArgs, validateAdvanced, buildArgs, DEFAULT_CONFIG } from '../src/command.ts';
 
 test('compound suffixes and case-insensitive detection', () => {
   assert.equal(detectFormat('/data/run.mzML.gz', 'raw')?.handling, 'gunzip');
@@ -11,7 +11,8 @@ test('compound suffixes and case-insensitive detection', () => {
   assert.equal(detectFormat('DB.FAS', 'reference')?.handling, 'copy_to_fasta');
   assert.equal(detectFormat('db.fasta', 'reference')?.handling, 'direct');
   assert.equal(detectFormat('library.pqp', 'reference')?.suffix, '.pqp');
-  assert.equal(detectFormat('library.tsv', 'reference')?.suffix, '.tsv');
+  assert.equal(detectFormat('library.parquet', 'reference')?.suffix, '.parquet');
+  assert.equal(detectFormat('library.tsv', 'reference'), undefined);
   assert.equal(detectFormat('file.zip', 'raw'), undefined);
   assert.equal(detectFormat('library.tsv', 'raw'), undefined);
 });
@@ -26,26 +27,20 @@ test('advanced argument parser supports quotes and rejects managed overrides', (
   assert.deepEqual(splitArgs('-threads 2 -label "one two" -flag'), ['-threads','2','-label','one two','-flag']);
   assert.throws(() => splitArgs('-label "broken'), /unmatched/);
   assert.throws(() => validateAdvanced(splitArgs('-out_dir /tmp')), /managed/);
-  assert.throws(() => validateAdvanced(splitArgs('-tr=foo')), /managed/);
+  assert.throws(() => validateAdvanced(splitArgs('-lib=foo')), /managed/);
   assert.throws(() => validateAdvanced(splitArgs('-threads 8')), /managed/);
-  assert.doesNotThrow(() => validateAdvanced(splitArgs('-TargetedDataExtraction:write_debug_files true')));
+  assert.doesNotThrow(() => validateAdvanced(splitArgs('-extraction:spectrum_cache_dir /fast')));
 });
 
 test('buildArgs makes an argument vector rather than a shell command', () => {
-  const args = buildArgs({
+  const args = buildArgs({...DEFAULT_CONFIG,
     executable: '/some path/OpenDIA', rawFiles: ['/raw/run 1.mzML', '/raw/run2.raw'],
-    reference: '/db/human.fasta', outputDir: '/output folder', libraryMode: 'auto',
-    workingFormat: 'sqlite', ionMobility: 'auto', threads: null,
-    keepIntermediates: false, extraArgs: '-TargetedDataExtraction:write_debug_files true',
-    rtWindow: 600, ms1MzWindow: 20, ms2MzWindow: 20, ms1MzUnit: 'ppm', ms2MzUnit: 'ppm', maxConcurrentSwaths: 1,
-    writeChromatograms: true, writeMobilograms: false, resultFormat: 'tsv',
-    predictionNce: null, instrumentIndex: null
+    reference: '/db/human.fasta', outputDir: '/output folder', extraArgs: '-extraction:max_peaks 3',
   });
-  assert.deepEqual(args.slice(0, 5), ['-in', '/raw/run 1.mzML', '/raw/run2.raw', '-tr', '/db/human.fasta']);
+  assert.deepEqual(args.slice(0, 5), ['-in', '/raw/run 1.mzML', '/raw/run2.raw', '-fasta', '/db/human.fasta']);
   assert.ok(args.includes('/output folder'));
   assert.ok(!args.includes('-threads'));
-  assert.ok(args.includes('-TargetedDataExtraction:write_chromatograms'));
-  assert.ok(args.includes('-TargetedDataExtraction:maxConcurrentSwaths'));
+  assert.deepEqual(args.slice(-2), ['-extraction:max_peaks', '3']);
 });
 
 

@@ -43,7 +43,7 @@ test('comparison view keeps native identity checks and bounded paged loading',()
   assert.match(worker,/activeScience<2/);
   assert.match(worker,/activeScoring===0/);
   assert.match(worker,/waitingScience\.length===0&&canStartScience\(command\)/);
-  assert.match(worker,/if\(command!=='read_linked_traces'\)activeScoring--/);
+  assert.match(worker,/if\(!LIGHT_SCIENCE\.has\(command\)\)activeScoring--/);
 });
 
 test('localhost allows two XIC reads concurrently but keeps scoring reads exclusive',async()=>{

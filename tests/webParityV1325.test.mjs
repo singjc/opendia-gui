@@ -1,14 +1,14 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {buildArgs} from '../src/command.ts';
+import {buildArgs,DEFAULT_CONFIG} from '../src/command.ts';
 import {helpDefaultArgument} from '../src/help.ts';
 
-const base={executable:'/bin/opendia',rawFiles:['/data/run.mzML'],reference:'/data/a.pqp',outputDir:'/jobs/run',libraryMode:'prepared_pqp',workingFormat:'sqlite',ionMobility:'auto',threads:1,keepIntermediates:true,extraArgs:'',rtWindow:null,ms1MzWindow:null,ms2MzWindow:null,ms1MzUnit:'ppm',ms2MzUnit:'ppm',maxConcurrentSwaths:null,writeChromatograms:true,writeMobilograms:true,resultFormat:'tsv',predictionNce:null,instrumentIndex:null};
-test('four opt-in common parameters are passed to the unchanged native CLI argument path',()=>{
- const args=buildArgs({...base,readOptions:'cacheWorkingInMemory',maxRsPeakgroupQvalue:1,maxGlobalPeptideQvalue:1,maxGlobalProteinQvalue:1});
- for(const [key,value] of [['-TargetedDataExtraction:readOptions','cacheWorkingInMemory'],['-Export:results:max_rs_peakgroup_qvalue','1'],['-Export:results:max_global_peptide_qvalue','1'],['-Export:results:max_global_protein_qvalue','1']])assert.equal(args[args.indexOf(key)+1],value);
- assert.throws(()=>buildArgs({...base,maxGlobalPeptideQvalue:2}),/between 0 and 1/);
+const base={...DEFAULT_CONFIG,executable:'/bin/opendia',rawFiles:['/data/run.mzML'],reference:'/data/a.pqp',outputDir:'/jobs/run',threads:1};
+test('reporting q-value cuts are passed to the native CLI argument path',()=>{
+ const args=buildArgs({...base,reportQ:0.05,peptideQ:1,proteinQ:1});
+ for(const [key,value] of [['-report:q','0.05'],['-report:peptide_q','1'],['-report:protein_q','1']])assert.equal(args[args.indexOf(key)+1],value);
+ assert.throws(()=>buildArgs({...base,peptideQ:2}),/between 0 and 1/);
  assert.equal(args.filter(a=>a==='-out_dir').length,1);
 });
 test('help insertion requires live default rather than inventing values',()=>{

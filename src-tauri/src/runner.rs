@@ -13,48 +13,120 @@ use tokio::time::{timeout, Duration};
 
 const MAX_STAGED_BYTES: u64 = 1024 * 1024 * 1024 * 1024; // fail-closed 1 TiB input cap
 
+/// GUI settings for the rewritten OpenDIA CLI. Mirrors `src/command.ts`; unknown (legacy) fields are ignored.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct AnalysisConfig {
     executable: String,
     raw_files: Vec<String>,
     reference: String,
     output_dir: String,
-    library_mode: String,
-    working_format: String,
-    ion_mobility: String,
     threads: Option<u32>,
-    keep_intermediates: bool,
     extra_args: String,
-    #[serde(default)]
-    rt_window: Option<f64>,
-    #[serde(default)]
-    ms1_mz_window: Option<f64>,
-    #[serde(default = "default_mz_unit")]
-    ms1_mz_unit: String,
-    #[serde(default)]
-    ms2_mz_window: Option<f64>,
-    #[serde(default = "default_mz_unit")]
-    ms2_mz_unit: String,
-    #[serde(default)]
-    max_concurrent_swaths: Option<i32>,
-    #[serde(default)]
-    write_chromatograms: bool,
-    #[serde(default)]
-    write_mobilograms: bool,
-    #[serde(default = "default_results_format")]
-    result_format: String,
-    #[serde(default)]
-    prediction_nce: Option<f64>,
-    #[serde(default)]
-    instrument_index: Option<u32>,
+    scoring_library: String,
+    library_decoys: String,
+    debug_level: Option<f64>,
+    report_q: Option<f64>,
+    peptide_q: Option<f64>,
+    protein_q: Option<f64>,
+    inference_context: String,
+    output_format: String,
+    peakmaps_out: bool,
+    peakmaps_q: Option<f64>,
+    peakmaps_rt_padding: Option<f64>,
+    peakmaps_decoys: bool,
+    features_out: bool,
+    no_rt_refine: bool,
+    im_array_as_vssc: bool,
+    prefilter_pairs: Option<f64>,
+    survey_runs: Option<f64>,
+    missed_cleavages: Option<f64>,
+    min_length: Option<f64>,
+    max_length: Option<f64>,
+    min_charge: Option<f64>,
+    max_charge: Option<f64>,
+    fragments: Option<f64>,
+    fasta_instrument: String,
+    fasta_nce: Option<f64>,
+    library_im: String,
 }
 
-fn default_results_format() -> String {
-    "tsv".into()
+impl Default for AnalysisConfig {
+    fn default() -> Self {
+        Self {
+            executable: String::new(),
+            raw_files: Vec::new(),
+            reference: String::new(),
+            output_dir: String::new(),
+            threads: None,
+            extra_args: String::new(),
+            scoring_library: String::new(),
+            library_decoys: "library".into(),
+            debug_level: None,
+            report_q: None,
+            peptide_q: None,
+            protein_q: None,
+            inference_context: "run-specific".into(),
+            output_format: "tsv".into(),
+            peakmaps_out: true,
+            peakmaps_q: None,
+            peakmaps_rt_padding: None,
+            peakmaps_decoys: false,
+            features_out: false,
+            no_rt_refine: false,
+            im_array_as_vssc: false,
+            prefilter_pairs: None,
+            survey_runs: None,
+            missed_cleavages: None,
+            min_length: None,
+            max_length: None,
+            min_charge: None,
+            max_charge: None,
+            fragments: None,
+            fasta_instrument: "auto".into(),
+            fasta_nce: None,
+            library_im: "auto".into(),
+        }
+    }
 }
-fn default_mz_unit() -> String {
-    "ppm".into()
+
+/// Options written by the GUI. Advanced arguments may add others but never override these.
+const RESERVED: &[&str] = &[
+    "in", "lib", "fasta", "out_dir", "ini", "write_ini", "help", "helphelp", "version", "threads", "debug",
+    "library:scoring_lib", "library:decoys", "report:q", "report:peptide_q", "report:protein_q",
+    "report:inference_context", "report:output_format", "report:peakmaps_out", "report:peakmaps_q",
+    "report:peakmaps_rt_padding", "report:peakmaps_decoys", "report:features_out", "calibration:no_rt_refine",
+    "calibration:im_array_as_vssc", "fasta_library:prefilter_pairs", "fasta_library:survey_runs",
+    "fasta_library:missed_cleavages", "fasta_library:min_length", "fasta_library:max_length",
+    "fasta_library:min_charge", "fasta_library:max_charge", "fasta_library:fragments",
+    "fasta_library:instrument", "fasta_library:nce", "fasta_library:library_im",
+];
+
+fn is_fasta(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "fasta" | "fas" | "fa"))
+}
+
+/// (flag, value, min, max, integer)
+fn number_rules(c: &AnalysisConfig) -> [(&'static str, Option<f64>, f64, f64, bool); 15] {
+    [
+        ("report:q", c.report_q, 0.0, 1.0, false),
+        ("report:peptide_q", c.peptide_q, 0.0, 1.0, false),
+        ("report:protein_q", c.protein_q, 0.0, 1.0, false),
+        ("report:peakmaps_q", c.peakmaps_q, 0.0, 1.0, false),
+        ("report:peakmaps_rt_padding", c.peakmaps_rt_padding, 0.0, 3600.0, false),
+        ("debug", c.debug_level, 0.0, 10.0, true),
+        ("fasta_library:prefilter_pairs", c.prefilter_pairs, 0.0, 1e9, true),
+        ("fasta_library:survey_runs", c.survey_runs, 0.0, 1e6, true),
+        ("fasta_library:missed_cleavages", c.missed_cleavages, 0.0, 10.0, true),
+        ("fasta_library:min_length", c.min_length, 4.0, 100.0, true),
+        ("fasta_library:max_length", c.max_length, 4.0, 100.0, true),
+        ("fasta_library:min_charge", c.min_charge, 1.0, 10.0, true),
+        ("fasta_library:max_charge", c.max_charge, 1.0, 10.0, true),
+        ("fasta_library:fragments", c.fragments, 5.0, 99.0, true),
+        ("fasta_library:nce", c.fasta_nce, 0.0, 100.0, false),
+    ]
 }
 
 #[derive(Clone, Serialize)]
@@ -149,39 +221,13 @@ fn registry() -> Result<FormatRegistry, String> {
 fn split_advanced(text: &str) -> Result<Vec<String>, String> {
     let args = shlex::split(text).ok_or("Advanced arguments contain an unmatched quote")?;
     for arg in &args {
-        if let Some(stripped) = arg.strip_prefix('-') {
+        if let Some(stripped) = arg.strip_prefix('-').filter(|v| !v.starts_with(|c: char| c.is_ascii_digit())) {
             let key = stripped
                 .trim_start_matches('-')
                 .split('=')
                 .next()
                 .unwrap_or("");
-            if key.is_empty()
-                || matches!(
-                    key,
-                    "in" | "tr"
-                        | "out_dir"
-                        | "ini"
-                        | "write_ini"
-                        | "help"
-                        | "helphelp"
-                        | "version"
-                        | "threads"
-                        | "workflow:library_mode"
-                        | "workflow:working_format"
-                        | "workflow:keep_intermediate_files"
-                        | "TargetedDataExtraction:ion_mobility_mode"
-                        | "TargetedDataExtraction:rt_extraction_window"
-                        | "TargetedDataExtraction:mz_extraction_window"
-                        | "TargetedDataExtraction:mz_extraction_window_ms1"
-                        | "TargetedDataExtraction:mz_extraction_window_unit"
-                        | "TargetedDataExtraction:mz_extraction_window_ms1_unit"
-                        | "TargetedDataExtraction:maxConcurrentSwaths"
-                        | "TargetedDataExtraction:write_chromatograms"
-                        | "TargetedDataExtraction:write_mobilograms"
-                        | "Export:results:format"
-                        | "PeptideQueryParameters:LibraryPrediction:nce"
-                        | "PeptideQueryParameters:LibraryPrediction:instrument_index"
-                )
+            if key.is_empty() || RESERVED.contains(&key)
             {
                 return Err(format!(
                     "Advanced parameter '{arg}' is invalid or owned by the GUI"
@@ -199,45 +245,34 @@ fn validate(config: &AnalysisConfig, registry: &FormatRegistry) -> Result<Vec<St
     {
         return Err("Raw input files, a FASTA/library and an output directory are required".into());
     }
-    if !["auto", "predicted", "prepared_pqp", "transition_list"]
-        .contains(&config.library_mode.as_str())
-        || !["sqlite", "parquet"].contains(&config.working_format.as_str())
-        || !["auto", "disabled"].contains(&config.ion_mobility.as_str())
-    {
-        return Err("Invalid analysis option value".into());
-    }
-    for (name, value) in [
-        ("RT window", config.rt_window),
-        ("MS1 m/z window", config.ms1_mz_window),
-        ("MS2 m/z window", config.ms2_mz_window),
-        ("Prediction NCE", config.prediction_nce),
-    ] {
+    for (flag, value, min, max, integer) in number_rules(config) {
         if let Some(v) = value {
-            if !v.is_finite()
-                || (name == "RT window" && v != -1.0 && v <= 0.0)
-                || (name != "RT window" && v < 0.0)
-                || (name == "Prediction NCE" && v > 100.0)
-            {
-                return Err(format!("Invalid {name}"));
+            if !v.is_finite() || v < min || v > max || (integer && v.fract() != 0.0) {
+                return Err(format!("Invalid value for -{flag}"));
             }
         }
     }
-    if config
-        .max_concurrent_swaths
-        .is_some_and(|v| v != -1 && v < 1)
+    if !matches!(config.library_decoys.as_str(), "library" | "predict")
+        || !matches!(config.inference_context.as_str(), "run-specific" | "experiment-wide")
+        || !matches!(config.output_format.as_str(), "tsv" | "parquet" | "both")
+        || !matches!(
+            config.fasta_instrument.as_str(),
+            "auto" | "QE" | "Lumos" | "timsTOF" | "SciexTOF" | "ThermoTOF"
+        )
+        || !matches!(config.library_im.as_str(), "auto" | "on" | "off")
     {
-        return Err("Invalid concurrent SWATH count".into());
+        return Err("Invalid analysis option value".into());
     }
-    if config.instrument_index.is_some_and(|v| v > 7) {
-        return Err("Invalid instrument index".into());
+    if config.library_decoys == "predict" && is_fasta(Path::new(&config.reference)) {
+        return Err("Predicted decoys apply to -lib libraries, not FASTA".into());
     }
-    if !matches!(config.ms1_mz_unit.as_str(), "ppm" | "Th")
-        || !matches!(config.ms2_mz_unit.as_str(), "ppm" | "Th")
-    {
-        return Err("Invalid m/z extraction unit".into());
-    }
-    if !matches!(config.result_format.as_str(), "tsv" | "parquet") {
-        return Err("Invalid result format".into());
+    let scoring = config.scoring_library.trim();
+    if !scoring.is_empty() {
+        let path = Path::new(scoring);
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        if !path.is_absolute() || !path.is_file() || !matches!(ext.as_str(), "pqp" | "parquet") {
+            return Err("Scoring library must be an existing absolute .pqp or .parquet file".into());
+        }
     }
     if !Path::new(&config.executable).is_file() {
         return Err(
@@ -403,71 +438,57 @@ fn build_args(
     reference: &Path,
     extras: Vec<String>,
 ) -> Vec<String> {
+    let fasta = is_fasta(reference);
     let mut args = vec!["-in".into()];
     args.extend(raw.iter().map(|p| p.to_string_lossy().into_owned()));
     args.extend([
-        "-tr".into(),
+        if fasta { "-fasta" } else { "-lib" }.into(),
         reference.to_string_lossy().into_owned(),
         "-out_dir".into(),
         config.output_dir.clone(),
-        "-workflow:library_mode".into(),
-        config.library_mode.clone(),
-        "-workflow:working_format".into(),
-        config.working_format.clone(),
-        "-TargetedDataExtraction:ion_mobility_mode".into(),
-        config.ion_mobility.clone(),
-        "-workflow:keep_intermediate_files".into(),
-        config.keep_intermediates.to_string(),
     ]);
     if let Some(n) = config.threads {
         args.extend(["-threads".into(), n.to_string()]);
     }
-    for (name, value) in [
-        (
-            "TargetedDataExtraction:rt_extraction_window",
-            config.rt_window,
-        ),
-        (
-            "TargetedDataExtraction:mz_extraction_window_ms1",
-            config.ms1_mz_window,
-        ),
-        (
-            "TargetedDataExtraction:mz_extraction_window",
-            config.ms2_mz_window,
-        ),
-        (
-            "PeptideQueryParameters:LibraryPrediction:nce",
-            config.prediction_nce,
-        ),
+    let scoring = config.scoring_library.trim();
+    if !scoring.is_empty() {
+        args.extend(["-library:scoring_lib".into(), scoring.into()]);
+    }
+    for (flag, value, default) in [
+        ("library:decoys", &config.library_decoys, "library"),
+        ("report:inference_context", &config.inference_context, "run-specific"),
+        ("report:output_format", &config.output_format, "tsv"),
     ] {
-        if let Some(v) = value {
-            args.extend([format!("-{name}"), v.to_string()]);
+        if value != default {
+            args.extend([format!("-{flag}"), value.clone()]);
         }
     }
-    if let Some(v) = config.max_concurrent_swaths {
-        args.extend([
-            "-TargetedDataExtraction:maxConcurrentSwaths".into(),
-            v.to_string(),
-        ]);
+    for (flag, on) in [
+        ("report:peakmaps_out", config.peakmaps_out),
+        ("report:peakmaps_decoys", config.peakmaps_out && config.peakmaps_decoys),
+        ("report:features_out", config.features_out),
+        ("calibration:no_rt_refine", config.no_rt_refine),
+        ("calibration:im_array_as_vssc", config.im_array_as_vssc),
+    ] {
+        if on {
+            args.push(format!("-{flag}"));
+        }
     }
-    if let Some(v) = config.instrument_index {
-        args.extend([
-            "-PeptideQueryParameters:LibraryPrediction:instrument_index".into(),
-            v.to_string(),
-        ]);
+    for (flag, value, _, _, _) in number_rules(config) {
+        let Some(v) = value else { continue };
+        if (flag.starts_with("fasta_library:") && !fasta)
+            || (flag.starts_with("report:peakmaps") && !config.peakmaps_out)
+        {
+            continue;
+        }
+        args.extend([format!("-{flag}"), v.to_string()]);
     }
-    args.extend([
-        "-TargetedDataExtraction:mz_extraction_window_ms1_unit".into(),
-        config.ms1_mz_unit.clone(),
-        "-TargetedDataExtraction:mz_extraction_window_unit".into(),
-        config.ms2_mz_unit.clone(),
-        "-TargetedDataExtraction:write_chromatograms".into(),
-        config.write_chromatograms.to_string(),
-        "-TargetedDataExtraction:write_mobilograms".into(),
-        config.write_mobilograms.to_string(),
-        "-Export:results:format".into(),
-        config.result_format.clone(),
-    ]);
+    if fasta && config.fasta_instrument != "auto" {
+        args.extend(["-fasta_library:instrument".into(), config.fasta_instrument.clone()]);
+    }
+    if fasta && config.library_im != "auto" {
+        args.extend(["-fasta_library:library_im".into(), config.library_im.clone()]);
+    }
     args.extend(extras);
     args
 }
@@ -704,34 +725,26 @@ mod tests {
             raw_files: vec![raw.to_string_lossy().into_owned()],
             reference: reference.to_string_lossy().into_owned(),
             output_dir: dir.path().to_string_lossy().into_owned(),
-            library_mode: "auto".into(),
-            working_format: "sqlite".into(),
-            ion_mobility: "auto".into(),
             threads: Some(0),
-            keep_intermediates: false,
-            extra_args: String::new(),
-            rt_window: None,
-            ms1_mz_window: None,
-            ms1_mz_unit: "ppm".into(),
-            ms2_mz_window: None,
-            ms2_mz_unit: "ppm".into(),
-            max_concurrent_swaths: None,
-            write_chromatograms: false,
-            write_mobilograms: false,
-            result_format: "tsv".into(),
-            prediction_nce: None,
-            instrument_index: None,
+            report_q: Some(0.05),
+            ..AnalysisConfig::default()
         };
         let extras = validate(&config, &registry().unwrap()).unwrap();
         let args = build_args(&config, &[raw], &reference, extras);
         assert!(args
             .windows(2)
             .any(|pair| pair[0] == "-threads" && pair[1] == "0"));
+        assert!(args.windows(2).any(|p| p[0] == "-lib" && p[1].ends_with("library.pqp")));
+        assert!(args.windows(2).any(|p| p[0] == "-report:q" && p[1] == "0.05"));
+        assert!(args.iter().any(|a| a == "-report:peakmaps_out"));
+        assert!(!args.iter().any(|a| a.starts_with("-fasta_library:")));
     }
     #[test]
     fn managed_parameters_cannot_be_overridden() {
         assert!(split_advanced("-out_dir /tmp/injected").is_err());
-        assert!(split_advanced("-tr=other.fasta").is_err());
+        assert!(split_advanced("-fasta=other.fasta").is_err());
+        assert!(split_advanced("-report:q 0.05").is_err());
+        assert!(split_advanced("-extraction:max_peaks 3 -scoring:seed -1").is_ok());
         assert!(split_advanced("-threads 8").is_err());
         assert_eq!(
             split_advanced("-x 'two words'").unwrap().last().unwrap(),
@@ -1013,7 +1026,8 @@ fn artifact_kind(name: &str) -> Option<&'static str> {
     if !n.ends_with(".tsv") {
         return None;
     }
-    if n.ends_with(".results.tsv") {
+    // OpenDIA (2026-12+) writes the cross-run `precursors.tsv`; earlier builds wrote `<run>.results.tsv`.
+    if n.ends_with(".results.tsv") || n == "precursors.tsv" {
         return Some("results");
     }
     if n.contains("protein") && (n.contains("matrix") || n.ends_with(".protein.tsv")) {
@@ -1026,6 +1040,37 @@ fn artifact_kind(name: &str) -> Option<&'static str> {
 }
 
 const MAX_RESULT_BYTES: u64 = 128 * 1024 * 1024;
+const LARGE_RESULTS_MAX_Q: f64 = 0.05;
+
+/// Stream a large results TSV and keep the header and rows whose run q-value is at most @p max_q.
+fn filter_large_results(path: &Path, max_q: f64) -> Result<String, String> {
+    use std::io::BufRead;
+    let file = File::open(path).map_err(|e| format!("Could not open TSV artifact: {e}"))?;
+    let mut lines = io::BufReader::new(file).lines();
+    let header = lines
+        .next()
+        .ok_or("Results file is empty")?
+        .map_err(|e| format!("Could not decode UTF-8 TSV artifact: {e}"))?;
+    let q_index = header
+        .trim_start_matches('\u{feff}')
+        .split('\t')
+        .position(|h| matches!(h.trim().to_ascii_lowercase().as_str(), "run_q_value" | "m_score" | "q_value"))
+        .ok_or("Results TSV exceeds 128 MiB and has no run q-value column to filter on")?;
+    let mut text = header;
+    text.push('\n');
+    for line in lines {
+        let line = line.map_err(|e| format!("Could not decode UTF-8 TSV artifact: {e}"))?;
+        let q = line.split('\t').nth(q_index).and_then(|v| v.trim().parse::<f64>().ok());
+        if q.is_some_and(|q| q <= max_q) {
+            text.push_str(&line);
+            text.push('\n');
+            if text.len() as u64 > MAX_RESULT_BYTES {
+                return Err("Results rows at q <= 0.05 exceed 128 MiB; use manual streaming TSV import".into());
+            }
+        }
+    }
+    Ok(text)
+}
 
 #[tauri::command]
 pub fn discover_result_artifacts(output_dir: String) -> Result<Vec<ResultArtifact>, String> {
@@ -1073,12 +1118,18 @@ pub fn read_result_artifact(output_dir: String, path: String) -> Result<String, 
         return Err("Artifact must belong directly to the selected output directory".into());
     }
     let meta = fs::symlink_metadata(target).map_err(|e| e.to_string())?;
+    let filename = target.file_name().and_then(|s| s.to_str()).unwrap_or("");
+    let kind = artifact_kind(filename);
+    if kind.is_none() {
+        return Err("Unsupported output artifact type".into());
+    }
+    if meta.is_file() && !meta.file_type().is_symlink() && meta.len() > MAX_RESULT_BYTES && kind == Some("results") {
+        // OpenDIA's precursors table keeps every winner at 100 % FDR, including decoys. Keep the rows that
+        // any identification summary can use instead of refusing the file.
+        return filter_large_results(target, LARGE_RESULTS_MAX_Q);
+    }
     if !meta.is_file() || meta.file_type().is_symlink() || meta.len() > MAX_RESULT_BYTES {
         return Err("Artifact is not a regular TSV or exceeds 128 MiB; use manual streaming TSV import for large exports".into());
-    }
-    let filename = target.file_name().and_then(|s| s.to_str()).unwrap_or("");
-    if artifact_kind(filename).is_none() {
-        return Err("Unsupported output artifact type".into());
     }
     let file = File::open(target).map_err(|e| format!("Could not open TSV artifact: {e}"))?;
     let mut text = String::new();
@@ -1097,10 +1148,21 @@ mod result_artifact_tests {
     #[test]
     fn detects_supported_output_names_without_matching_unrelated_files() {
         assert_eq!(artifact_kind("sample.results.tsv"), Some("results"));
+        assert_eq!(artifact_kind("precursors.tsv"), Some("results"));
+        assert_eq!(artifact_kind("protein_group_matrix.tsv"), Some("protein"));
+        assert_eq!(artifact_kind("peptides.tsv"), None);
         assert_eq!(artifact_kind("sample.peptide_matrix.tsv"), Some("peptide"));
         assert_eq!(artifact_kind("sample.matrix.protein.tsv"), Some("protein"));
         assert_eq!(artifact_kind("sample.results.parquet"), None);
         assert_eq!(artifact_kind("unrelated.tsv"), None);
+    }
+    #[test]
+    fn large_results_keep_rows_within_q_cut() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("precursors.tsv");
+        fs::write(&path, "feature_id\trun_q_value\n1\t0.001\n2\t0.5\n3\tNA\n4\t0.05\n").unwrap();
+        let text = filter_large_results(&path, 0.05).unwrap();
+        assert_eq!(text, "feature_id\trun_q_value\n1\t0.001\n4\t0.05\n");
     }
     #[test]
     fn discovery_only_lists_supported_top_level_artifacts() {

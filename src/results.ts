@@ -27,8 +27,9 @@ const ALIASES: Record<string, string[]> = {
   run: ['filename', 'run_id', 'run_filename', 'source_file', 'file_name', 'run'],
   peptide: ['FullPeptideName', 'modified_sequence', 'modified_peptide_sequence', 'peptide_sequence', 'Sequence', 'peptide'],
   sequence: ['UnmodifiedSequence', 'unmodified_sequence', 'Sequence'],
-  protein: ['ProteinName', 'protein_accession', 'protein_id', 'protein_accessions', 'protein'],
-  q: ['m_score', 'rs_peakgroup_qvalue', 'peakgroup_qvalue', 'q_value', 'qvalue', 'q-value'],
+  protein: ['ProteinName', 'protein_accession', 'protein_id', 'protein_accessions', 'protein', 'proteins', 'protein_group'],
+  q: ['run_q_value', 'm_score', 'rs_peakgroup_qvalue', 'peakgroup_qvalue', 'q_value', 'qvalue', 'q-value'],
+  globalQ: ['global_q_value'],
   intensity: ['Intensity', 'aggr_Peak_Area', 'peak_area', 'ms2_area', 'area'],
   rt: ['RT', 'retention_time', 'rt_apex'],
   charge: ['Charge', 'precursor_charge'],
@@ -36,8 +37,8 @@ const ALIASES: Record<string, string[]> = {
   decoy: ['decoy', 'is_decoy'],
   precursorId: ['precursor_id'],
   featureId: ['feature_id'],
-  rtLeft: ['leftWidth'],
-  rtRight: ['rightWidth'],
+  rtLeft: ['leftWidth', 'rt_start'],
+  rtRight: ['rightWidth', 'rt_end'],
   imApex: ['EXP_IM'],
   imLeft: ['IM_leftWidth'],
   imRight: ['IM_rightWidth'],
@@ -173,7 +174,7 @@ export async function readResults(file: Blob, tableLimit = TABLE_LIMIT): Promise
 }
 
 export type ResultSort = {kind:string;direction:'asc'|'desc'} | null;
-export const NUMERIC_COLUMNS = new Set(['q','intensity','rt','charge','mz','rtLeft','rtRight','imApex','imLeft','imRight','score']);
+export const NUMERIC_COLUMNS = new Set(['q','globalQ','intensity','rt','charge','mz','rtLeft','rtRight','imApex','imLeft','imRight','score']);
 const SORT_NUMERIC = new Set([...NUMERIC_COLUMNS,'decoy','precursorId','featureId']);
 const SORT_INTEGER = new Set(['precursorId','featureId']);
 const COLLATOR = new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});

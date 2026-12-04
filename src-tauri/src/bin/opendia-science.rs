@@ -27,6 +27,12 @@ struct LinkedArg {
     modified_sequence: Option<String>, precursor_charge: Option<i64>,
     feature_id: Option<String>, limit: Option<usize>,
 }
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PeakMapArg {
+    path: String, run: String, precursor_id_text: Option<String>, modified_sequence: Option<String>,
+    precursor_charge: Option<i64>, feature_id: Option<String>, limit: Option<usize>,
+}
 fn parse<T: DeserializeOwned>(args: Value) -> Result<T, String> {
     serde_json::from_value(args).map_err(|_| "Invalid science request arguments".into())
 }
@@ -61,6 +67,12 @@ async fn execute(command: &str, args: Value) -> Result<Value, String> {
             Ok(json!(traces::read_linked_traces(
                 a.path, a.run, a.precursor_id, a.precursor_id_text, a.modified_sequence,
                 a.precursor_charge, a.feature_id, a.limit,
+            ).await?))
+        },
+        "read_peak_map" => {
+            let a: PeakMapArg = parse(args)?;
+            Ok(json!(traces::read_peak_map(
+                a.path, a.run, a.precursor_id_text, a.modified_sequence, a.precursor_charge, a.feature_id, a.limit,
             ).await?))
         },
         _ => Err("Unknown science operation".into()),

@@ -18,7 +18,7 @@ use runner::{
 use scoring::{
     discover_scoring_workflows, query_scored_features, read_scored_fdr, read_workflow_scores,
 };
-use traces::{discover_saved_traces, read_linked_traces, read_saved_traces};
+use traces::{discover_saved_traces, read_linked_traces, read_peak_map, read_saved_traces};
 
 /// Write only an explicitly requested SVG/PNG export to a user-chosen absolute path.
 /// No filesystem plugin with broad frontend permissions is required.
@@ -70,6 +70,7 @@ pub fn run() {
             read_scored_fdr,
             read_saved_traces,
             read_linked_traces,
+            read_peak_map,
             discover_saved_traces,
             save_plot_file,
             assistant_chat,

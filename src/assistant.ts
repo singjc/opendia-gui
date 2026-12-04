@@ -14,13 +14,10 @@ export function buildAssistantContext(
   if (options.analysis) {
     parts.push(['ANALYSIS SETTINGS (GUI draft, not a claim of executed parameters)',
       `Status: ${status}`, `Input files selected: ${config.rawFiles.length}`,
-      `Library mode: ${config.libraryMode}; reference selected: ${Boolean(config.reference)}`,
-      `Working format: ${config.workingFormat}; result format: ${config.resultFormat}`,
-      `Ion mobility: ${config.ionMobility}; threads: ${config.threads ?? 'OpenDIA default'}`,
-      `RT extraction window: ${config.rtWindow ?? 'default'}`,
-      `MS1 extraction window: ${config.ms1MzWindow ?? 'default'} ${config.ms1MzUnit}`,
-      `MS2 extraction window: ${config.ms2MzWindow ?? 'default'} ${config.ms2MzUnit}`,
-      `Chromatograms saved: ${config.writeChromatograms}; mobilograms saved: ${config.writeMobilograms}`,
+      `Reference: ${config.reference ? (/\.(fasta|fas|fa)$/i.test(config.reference) ? 'FASTA (-fasta, predicted library)' : 'spectral library (-lib)') : 'none'}`,
+      `Threads: ${config.threads ?? 'OpenDIA default'}; report table format: ${config.outputFormat}`,
+      `Reporting cuts: precursor q ${config.reportQ ?? 0.01}, peptide q ${config.peptideQ ?? 0.01}, protein q ${config.proteinQ ?? 0.01}; context ${config.inferenceContext}`,
+      `Peak maps (.xipm) exported: ${config.peakmapsOut}; RT refinement skipped: ${config.noRtRefine}`,
     ].join('\n'));
   }
   if (options.results && result) {

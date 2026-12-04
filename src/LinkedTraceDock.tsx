@@ -10,6 +10,8 @@ import type {TraceResponse} from './TracePlot.tsx';
 import type {ScoredPage} from './scoring.ts';
 import {traceFileForRun,traceRequest,selectedFeaturePeak,selectedFeatureImPeak,comparableXicRuns,comparisonScoredPeak,runKey,type TraceArtifact} from './traceLink.ts';
 import {relativeXic,overlayXic} from './compareXic.ts';
+import PeakMapPanel from './PeakMapPanel.tsx';
+import {xicFromPeakMap,ximFromPeakMap,type PeakMapResponse} from './peakMap.ts';
 
 type Kind='xic'|'xim';
 type Slot={result:TraceResponse|null;message:string;loading:boolean};
@@ -38,6 +40,7 @@ export default function LinkedTraceDock({root,columns,cells,enabled,scienceAvail
   const [focusedIon,setFocusedIon]=useState<string|null>(null);
   const [hoveredIon,setHoveredIon]=useState<string|null>(null);
   const [slots,setSlots]=useState<{xic:Slot;xim:Slot}>({xic:empty(),xim:empty()});
+  const [peakMap,setPeakMap]=useState<PeakMapResponse|null>(null);
   const selection=useMemo(()=>traceRequest(columns,cells),[columns,cells]);
   const request=selection.request;
   const featurePeak=useMemo(()=>selectedFeaturePeak(columns,cells),[columns,cells]);
@@ -55,8 +58,27 @@ export default function LinkedTraceDock({root,columns,cells,enabled,scienceAvail
   },[root,enabled,scienceAvailable]);
   useEffect(()=>{
     let cancelled=false;
-    setSlots({xic:empty(),xim:empty()});
+    setSlots({xic:empty(),xim:empty()});setPeakMap(null);
     if(compare||!enabled||!(isTauri()||scienceAvailable)||!request||!files.length)return;
+    // OpenDIA peak map: chromatograms, mobilograms and spectra all derive from one exact XIPM read.
+    const peakMapFile=traceFileForRun(files,request.run,'xipm').file;
+    if(peakMapFile){
+      const loading={result:null,message:'',loading:true};
+      setSlots({xic:loading,xim:loading});
+      void scienceInvoke<PeakMapResponse>('read_peak_map',{
+        path:peakMapFile.path,run:request.run,precursorIdText:request.precursorId,modifiedSequence:request.modifiedSequence,
+        precursorCharge:request.precursorCharge,featureId:request.featureId,limit:60,
+      }).then(map=>{
+        if(cancelled)return;
+        const message=map.matchedRows?`${peakMapFile.name}${map.truncated?' · truncated at the point limit':''}`:`No peak map for this feature in ${peakMapFile.name} (peak maps hold run q-value winners within -report:peakmaps_q).`;
+        setPeakMap(map.channels.length?map:null);
+        setSlots({xic:{result:xicFromPeakMap(map),message,loading:false},
+          xim:{result:ximFromPeakMap(map,featurePeak?{left:featurePeak.left,right:featurePeak.right}:null),message,loading:false}});
+      }).catch(error=>{
+        if(!cancelled)setSlots({xic:{result:null,message:`${peakMapFile.name}: ${String(error)}`,loading:false},xim:empty()});
+      });
+      return ()=>{cancelled=true;};
+    }
     // XIC and XIM resolve independently. Slow XIM scans do not hold the XIC chart hostage.
     const load=(kind:Kind)=>{
       const found=traceFileForRun(files,request.run,kind);
@@ -284,12 +306,13 @@ export default function LinkedTraceDock({root,columns,cells,enabled,scienceAvail
             const slot=slots[kind];
             return <div className="linked-trace-panel" key={kind}>
               <div className="linked-trace-panel-heading"><Activity size={16}/>{kind==='xic'?'Extracted ion chromatograms':'Ion mobilograms'}</div>
-              {slot.result?.traces.length?<TracePlot result={slot.result} compact={both&&sideBySide} title={plotTitle} legend={legend} peak={kind==='xic'?featurePeak:mobilityPeak}/>:slot.loading?<p className="muted small" role="status">Reading {kind.toUpperCase()} identities and traces…</p>:
+              {slot.result?.traces.length?<TracePlot result={slot.result} compact={both&&sideBySide} title={plotTitle} legend={legend} peak={kind==='xic'?featurePeak:peakMap?null:mobilityPeak}/>:slot.loading?<p className="muted small" role="status">Reading {kind.toUpperCase()} identities and traces…</p>:
                 <p className="muted small">{slot.message||'No verified saved trace loaded.'}</p>}
               {(slot.result?.traces.length ?? 0)>0&&<p className="muted small trace-file-provenance" title={slot.message}>{slot.message}</p>}
             </div>;
           })}
         </div>
+        {peakMap&&<PeakMapPanel map={peakMap} peak={featurePeak?{left:featurePeak.left,right:featurePeak.right}:null} keys={keys} title={plotTitle}/>}
         {allTraces.length>0&&<div className="shared-trace-legend"><p className="muted small">Shared ion legend · click an ion to focus; eye to hide in both charts. ×n means multiple saved rows share an annotation within a chart, not necessarily duplicate data.</p><TraceLegend traces={allTraces} controls={legend} counts={counts}/></div>}
         </>}
       </>}

@@ -571,3 +571,10 @@ button.qc-bar-row:hover,button.qc-bar-row.selected{background:#eaf4fc;border-rad
 .raw-scheme-select{display:flex;align-items:center;gap:8px;padding:0 11px 8px;font-size:11px;color:#476179;flex-wrap:wrap}
 .raw-scheme-select select{min-width:0;max-width:100%;font-size:11px}
 .raw-isolation-highlight{padding:7px 12px;border-top:1px solid #e1eaf2;flex-wrap:wrap}
+
+/* OpenDIA XIPM peak map: spectrum and RT x 1/K0 map */
+.peak-map-panel { margin-top: 12px; }
+.peak-map-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 6px 0; }
+.peak-map-scan { display: inline-flex; align-items: center; gap: 8px; }
+.peak-map-scan input[type="range"] { width: 220px; }
+.peak-map-svg { width: 100%; max-height: 300px; display: block; }

@@ -2,7 +2,7 @@
 import type {ResultColumn} from './results.ts';
 import type {ScoredPage,ScoredFeature} from './scoring.ts';
 
-export type TraceArtifact = {path:string; name:string; kind:'xic'|'xim'};
+export type TraceArtifact = {path:string; name:string; kind:'xic'|'xim'|'xipm'};
 export type TraceRequest = {run:string; precursorId:string|null; modifiedSequence:string|null; precursorCharge:number|null;featureId:string|null};
 
 export function runKey(value:string):string {
@@ -10,7 +10,7 @@ export function runKey(value:string):string {
   return name.replace(/\.(mzml\.gz|d\.zip|mzxml|mzml|raw|d|sqmass)$/i,'');
 }
 export function traceRunKey(name:string):string {
-  return runKey(name.replace(/\.(chrom\.xic|mobi\.xim|xic|xim)$/i,''));
+  return runKey(name.replace(/\.(chrom\.xic|mobi\.xim|xic|xim|xipm)$/i,''));
 }
 
 function parsePrecursorId(value:string|undefined):string|null {
@@ -33,17 +33,20 @@ export function traceRequest(columns:ResultColumn[], cells:string[]):{request:Tr
   const precursorId=parsePrecursorId(get('precursorId'));
   const peptideColumn=columns.find(c=>c.kind==='peptide');
   // "Sequence" can be unmodified: never equate it to MODIFIED_SEQUENCE.
-  const sequenceIsModified=peptideColumn && /^(FullPeptideName|modified_sequence|modified_peptide_sequence)$/i.test(peptideColumn.label);
+  // OpenDIA's precursors table names the modified sequence `sequence`, next to `unmodified_sequence`.
+  const sequenceIsModified=peptideColumn && (/^(FullPeptideName|modified_sequence|modified_peptide_sequence)$/i.test(peptideColumn.label) ||
+    (/^sequence$/i.test(peptideColumn.label) && columns.some(c=>/^unmodified_sequence$/i.test(c.label))));
   const modifiedSequence=sequenceIsModified ? get('peptide') || null : null;
   const precursorCharge=parseId(get('charge'));
-  const featureId=/^(0|[1-9]\d*)$/.test(get('featureId')) ? get('featureId') : null;
+  // OpenDIA QPX feature IDs are signed 64-bit hashes and are often negative.
+  const featureId=/^-?(0|[1-9]\d{0,18})$/.test(get('featureId')) ? get('featureId') : null;
   if (precursorId===null && (!modifiedSequence || precursorCharge===null)) {
     return {request:null,error:'Automatic matching requires PRECURSOR_ID or an explicitly modified peptide sequence with charge. Use manual viewing for this result.'};
   }
   return {request:{run,precursorId,modifiedSequence,precursorCharge,featureId},error:''};
 }
 
-export function traceFileForRun(artifacts:TraceArtifact[], run:string, kind:'xic'|'xim'):
+export function traceFileForRun(artifacts:TraceArtifact[], run:string, kind:'xic'|'xim'|'xipm'):
   {file:TraceArtifact|null;error:string} {
   const sameKind=artifacts.filter(a=>a.kind===kind);
   // Filename correspondence is evidence, not sufficient identity validation;
@@ -60,8 +63,10 @@ export function traceFileForRun(artifacts:TraceArtifact[], run:string, kind:'xic
 export type ComparableXicRun = {key:string;run:string;file:TraceArtifact|null;error:string};
 export function comparableXicRuns(artifacts:TraceArtifact[], selectedRun:string):ComparableXicRun[] {
   const groups=new Map<string,TraceArtifact[]>();
+  // OpenDIA peak maps (.xipm) replace the former saved XICs; never mix both kinds for one comparison.
+  const kind=artifacts.some(file=>file.kind==='xipm')?'xipm':'xic';
   for(const file of artifacts){
-    if(file.kind!=='xic')continue;
+    if(file.kind!==kind)continue;
     const key=traceRunKey(file.name);
     if(!key)continue;
     groups.set(key,[...(groups.get(key)??[]),file]);
@@ -69,7 +74,7 @@ export function comparableXicRuns(artifacts:TraceArtifact[], selectedRun:string)
   const sourceKey=runKey(selectedRun);
   return [...groups].sort(([a],[b])=>a===sourceKey?-1:b===sourceKey?1:a.localeCompare(b))
     .map(([key,candidates])=>({
-      key,run:candidates[0].name.replace(/\.(?:chrom\.xic|xic)$/i,''),
+      key,run:candidates[0].name.replace(/\.(?:chrom\.xic|xic|xipm)$/i,''),
       file:candidates.length===1?candidates[0]:null,
       error:candidates.length===1?'':'Ambiguous saved XIC files for this run; none selected.',
     }));
@@ -82,7 +87,7 @@ export function selectedFeaturePeak(columns:ResultColumn[],cells:string[]):Featu
     const index=columns.findIndex(c=>c.kind===kind);
     return index<0?'':(cells[index]??'').trim();
   };
-  if(!/^[0-9]+$/.test(lookup('featureId'))||!lookup('run'))return null;
+  if(!/^-?[0-9]+$/.test(lookup('featureId'))||!lookup('run'))return null;
   const left=lookup('rtLeft'),right=lookup('rtRight'),apex=lookup('rt');
   if(!left||!right||!apex)return null;
   const [l,r,a]=[left,right,apex].map(Number);
@@ -96,7 +101,7 @@ export function selectedFeaturePeak(columns:ResultColumn[],cells:string[]):Featu
  */
 export function selectedFeatureImPeak(columns:ResultColumn[],cells:string[]):FeaturePeak|null {
   const get=(kind:string)=>{const i=columns.findIndex(c=>c.kind===kind);return i<0?'':(cells[i]??'').trim();};
-  if(!/^(0|[1-9]\d*)$/.test(get('featureId'))||!get('run'))return null;
+  if(!/^-?(0|[1-9]\d*)$/.test(get('featureId'))||!get('run'))return null;
   const left=get('imLeft'),right=get('imRight');
   if(!left||!right)return null;
   const l=Number(left),rr=Number(right);

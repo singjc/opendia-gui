@@ -9,7 +9,7 @@ import {
   Library, LoaderCircle, Play, Plus, Settings2, Square, Terminal,
   Trash2, TriangleAlert, X, ChartNoAxesCombined, Save, Search, FileText, Maximize2, Minimize2
 } from 'lucide-react';
-import { buildArgs, formatCommand, splitArgs, validateAdvanced, type AnalysisConfig } from './command.ts';
+import { buildArgs, formatCommand, splitArgs, validateAdvanced, migrateConfig, referenceFlag, DEFAULT_CONFIG, type AnalysisConfig } from './command.ts';
 import { detectFormat } from './formats.ts';
 import { parseHelp, filterHelp, helpDefaultArgument, type HelpSection } from './help.ts';
 import WorkerPathPicker from './WorkerPathPicker.tsx';
@@ -40,15 +40,7 @@ const NAV: {label:Workspace; icon: typeof Play; description:string}[] = [
   { label: 'History', icon: History, description: 'Saved local runs' },
 ];
 
-const DEFAULT: AnalysisConfig = {
-  executable: '', rawFiles: [], reference: '', outputDir: '', libraryMode: 'auto',
-  workingFormat: 'sqlite', ionMobility: 'auto', threads: null,
-  keepIntermediates: false, extraArgs: '',
-  rtWindow: null, ms1MzWindow: null, ms2MzWindow: null, ms1MzUnit: 'ppm', ms2MzUnit: 'ppm', maxConcurrentSwaths: null,
-  writeChromatograms: false, writeMobilograms: false, resultFormat: 'tsv',
-  predictionNce: null, instrumentIndex: null,
-  readOptions:null,maxRsPeakgroupQvalue:null,maxGlobalPeptideQvalue:null,maxGlobalProteinQvalue:null,
-};
+const DEFAULT: AnalysisConfig = DEFAULT_CONFIG;
 
 const isDesktop = isTauri();
 const capabilities = platformCapabilities(isDesktop);
@@ -64,8 +56,8 @@ function durableConfig(config:AnalysisConfig):AnalysisConfig {
 function initialConfig(): AnalysisConfig {
   // Browser preferences are local-only; staged upload paths do not survive worker shutdown.
   try {
-    const stored = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? '{}') as Partial<AnalysisConfig>;
-    return {...DEFAULT, ...stored, executable: stored.executable || localStorage.getItem('opendia-gui-executable') || ''};
+    const stored = migrateConfig(JSON.parse(localStorage.getItem(DRAFT_KEY) ?? '{}') as Record<string, unknown>);
+    return {...stored, executable: stored.executable || localStorage.getItem('opendia-gui-executable') || ''};
   } catch { return {...DEFAULT, executable: localStorage.getItem('opendia-gui-executable') || ''}; }
 }
 
@@ -550,7 +542,7 @@ export default function App() {
       const path = await open({title:'Load OpenDIA analysis profile',filters:[{name:'OpenDIA analysis profile',extensions:['json']}]});
       if (!path || Array.isArray(path)) return;
       const loaded = await invoke<AnalysisConfig>('load_profile',{path});
-      setConfig({...DEFAULT,...loaded});setNotice(`Loaded configuration from ${path}`);setError('');
+      setConfig(migrateConfig(loaded as unknown as Record<string, unknown>));setNotice(`Loaded configuration from ${path}`);setError('');
     } catch(e) {setError(String(e));}
   }
   async function importBrowserProfile(file:File|undefined){
@@ -567,7 +559,7 @@ export default function App() {
       const checked=workerConnected
         ? await browserValidateSavedInputs(json.rawFiles,json.reference)
         : {rawFiles:[],reference:'',unavailable:[...json.rawFiles,...(json.reference?[json.reference]:[])].map(path=>({path,reason:'Worker disconnected'}))};
-      setConfig({...DEFAULT,...json,executable:'',rawFiles:checked.rawFiles,reference:checked.reference});
+      setConfig({...migrateConfig(json as Record<string, unknown>),executable:'',rawFiles:checked.rawFiles,reference:checked.reference});
       const missing=checked.unavailable.length;
       setNotice(missing
         ? `Loaded analysis settings and ${checked.rawFiles.length} raw input(s); ${missing} saved input path(s) are unavailable. Rechoose the missing files, or restart the worker with the appropriate --data-root.`
@@ -686,11 +678,11 @@ export default function App() {
           <div className="work-card" data-tour="analysis-settings">
             <div className="card-title"><span className="section-number">2</span><div><h2>Analysis settings</h2><p>Recommended defaults from the OpenDIA workflow.</p></div></div>
             <Field label="Output directory"><div className="input-with-button"><input value={config.outputDir} onChange={e=>set('outputDir',e.target.value)} placeholder={isDesktop?'Output directory':`Directory within ${workerInfo?.outputRoot||'worker output root'}`} aria-label="Output directory"/><button className="button secondary icon-and-text" type="button" disabled={!isDesktop&&(!workerConnected||running)} onClick={()=>void chooseAnalysisPath('output')}><FolderOpen size={16}/> Browse folders</button></div>{!isDesktop&&<small className="field-foot">Choose any folder under the authorised output root; a unique directory is created for each run. For another disk/location, start the local worker with that location as --output-root.</small>}</Field>
-            <div className="two-col"><Field label="Library mode"><div className="select-wrap"><select value={config.libraryMode} onChange={e=>set('libraryMode',e.target.value as AnalysisConfig['libraryMode'])} aria-label="Library mode"><option value="auto">Automatic</option><option value="predicted">FASTA prediction</option><option value="prepared_pqp">Prepared PQP</option><option value="transition_list">Transition list</option></select><ChevronDown size={15}/></div></Field>
-            <Field label="Working format"><div className="select-wrap"><select value={config.workingFormat} onChange={e=>set('workingFormat',e.target.value as AnalysisConfig['workingFormat'])}><option value="sqlite">SQLite / OSW</option><option value="parquet">Parquet / OSWPQ</option></select><ChevronDown size={15}/></div></Field></div>
-            <div className="two-col"><Field label="Ion mobility"><div className="select-wrap"><select value={config.ionMobility} onChange={e=>set('ionMobility',e.target.value as AnalysisConfig['ionMobility'])}><option value="auto">Automatic</option><option value="disabled">Disabled</option></select><ChevronDown size={15}/></div></Field>
-            <Field label="CPU threads"><input type="number" min={0} step={1} value={config.threads??''} onChange={e=>set('threads',e.target.value===''?null:Number(e.target.value))} placeholder="Default (1); 0 = all" title="Blank = OpenDIA default (1); 0 = use all available cores" aria-label="Threads"/></Field></div>
-            <label className="checkrow"><input type="checkbox" checked={config.keepIntermediates} onChange={e=>set('keepIntermediates',e.target.checked)}/><span>Keep intermediate files after successful analysis</span></label>
+            <div className="two-col">
+            <Field label="CPU threads"><input type="number" min={0} step={1} value={config.threads??''} onChange={e=>set('threads',e.target.value===''?null:Number(e.target.value))} placeholder="Default (1); 0 = all" title="Blank = OpenDIA default (1); 0 = use all available cores" aria-label="Threads"/></Field>
+            <Field label="Report tables"><div className="select-wrap"><select aria-label="Report table format" value={config.outputFormat} onChange={e=>set('outputFormat',e.target.value as AnalysisConfig['outputFormat'])}><option value="tsv">TSV (default)</option><option value="parquet">Parquet</option><option value="both">TSV and Parquet</option></select><ChevronDown size={15}/></div></Field></div>
+            <label className="checkrow"><input type="checkbox" checked={config.peakmapsOut} onChange={e=>set('peakmapsOut',e.target.checked)}/><span>Export peak maps (.xipm) for the chromatogram, mobilogram and spectrum viewer</span></label>
+            <small className="field-foot">{config.reference?referenceFlag(config.reference)==='-fasta'?'FASTA: OpenDIA digests the database and predicts a target-decoy library with PeptDeep (needs a WITH_ONNX build).':'Spectral library (PQP or OpenDIA Parquet) with DECOY_ assays.':'OpenDIA uses -fasta for a FASTA database and -lib for a PQP or Parquet library.'}</small>
             <div className="subtle-separator"/>
             <div data-tour="analysis-executable"><Field label="OpenDIA executable" hint="Configured locally"><div className="input-with-button"><input value={isDesktop?config.executable:(workerInfo?.engine||'')} disabled={!isDesktop} onChange={e=>set('executable',e.target.value)} placeholder="Configured by local worker" aria-label="OpenDIA executable path"/><button type="button" className="button secondary icon-and-text" disabled={!isDesktop} onClick={()=>void chooseFiles('executable')}><FolderOpen size={16}/> Browse</button></div></Field></div>
           </div>
@@ -720,34 +712,50 @@ export default function App() {
           <div><Settings2 size={18}/><span><strong>Common scientific parameters</strong><small>Overrides are optional; blank numeric fields use OpenDIA defaults</small></span></div>
           <ChevronDown className={showCommon?'rotated':''} size={19}/></button>
           {showCommon && <div className="advanced-body">
+            <p className="muted small">Reporting cuts (filter reports and quantities, not the candidate evidence):</p>
             <div className="two-col">
-              <Field label="Spectra read options"><select aria-label="Spectra read options" value={config.readOptions??''} onChange={e=>set('readOptions',e.target.value?e.target.value as 'cache'|'cacheWorkingInMemory':null)}><option value="">OpenDIA default</option><option value="cacheWorkingInMemory">cacheWorkingInMemory</option><option value="cache">cache</option></select></Field>
-              <NumberSetting label="Maximum result peak-group q-value" value={config.maxRsPeakgroupQvalue??null} onChange={v=>set('maxRsPeakgroupQvalue',v)} placeholder="1.0 (no override)" min={0} max={1}/>
-              <NumberSetting label="Maximum global peptide q-value" value={config.maxGlobalPeptideQvalue??null} onChange={v=>set('maxGlobalPeptideQvalue',v)} placeholder="1.0 (no override)" min={0} max={1}/>
-              <NumberSetting label="Maximum global protein q-value" value={config.maxGlobalProteinQvalue??null} onChange={v=>set('maxGlobalProteinQvalue',v)} placeholder="1.0 (no override)" min={0} max={1}/>
+              <NumberSetting label="Precursor q-value (run and global)" value={config.reportQ} onChange={v=>set('reportQ',v)} placeholder="OpenDIA default (0.01)" min={0} max={1}/>
+              <NumberSetting label="Peptide q-value" value={config.peptideQ} onChange={v=>set('peptideQ',v)} placeholder="OpenDIA default (0.01)" min={0} max={1}/>
+              <NumberSetting label="Protein q-value" value={config.proteinQ} onChange={v=>set('proteinQ',v)} placeholder="OpenDIA default (0.01)" min={0} max={1}/>
+              <Field label="Peptide/protein reporting context"><div className="select-wrap"><select aria-label="Inference context" value={config.inferenceContext} onChange={e=>set('inferenceContext',e.target.value as AnalysisConfig['inferenceContext'])}><option value="run-specific">Run-specific (default)</option><option value="experiment-wide">Experiment-wide</option></select><ChevronDown size={15}/></div></Field>
             </div>
+            {config.peakmapsOut&&<><p className="muted small">Peak-map export (.xipm):</p>
             <div className="two-col">
-              <NumberSetting label="RT extraction window (seconds; -1 = full run)" value={config.rtWindow} onChange={v=>set('rtWindow',v)} placeholder="OpenDIA default (600)"/>
-              <NumberSetting label="Maximum concurrent SWATH maps (-1 = automatic)" value={config.maxConcurrentSwaths} onChange={v=>set('maxConcurrentSwaths',v)} placeholder="OpenDIA default (-1)" step={1}/>
-              <Field label="MS1 extraction window"><div className="mz-input"><input aria-label="MS1 extraction window" type="number" min={0} step="any" value={config.ms1MzWindow ?? ''} placeholder="OpenDIA default (50)" onChange={e=>set('ms1MzWindow',e.target.value===''?null:Number(e.target.value))}/><select aria-label="MS1 extraction unit" value={config.ms1MzUnit} onChange={e=>set('ms1MzUnit',e.target.value as 'ppm'|'Th')}><option value="ppm">ppm</option><option value="Th">Th</option></select></div></Field>
-              <Field label="MS2 extraction window"><div className="mz-input"><input aria-label="MS2 extraction window" type="number" min={0} step="any" value={config.ms2MzWindow ?? ''} placeholder="OpenDIA default (50)" onChange={e=>set('ms2MzWindow',e.target.value===''?null:Number(e.target.value))}/><select aria-label="MS2 extraction unit" value={config.ms2MzUnit} onChange={e=>set('ms2MzUnit',e.target.value as 'ppm'|'Th')}><option value="ppm">ppm</option><option value="Th">Th</option></select></div></Field>
+              <NumberSetting label="Peak-map run q-value cut" value={config.peakmapsQ} onChange={v=>set('peakmapsQ',v)} placeholder="OpenDIA default (0.01)" min={0} max={1}/>
+              <NumberSetting label="RT padding around each peak (s)" value={config.peakmapsRtPadding} onChange={v=>set('peakmapsRtPadding',v)} placeholder="OpenDIA default (15)" min={0}/>
             </div>
-            <div className="two-col">
-              <Field label="Filtered results format"><div className="select-wrap"><select value={config.resultFormat} onChange={e=>set('resultFormat',e.target.value as AnalysisConfig['resultFormat'])}><option value="tsv">TSV (default)</option><option value="parquet">Parquet</option></select><ChevronDown size={15}/></div></Field>
-              <div className="common-checks"><label className="checkrow"><input type="checkbox" checked={config.writeChromatograms} onChange={e=>set('writeChromatograms',e.target.checked)}/> Save extracted chromatograms</label>
-                <label className="checkrow"><input type="checkbox" checked={config.writeMobilograms} onChange={e=>set('writeMobilograms',e.target.checked)}/> Save ion mobilograms</label></div>
+            <label className="checkrow"><input type="checkbox" checked={config.peakmapsDecoys} onChange={e=>set('peakmapsDecoys',e.target.checked)}/> Include passing decoys in peak maps</label></>}
+            <div className="common-checks">
+              <label className="checkrow"><input type="checkbox" checked={config.noRtRefine} onChange={e=>set('noRtRefine',e.target.checked)}/> Skip the RT refinement pass (about half the run time, fewer IDs)</label>
+              <label className="checkrow"><input type="checkbox" checked={config.featuresOut} onChange={e=>set('featuresOut',e.target.checked)}/> Write per-run scorer features (&lt;run&gt;.features.tsv, can be several GB)</label>
+              <label className="checkrow"><input type="checkbox" checked={config.imArrayAsVssc} onChange={e=>set('imArrayAsVssc',e.target.checked)}/> Read an ion-mobility array without a CCS unit as 1/K0</label>
             </div>
-            <p className="muted small">FASTA / PeptDeep prediction (values optional):</p>
+            <div className="two-col"><NumberSetting label="Log detail (-debug 0 to 10)" value={config.debugLevel} onChange={v=>set('debugLevel',v)} placeholder="0 (concise summary)" min={0} max={10} step={1}/></div>
+            {referenceFlag(config.reference)==='-fasta'&&<><p className="muted small">FASTA library (digestion, survey prefilter and PeptDeep prediction):</p>
             <div className="two-col">
-              <NumberSetting label="Collision energy (NCE)" value={config.predictionNce} onChange={v=>set('predictionNce',v)} placeholder="OpenDIA default (30)" min={0} max={100}/>
-              <Field label="PeptDeep instrument"><div className="select-wrap"><select value={config.instrumentIndex ?? ''} onChange={e=>set('instrumentIndex',e.target.value===''?null:Number(e.target.value))}>
-                <option value="">OpenDIA default</option><option value="0">QE (0)</option><option value="1">Lumos (1)</option><option value="2">timsTOF (2)</option><option value="3">SciexTOF (3)</option><option value="4">ThermoTOF (4)</option><option value="7">Other / unknown (7)</option>
-                </select><ChevronDown size={15}/></div></Field>
-            </div><small className="field-foot">OpenDIA performs calibration and can estimate extraction windows. These controls set requested values, which calibration may adapt.</small>
+              <NumberSetting label="Survey prefilter pairs (0 = predict all)" value={config.prefilterPairs} onChange={v=>set('prefilterPairs',v)} placeholder="OpenDIA default (1600000)" min={0} step={1}/>
+              <NumberSetting label="Survey runs (0 = every run)" value={config.surveyRuns} onChange={v=>set('surveyRuns',v)} placeholder="OpenDIA default" min={0} step={1}/>
+              <NumberSetting label="Missed cleavages" value={config.missedCleavages} onChange={v=>set('missedCleavages',v)} placeholder="OpenDIA default (1)" min={0} step={1}/>
+              <NumberSetting label="Library fragments per precursor" value={config.fragments} onChange={v=>set('fragments',v)} placeholder="OpenDIA default (12)" min={5} max={99} step={1}/>
+              <NumberSetting label="Minimum peptide length" value={config.minLength} onChange={v=>set('minLength',v)} placeholder="OpenDIA default (7)" min={4} step={1}/>
+              <NumberSetting label="Maximum peptide length" value={config.maxLength} onChange={v=>set('maxLength',v)} placeholder="OpenDIA default (30)" min={4} step={1}/>
+              <NumberSetting label="Minimum precursor charge" value={config.minCharge} onChange={v=>set('minCharge',v)} placeholder="OpenDIA default (2)" min={1} step={1}/>
+              <NumberSetting label="Maximum precursor charge" value={config.maxCharge} onChange={v=>set('maxCharge',v)} placeholder="OpenDIA default (4)" min={1} step={1}/>
+              <Field label="PeptDeep instrument"><div className="select-wrap"><select aria-label="PeptDeep instrument" value={config.fastaInstrument} onChange={e=>set('fastaInstrument',e.target.value as AnalysisConfig['fastaInstrument'])}>
+                <option value="auto">Automatic (timsTOF for .d, SciexTOF for .wiff, else QE)</option><option value="QE">QE</option><option value="Lumos">Lumos</option><option value="timsTOF">timsTOF</option><option value="SciexTOF">SciexTOF</option><option value="ThermoTOF">ThermoTOF</option>
+              </select><ChevronDown size={15}/></div></Field>
+              <NumberSetting label="Collision energy (NCE)" value={config.fastaNce} onChange={v=>set('fastaNce',v)} placeholder="OpenDIA default (30)" min={0} max={100}/>
+              <Field label="Predicted ion mobility"><div className="select-wrap"><select aria-label="Predicted ion mobility" value={config.libraryIm} onChange={e=>set('libraryIm',e.target.value as AnalysisConfig['libraryIm'])}><option value="auto">Automatic (for .d runs)</option><option value="on">On</option><option value="off">Off</option></select><ChevronDown size={15}/></div></Field>
+            </div><small className="field-foot">Enzyme and modifications use OpenDIA defaults (Trypsin/P, Carbamidomethyl (C), Oxidation (M)); change them under Advanced parameters, e.g. -fasta_library:variable_mods.</small></>}
+            {referenceFlag(config.reference)==='-lib'&&<><p className="muted small">Spectral library:</p>
+            <div className="two-col">
+              <Field label="Scoring library (optional, up to 12 fragments)"><input aria-label="Scoring library" value={config.scoringLibrary} onChange={e=>set('scoringLibrary',e.target.value)} placeholder="/path/to/library12.pqp (same precursor IDs)"/></Field>
+              <Field label="Decoys"><div className="select-wrap"><select aria-label="Library decoys" value={config.libraryDecoys} onChange={e=>set('libraryDecoys',e.target.value as AnalysisConfig['libraryDecoys'])}><option value="library">Use the library decoys</option><option value="predict">Predict pseudo-reversed decoys (PQP, WITH_ONNX)</option></select><ChevronDown size={15}/></div></Field>
+            </div></>}
           </div>}
         </section>
         <section className="work-card below-card"><button className="expander" type="button" aria-expanded={showAdvanced} onClick={()=>setShowAdvanced(!showAdvanced)}><div><Settings2 size={18}/><span><strong>Advanced parameters</strong><small>Pass additional OpenDIA CLI options (no shell expansion)</small></span></div><ChevronDown className={showAdvanced?'rotated':''} size={19}/></button>
-          {showAdvanced&&<div className="advanced-body"><textarea rows={4} spellCheck={false} aria-label="Advanced OpenDIA arguments" value={config.extraArgs} onChange={e=>set('extraArgs',e.target.value)} placeholder={'-TargetedDataExtraction:write_debug_files true\n-TargetedDataExtraction:readOptions cache'}/><small>Input, reference, output and INI options are managed by the GUI and cannot be overridden here. Parameters are tokenized and passed directly to OpenDIA, not to a shell.</small></div>}
+          {showAdvanced&&<div className="advanced-body"><textarea rows={4} spellCheck={false} aria-label="Advanced OpenDIA arguments" value={config.extraArgs} onChange={e=>set('extraArgs',e.target.value)} placeholder={'-extraction:spectrum_cache_dir /fast/disk\n-scoring:seed 1'}/><small>Input, reference, output and INI options are managed by the GUI and cannot be overridden here. Parameters are tokenized and passed directly to OpenDIA, not to a shell.</small></div>}
         </section>
         <section className="work-card below-card" data-tour="analysis-preview"><button type="button" className="expander" aria-expanded={showPreview} onClick={()=>setShowPreview(!showPreview)}><div><Terminal size={19}/><span><strong>Command preview</strong><small>Shows the requested parameters; staging may change input paths.</small></span></div><ChevronDown className={showPreview?'rotated':''} size={19}/></button>{showPreview&&<div className="advanced-body">{preview.error?<p className="inline-error">{preview.error}</p>:<><pre className="command-preview">{preview.text}</pre><button className="button secondary small-btn" type="button" onClick={()=>void copyPreview()}><ClipboardCopy size={15}/> Copy preview</button></>}</div>}</section>
         {rawSupportsWarning&&<div className="alert amber"><TriangleAlert size={19}/><span>Some inputs require a vendor-enabled OpenDIA build (.raw or Bruker .d). The GUI recognises them but cannot guarantee that the selected executable supports them.</span></div>}

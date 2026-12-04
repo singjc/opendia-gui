@@ -1,6 +1,6 @@
 /** Localhost-only OpenDIA browser companion. Not a remote/multi-user compute service. */
 import {createServer} from 'node:http';
-import {homedir} from 'node:os';
+import {homedir, availableParallelism} from 'node:os';
 import {rm as removeDirectory} from 'node:fs/promises';
 import {randomBytes, randomUUID, timingSafeEqual, createHash} from 'node:crypto';
 import {createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, readdirSync, statSync, lstatSync, createWriteStream, rmSync, writeFileSync, renameSync, openSync, readSync, closeSync} from 'node:fs';
@@ -43,7 +43,8 @@ function typedFields(raw){
   // buildArgs' GUI-managed-option checks. Native OpenDIA still owns flag semantics.
   if(typeof raw.extraArgs!=='string'||raw.extraArgs.length>4096||raw.extraArgs.includes('\0'))
     throw wrong('Advanced CLI arguments must be text of at most 4096 characters without NUL bytes.');
-  if(raw.threads!==null && raw.threads!==undefined && (!Number.isInteger(raw.threads)||raw.threads<0||raw.threads>32))throw wrong('Worker threads must be between 0 and 32 or blank.');
+  const maxThreads=Math.max(32,availableParallelism());
+  if(raw.threads!==null && raw.threads!==undefined && (!Number.isInteger(raw.threads)||raw.threads<0||raw.threads>maxThreads))throw wrong(`CPU cores must be between 0 and ${maxThreads}, or blank.`);
   return raw;
 }
 
@@ -563,6 +564,7 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
     const n=name.toLowerCase();
     if(!n.endsWith('.tsv'))return null;
     if(n.endsWith('.results.tsv')||n==='precursors.tsv')return 'results';
+    if(n.includes('precursor') && n.includes('matrix'))return 'precursor';
     if(n.includes('protein') && (n.includes('matrix')||n.endsWith('.protein.tsv')))return 'protein';
     if(n.includes('peptide') && (n.includes('matrix')||n.endsWith('.peptide.tsv')))return 'peptide';
     return null;
@@ -744,7 +746,7 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
         if(req.headers.origin && req.headers.origin!==base)throw wrong('Unexpected Origin header.',403);
         if(pathname==='/api/local/health'&&req.method==='GET')return json(res,200,{service:'OpenDIA localhost worker',connected:false});
         if(!authorized(req))throw wrong('Worker session token is missing or incorrect.',401);
-        if(req.method==='GET'&&pathname==='/api/local/status')return json(res,200,{connected:true,mode:'localhost-only',engine:exe,dataRoot:data,outputRoot:outputs,scienceAvailable,rawAvailable,protocolVersion:LOCAL_WORKER_PROTOCOL});
+        if(req.method==='GET'&&pathname==='/api/local/status')return json(res,200,{connected:true,mode:'localhost-only',engine:exe,dataRoot:data,outputRoot:outputs,cpuCount:availableParallelism(),scienceAvailable,rawAvailable,protocolVersion:LOCAL_WORKER_PROTOCOL});
         if(req.method==='GET'&&pathname==='/api/local/help')return json(res,200,{text:await engineHelp(url.searchParams.get('detailed')==='1')});
         if(req.method==='GET'&&pathname==='/api/local/fs/entries')return json(res,200,browseEntries(url.searchParams.get('kind'),url.searchParams.get('path')));
         if(req.method==='GET'&&pathname==='/api/local/output/dirs')return json(res,200,{directories:outputFolders()});

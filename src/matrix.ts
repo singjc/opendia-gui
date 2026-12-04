@@ -1,5 +1,16 @@
-/** Read-only QC summaries of OpenDIA peptide/protein matrix TSVs. */
-export type MatrixLevel = 'peptide' | 'protein';
+/** Read-only QC summaries of OpenDIA precursor/peptide/protein matrix TSVs. */
+export type MatrixLevel = 'precursor' | 'peptide' | 'protein';
+export const MATRIX_LEVELS: MatrixLevel[] = ['precursor', 'peptide', 'protein'];
+export const MATRIX_LABELS: Record<MatrixLevel, {singular: string; plural: string}> = {
+  precursor: {singular: 'Precursor', plural: 'precursors'},
+  peptide: {singular: 'Peptide', plural: 'peptides'},
+  protein: {singular: 'Protein', plural: 'proteins'},
+};
+/** Level of a matrix file from its name, e.g. OpenDIA's precursor_matrix.tsv; protein by default. */
+export function matrixLevelFromName(name: string): MatrixLevel {
+  const n = name.toLowerCase();
+  return n.includes('precursor') ? 'precursor' : n.includes('peptide') ? 'peptide' : 'protein';
+}
 export type MatrixSample = {
   name: string; detected: number; completeness: number;
   totalIntensity: number; q1: number | null; median: number | null; q3: number | null;

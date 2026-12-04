@@ -21,7 +21,7 @@ import GuidedTour from './GuidedTour.tsx';
 import {fullTour, tourFor} from './guidedTour.ts';
 import opendiaLogo from './assets/opendia-logo.svg';
 import type {ResultData} from './results.ts';
-import {connectWorker, startWorkerJob, pollWorkerJob, cancelWorkerJob, isWorkerOrigin, uploadWorkerFile, uploadWorkerDirectory, collectDroppedBrukerDirectory, browserRunBlocker, listWorkerHistory, forgetWorkerHistory, deleteWorkerHistoryFiles, readWorkerHistoryLog} from './webAnalysis.ts';
+import {connectWorker, startWorkerJob, pollWorkerJob, cancelWorkerJob, isWorkerOrigin, uploadWorkerFile, uploadWorkerDirectory, collectDroppedBrukerDirectory, browserRunBlocker, listWorkerHistory, forgetWorkerHistory, deleteWorkerHistoryFiles, readWorkerHistoryLog, suggestedThreads} from './webAnalysis.ts';
 import type {BrukerMember, PersistedWorkerJob} from './webAnalysis.ts';
 import { platformCapabilities } from './browserPreview.ts';
 import {browserHelp,browserManifest,browserSelectResults,browserNativeDialog,browserValidateSavedInputs} from './webControl.ts';
@@ -183,7 +183,11 @@ export default function App() {
   const [bundledExecutable,setBundledExecutable] = useState('');
   const workerToken = ''; // Automatic HttpOnly cookie from same-origin local worker.
   const [workerConnected,setWorkerConnected] = useState(false);
-  const [workerInfo,setWorkerInfo] = useState<{engine:string;dataRoot:string;outputRoot:string;scienceAvailable?:boolean}|null>(null);
+  const [workerInfo,setWorkerInfo] = useState<{engine:string;dataRoot:string;outputRoot:string;cpuCount?:number;scienceAvailable?:boolean}|null>(null);
+  // CPU count of the machine that runs OpenDIA: the desktop itself, or the local worker.
+  const detectedCpus = isDesktop ? (navigator.hardwareConcurrency || 0) : workerInfo ? (workerInfo.cpuCount ?? navigator.hardwareConcurrency ?? 0) : null;
+  const defaultThreads = detectedCpus===null ? null : suggestedThreads(detectedCpus);
+  useEffect(()=>{if(defaultThreads!==null)setConfig(c=>c.threads===null?{...c,threads:defaultThreads}:c);},[defaultThreads]);
   const [workerPicker,setWorkerPicker] = useState<'raw'|'reference'|'output'|null>(null);
   const browserProfilePicker=useRef<HTMLInputElement>(null);
   const manifestPicker = useRef<HTMLInputElement>(null);
@@ -572,7 +576,7 @@ export default function App() {
   }
   function clearProfile() {
     if (running) return;
-    setConfig({...DEFAULT,executable:config.executable});
+    setConfig({...DEFAULT,executable:config.executable,threads:defaultThreads});
     setNotice('Settings cleared.');setError('');
   }
   async function exportLog() {
@@ -672,7 +676,7 @@ export default function App() {
             <div className="card-title"><span className="section-number">2</span><div><h2>Analysis settings</h2><p>The defaults suit most experiments.</p></div></div>
             <Field label="Save results to"><div className="input-with-button"><input value={config.outputDir} onChange={e=>set('outputDir',e.target.value)} placeholder={isDesktop?'Results folder':'Default results folder'} aria-label="Output directory"/><button className="button secondary icon-and-text" type="button" disabled={!isDesktop&&(!workerConnected||running)} onClick={()=>void chooseAnalysisPath('output')}><FolderOpen size={16}/> Browse…</button></div>{!isDesktop&&<small className="field-foot">Each analysis gets its own subfolder.</small>}</Field>
             <div className="two-col">
-            <Field label="CPU cores"><input type="number" min={0} step={1} value={config.threads??''} onChange={e=>set('threads',e.target.value===''?null:Number(e.target.value))} placeholder="1 (0 = all cores)" title="How many CPU cores to use. 0 uses all of them." aria-label="Threads"/></Field>
+            <Field label="CPU cores"><input type="number" min={0} step={1} value={config.threads??''} onChange={e=>set('threads',e.target.value===''?null:Number(e.target.value))} placeholder={defaultThreads?`${defaultThreads} suggested (0 = all cores)`:'0 = all cores'} title={`How many CPU cores to use. 0 uses all of them.${detectedCpus?` This computer has ${detectedCpus}; the suggestion leaves 2 free.`:''}`} aria-label="Threads"/></Field>
             <Field label="Result table format"><div className="select-wrap"><select aria-label="Report table format" value={config.outputFormat} onChange={e=>set('outputFormat',e.target.value as AnalysisConfig['outputFormat'])}><option value="tsv">TSV (opens in Excel)</option><option value="parquet">Parquet (compact)</option><option value="both">Both</option></select><ChevronDown size={15}/></div></Field></div>
             <label className="checkrow"><input type="checkbox" checked={config.peakmapsOut} onChange={e=>set('peakmapsOut',e.target.checked)}/><span>Save chromatograms and spectra so you can inspect each identification</span></label>
             <div className="subtle-separator"/>

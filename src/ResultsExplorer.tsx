@@ -10,7 +10,7 @@ import ScoredCandidateTable from './ScoredCandidateTable.tsx';
 import LinkedTraceDock from './LinkedTraceDock.tsx';
 import type {ScoreQc, ScoredFdr, WorkflowArtifact} from './scoring.ts';
 import {filterResultRows, readResults, columnTitle, formatCell, type ResultBin, type ResultData, type ResultSort, NUMERIC_COLUMNS, type ColumnFilters, type ColumnFilter} from './results.ts';
-import {readMatrix, type MatrixLevel, type MatrixQC} from './matrix.ts';
+import {readMatrix, matrixLevelFromName, MATRIX_LEVELS, MATRIX_LABELS, type MatrixLevel, type MatrixQC} from './matrix.ts';
 import {exampleResultsTsv, exampleMatrixTsv, EXAMPLE_RESULTS_NAME, EXAMPLE_MATRIX_NAME} from './browserPreview.ts';
 import WorkerPathPicker from './WorkerPathPicker.tsx';
 import {browserSelectResults} from './webControl.ts';
@@ -45,7 +45,7 @@ function MatrixPlots({matrix}: {matrix:MatrixQC}) {
   const scale = (v:number) => `${100*(v-min)/(max-min||1)}%`;
   return <>
     <div className="results-plots matrix-plots">
-      <section className="work-card results-plot"><div className="results-plot-title"><BarChart3 size={18}/><div><h2>{matrix.level==='protein'?'Protein':'Peptide'} completeness per run</h2><p>Share of the {fmt(matrix.rows)} {matrix.level==='protein'?'proteins':'peptides'} with a measured value in each run</p></div></div>
+      <section className="work-card results-plot"><div className="results-plot-title"><BarChart3 size={18}/><div><h2>{MATRIX_LABELS[matrix.level].singular} completeness per run</h2><p>Share of the {fmt(matrix.rows)} {MATRIX_LABELS[matrix.level].plural} with a measured value in each run</p></div></div>
         <div className="qc-bars">{displayed.map(s=><div className="qc-bar-row" key={s.name} title={`${s.name}: ${fmt(s.detected)} / ${fmt(matrix.rows)} quantified`}>
           <span className="qc-bar-name">{short(s.name)}</span><span className="qc-bar-bg"><span style={{width:`${100*s.completeness}%`}}/></span><strong>{(100*s.completeness).toFixed(1)}%</strong>
         </div>)}</div></section>
@@ -54,7 +54,7 @@ function MatrixPlots({matrix}: {matrix:MatrixQC}) {
         <div className="qc-box-rows">{displayed.map(s=><div className="qc-box-row" key={s.name} title={`${s.name}: Q1 ${fmtLog(s.q1)}, median ${fmtLog(s.median)}, Q3 ${fmtLog(s.q3)}`}><span title={s.name}>{short(s.name)}</span><div className="qc-box-track">{s.q1!==null&&s.q3!==null&&s.median!==null&&<><div className="qc-box-iqr" style={{left:scale(s.q1),width:`${100*(s.q3-s.q1)/(max-min||1)}%`}}/><div className="qc-box-median" style={{left:scale(s.median)}}/></>}</div></div>)}</div>
       </section>
     </div>
-    <div className="results-table-card work-card"><div className="results-table-header"><div><h2>{matrix.level==='protein'?'Protein':'Peptide'} quantification summary</h2><p>From the quantification table, so it ignores the filters above</p></div></div>
+    <div className="results-table-card work-card"><div className="results-table-header"><div><h2>{MATRIX_LABELS[matrix.level].singular} quantification summary</h2><p>From the quantification table, so it ignores the filters above</p></div></div>
       {/* Matrix QC has its own bounded run table; feature-row virtual scrolling belongs only to the Results table. */}
       <div className="results-table-scroll"><table className="results-table"><thead><tr><th>Run</th><th>Quantified</th><th>Completeness</th><th>Median log₂ intensity</th><th>Total intensity</th></tr></thead><tbody>{matrix.samples.map(s=><tr key={s.name}><td>{s.name}</td><td>{fmt(s.detected)}</td><td>{(100*s.completeness).toFixed(1)}%</td><td>{fmtLog(s.median)}</td><td>{fmt(s.totalIntensity)}</td></tr>)}</tbody></table></div>
     </div>
@@ -68,18 +68,16 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
 }) {
   const [manualRoot,setManualRoot] = useState('');
   const [exampleLoaded,setExampleLoaded] = useState(false);
-  const [artifacts,setArtifacts] = useState<Artifact[]>([]);
-  const [selectedResultPath,setSelectedResultPath] = useState('');
+  const [,setSelectedResultPath] = useState('');
   const [manualResults,setManualResults] = useState(false);
   const [indexedResults,setIndexedResults] = useState('');
   const [indexedPage,setIndexedPage] = useState<{key:string;page:WorkerResultsPage}|null>(null);
   const [indexedBusy,setIndexedBusy] = useState(false);
   const manualResultRef=useRef(false);
   const sourceRootRef=useRef('');
-  const [matrices,setMatrices] = useState<Record<MatrixLevel,MatrixQC|null>>({peptide:null,protein:null});
-  const [matrixNames,setMatrixNames] = useState<Record<MatrixLevel,string>>({peptide:'',protein:''});
+  const [matrices,setMatrices] = useState<Record<MatrixLevel,MatrixQC|null>>({precursor:null,peptide:null,protein:null});
+  const [matrixNames,setMatrixNames] = useState<Record<MatrixLevel,string>>({precursor:'',peptide:'',protein:''});
   const [level,setLevel] = useState<MatrixLevel>('protein');
-  const [manualMatrixLevel,setManualMatrixLevel] = useState<MatrixLevel>('protein');
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
   const [note,setNote] = useState('');
@@ -103,7 +101,6 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
   const [scoredMetricQ,setScoredMetricQ] = useState<'1'|'5'|'10'>('1');
   const [fdrBusy,setFdrBusy] = useState(false);
   const [fdrError,setFdrError] = useState('');
-  const [scoreFiles,setScoreFiles] = useState<WorkflowArtifact[]>([]);
   const [scoreError,setScoreError] = useState('');
   const [scoreBusy,setScoreBusy] = useState(false);
   const resultInput = useRef<HTMLInputElement>(null);
@@ -117,42 +114,44 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
   useEffect(()=>{
     if (!root || (!isTauri() && !workerConnected && !workerToken)) return;
     let cancelled = false;
-    setBusy(true);setError('');setNote('');setArtifacts([]);
+    setBusy(true);setError('');setNote('');
     const sourceKey=JSON.stringify([root,manualRoot?'manual':linkedRun?.jobId??'',resultSelectionNonce]);
     const changedRoot=sourceRootRef.current!==sourceKey;
     sourceRootRef.current=sourceKey;
     if(changedRoot){setIndexedResults('');setIndexedPage(null);manualResultRef.current=false;setData(null);setFileName('');setSelectedResultPath('');setManualResults(false);setExampleLoaded(false);}
-    setMatrices({peptide:null,protein:null});
+    setMatrices({precursor:null,peptide:null,protein:null});
     setQuery('');setRun('');setMaxQ(null);setColumnFilters({});setTableScrollTop(0);setSort(null);setSelected(null);
     void (async()=>{
       const found = isTauri() ? await invoke<Artifact[]>('discover_result_artifacts',{outputDir:root}) : await listWorkerTsvArtifacts(workerToken);
       if (cancelled) return;
-      setArtifacts(found);
-      const results = found.filter(a=>a.kind==='results');
-      const matricesFound = found.filter(a=>a.kind==='protein'||a.kind==='peptide');
-      const nextMatrices:Record<MatrixLevel,MatrixQC|null> = {protein:null,peptide:null};
-      const nextNames:Record<MatrixLevel,string>={protein:'',peptide:''};
+      // OpenDIA writes a fixed set of files: precursors.tsv plus precursor/peptide/protein-group matrices.
+      const base=(a:Artifact)=>a.name.split(/[\\/]/).pop()!.toLowerCase();
+      const pick=(list:Artifact[],canonical:string)=>list.find(a=>base(a)===canonical)??(list.length===1?list[0]:null);
+      const result = pick(found.filter(a=>a.kind==='results'),'precursors.tsv');
+      const canonicalMatrix:Record<MatrixLevel,string>={precursor:'precursor_matrix.tsv',peptide:'peptide_matrix.tsv',protein:'protein_group_matrix.tsv'};
+      const nextMatrices:Record<MatrixLevel,MatrixQC|null> = {precursor:null,peptide:null,protein:null};
+      const nextNames:Record<MatrixLevel,string>={precursor:'',peptide:'',protein:''};
       const warnings:string[]=[];
-      if (results.length===1) {
+      if (result) {
         try {
           const parsed = isTauri()
-            ? await readResults(new Blob([await invoke<string>('read_result_artifact',{outputDir:root,path:results[0].path})]))
-            : await indexWorkerResults(workerToken,results[0].name);
-          if (!cancelled && !manualResultRef.current) {setIndexedResults(isTauri()?'':results[0].name);setData(parsed);setFileName(results[0].name);setSelectedResultPath(results[0].path);setManualResults(false);setExampleLoaded(false);}
+            ? await readResults(new Blob([await invoke<string>('read_result_artifact',{outputDir:root,path:result.path})]))
+            : await indexWorkerResults(workerToken,result.name);
+          if (!cancelled && !manualResultRef.current) {setIndexedResults(isTauri()?'':result.name);setData(parsed);setFileName(result.name);setSelectedResultPath(result.path);setManualResults(false);setExampleLoaded(false);}
         } catch(e) {warnings.push(`Results: ${String(e)}`);}
-      } else if (results.length>1) warnings.push('Multiple results TSVs found: select a file below.');
-      for (const kind of ['protein','peptide'] as const) {
-        const matches = matricesFound.filter(a=>a.kind===kind);
-        if (matches.length!==1) {if(matches.length>1) warnings.push(`Multiple ${kind} matrices found: select one below.`);continue;}
+      } else if (found.some(a=>a.kind==='results')) warnings.push('This folder has several results tables and no precursors.tsv. Use "Open results table" to choose one.');
+      for (const kind of MATRIX_LEVELS) {
+        const match = pick(found.filter(a=>a.kind===kind),canonicalMatrix[kind]);
+        if (!match) continue;
         try {
-          const blob=isTauri() ? new Blob([await invoke<string>('read_result_artifact',{outputDir:root,path:matches[0].path})]) : await readWorkerTsvArtifact(workerToken,matches[0].name);
+          const blob=isTauri() ? new Blob([await invoke<string>('read_result_artifact',{outputDir:root,path:match.path})]) : await readWorkerTsvArtifact(workerToken,match.name);
           nextMatrices[kind]=await readMatrix(blob,kind);
-          nextNames[kind]=matches[0].name;
-        } catch(e) {warnings.push(`${kind} matrix: ${String(e)}`);}
+          nextNames[kind]=match.name;
+        } catch(e) {warnings.push(`${MATRIX_LABELS[kind].singular} quantification: ${String(e)}`);}
       }
       if (!cancelled) {
         setMatrices(nextMatrices);setMatrixNames(nextNames);
-        setLevel(nextMatrices.protein?'protein':'peptide');
+        setLevel(nextMatrices.protein?'protein':nextMatrices.peptide?'peptide':'precursor');
         setNote(warnings.join(' '));
       }
     })().catch(e=>{if(!cancelled)setError(`Could not read the results folder: ${String(e)}`);})
@@ -163,16 +162,16 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
 
   // A scored workflow is optional. Keep the GUI usable when intermediate files were cleaned up.
   useEffect(()=>{
-    setScoreQc(null);setScorePath('');setScoreFiles([]);setScoreError('');setScoredFdr(null);setTableSource('exported');
+    setScoreQc(null);setScorePath('');setScoreError('');setScoredFdr(null);setTableSource('exported');
     if (!root || !(isTauri()||scienceAvailable)) return;
     let cancelled = false;
     void (async()=>{
       const workflows=await scienceInvoke<WorkflowArtifact[]>('discover_scoring_workflows',{outputDir:root});
       if(cancelled)return;
-      setScoreFiles(workflows);
+      // OpenDIA always writes its scores to qpx/opendia.feature.parquet; older layouts are a fallback.
       const parquet=workflows.filter(f=>f.kind==='oswpq'),qpx=workflows.filter(f=>f.kind==='qpx');
-      // OpenDIA's QPX feature view is the canonical scored evidence of current runs.
-      const single=qpx.length===1?qpx[0]:workflows.length===1?workflows[0]:parquet.length===1?parquet[0]:null;
+      const canonical=qpx.find(f=>/(^|[\\/])opendia\.feature\.parquet$/i.test(f.path));
+      const single=canonical??(qpx.length===1?qpx[0]:workflows.length===1?workflows[0]:parquet.length===1?parquet[0]:null);
       if(single) {
         setScorePath(single.path);
         setScoreBusy(true);
@@ -186,15 +185,6 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
     return ()=>{cancelled=true;};
   },[root,linkedRun?.jobId,resultSelectionNonce,scienceAvailable]);
 
-  async function loadWorkflow(path:string) {
-    setScoreBusy(true);setScoreError('');setScoreQc(null);setScorePath('');setScoredFdr(null);setTableSource('exported');
-    setScorePath(path);setTableSource('scored');
-    try {
-      const qc=await scienceInvoke<ScoreQc>('read_workflow_scores',{path});
-      setScoreQc(qc);
-    } catch(e){setScoreError(String(e));}
-    finally {setScoreBusy(false);}
-  }
   // Load stored-q-value QC whenever a scored source becomes active. It must not
   // depend on whether the candidate table is visible.
   useEffect(()=>{
@@ -208,32 +198,6 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
     return ()=>{cancelled=true;};
   },[scorePath,scienceAvailable]);
 
-  async function chooseWorkflow() {
-    if (!isTauri()) {setScoreError('Opening a score file needs the desktop app.');return;}
-    try {
-      const selected=await open({title:'Select scored OpenDIA workflow',filters:[{name:'OpenDIA workflow',extensions:['osw','oswpq']}]});
-      if(selected && typeof selected==='string')await loadWorkflow(selected);
-    } catch(e){setScoreError(String(e));}
-  }
-
-  async function loadFromArtifact(artifact:Artifact) {
-    setBusy(true);setError('');
-    try {
-      if (artifact.kind==='results') {
-        const parsed=isTauri()
-          ? await readResults(new Blob([await invoke<string>('read_result_artifact',{outputDir:root,path:artifact.path})]))
-          : await indexWorkerResults(workerToken,artifact.name);
-        setIndexedResults(isTauri()?'':artifact.name);setIndexedPage(null);
-        manualResultRef.current=false;setData(parsed);setFileName(artifact.name);setSelectedResultPath(artifact.path);setManualResults(false);setExampleLoaded(false);
-        setRun('');setQuery('');setMaxQ(null);setColumnFilters({});setTableScrollTop(0);setSelected(null);
-      } else {
-        const blob=isTauri() ? new Blob([await invoke<string>('read_result_artifact',{outputDir:root,path:artifact.path})]) : await readWorkerTsvArtifact(workerToken,artifact.name);
-        const parsed=await readMatrix(blob,artifact.kind);
-        setMatrices(prev=>({...prev,[artifact.kind]:parsed}));
-        setMatrixNames(prev=>({...prev,[artifact.kind]:artifact.name}));setLevel(artifact.kind);
-      }
-    } catch(e) {setError(String(e));} finally {setBusy(false);}
-  }
   async function loadLocal(e:ChangeEvent<HTMLInputElement>,kind:'results'|'matrix') {
     const file=e.target.files?.[0];e.target.value='';
     if (!file) return;
@@ -245,9 +209,10 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
         setIndexedResults('');setIndexedPage(null);manualResultRef.current=true;setData(parsed);setFileName(file.name);setSelectedResultPath('');setManualResults(true);setExampleLoaded(false);
         setQuery('');setRun('');setMaxQ(null);setColumnFilters({});setTableScrollTop(0);setSort(null);setSelected(null);
       } else {
-        const parsed=await readMatrix(file,manualMatrixLevel);
-        setMatrices(prev=>({...prev,[manualMatrixLevel]:parsed}));
-        setMatrixNames(prev=>({...prev,[manualMatrixLevel]:`Manual: ${file.name}`}));setLevel(manualMatrixLevel);
+        const manualLevel=matrixLevelFromName(file.name);
+        const parsed=await readMatrix(file,manualLevel);
+        setMatrices(prev=>({...prev,[manualLevel]:parsed}));
+        setMatrixNames(prev=>({...prev,[manualLevel]:`Manual: ${file.name}`}));setLevel(manualLevel);
       }
     } catch(e) {setError(String(e));} finally {setBusy(false);}
   }
@@ -320,7 +285,6 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
         {!isTauri()&&<button type="button" className="button secondary" disabled={busy} onClick={()=>setWebFolderPicker(true)}><FolderOpen size={16}/> Open results folder</button>}
         {isTauri()&&<button type="button" className="button secondary" disabled={busy} onClick={()=>void chooseOutputFolder()}><FolderOpen size={16}/> Open results folder</button>}
         <button type="button" className="button secondary" disabled={busy} onClick={()=>resultInput.current?.click()}><FileText size={16}/> Open results table</button>
-        <select aria-label="Matrix level for manual import" value={manualMatrixLevel} onChange={e=>setManualMatrixLevel(e.target.value as MatrixLevel)}><option value="protein">Protein</option><option value="peptide">Peptide</option></select>
         <button type="button" className="button secondary" disabled={busy} onClick={()=>matrixInput.current?.click()}><FileText size={16}/> Open quantification table</button>
         <input hidden ref={resultInput} type="file" accept=".tsv,text/tab-separated-values" onChange={e=>void loadLocal(e,'results')}/>
         <input hidden ref={matrixInput} type="file" accept=".tsv,text/tab-separated-values" onChange={e=>void loadLocal(e,'matrix')}/>
@@ -338,14 +302,9 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
     {busy&&<div className="alert info" role="status">Loading results… large analyses can take a minute.</div>}
     {error&&<div className="alert error" role="alert"><TriangleAlert size={17}/>{error}</div>}
     {note&&<div className="alert amber"><TriangleAlert size={17}/>{note}</div>}
-    {artifacts.length>0&&<div className="results-artifact-picker"><label>Results table <select value={selectedResultPath} onChange={e=>{const artifact=artifacts.find(a=>a.path===e.target.value);if(artifact)void loadFromArtifact(artifact);}}><option value="">Choose a table…</option>{artifacts.filter(a=>a.kind==='results').map(a=><option key={a.path} value={a.path}>{a.name}</option>)}</select></label>
-      <label>Quantification <select value="" onChange={e=>{const artifact=artifacts.find(a=>a.path===e.target.value);if(artifact)void loadFromArtifact(artifact);}}><option value="">Choose a table…</option>{artifacts.filter(a=>a.kind!=='results').map(a=><option key={a.path} value={a.path}>{a.name}</option>)}</select></label></div>}
-    {!data && !matrices.peptide && !matrices.protein && !scoreQc && !busy && <section className="work-card results-empty"><FileText size={32}/><h2>No results open</h2><p>Results from your latest analysis open here automatically. You can also open a results folder, or a single results or quantification table.</p></section>}
+    {!data && !matrices.precursor && !matrices.peptide && !matrices.protein && !scoreQc && !busy && <section className="work-card results-empty"><FileText size={32}/><h2>No results open</h2><p>Results from your latest analysis open here automatically. You can also open a results folder, or a single results or quantification table.</p></section>}
     {(isTauri()||scienceAvailable)?<div className="score-section">
-      <div className="score-section-controls" data-tour="results-score"><div><h2>Identification confidence</h2><p>How well real peptides (targets) separate from decoys, before any FDR filter.</p></div><div className="score-input-actions">
-        {scoreFiles.length>0&&<select aria-label="Select scoring workflow" value={scorePath} onChange={e=>void loadWorkflow(e.target.value)}><option value="">Choose a score file…</option>{scoreFiles.map(f=><option key={f.path} value={f.path}>{f.name}</option>)}</select>}
-        {isTauri()&&<button type="button" className="button secondary" disabled={scoreBusy} onClick={()=>void chooseWorkflow()}><FolderOpen size={16}/> Open score file</button>}
-      </div></div>
+      <div className="score-section-controls" data-tour="results-score"><div><h2>Identification confidence</h2><p>How well real peptides (targets) separate from decoys, before any FDR filter.</p></div></div>
       {scoreBusy&&<div className="alert info" role="status">Loading scores…</div>}
       {scoreError&&<div className="alert amber" role="alert"><TriangleAlert size={16}/><span>{scoreError}</span></div>}
       {scoreQc?<div className="score-overview-grid">
@@ -420,6 +379,6 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
       </section>}
       {(isTauri()||scienceAvailable)&&selected&&(!scoreQc||tableSource==='exported')&&<LinkedTraceDock root={root} columns={data.columns} cells={selected} enabled={!!root&&!manualResults} scienceAvailable={scienceAvailable} scoringPath={scorePath}/>}
     </>}
-    {(matrices.protein||matrices.peptide)&&<section className="matrix-section"><div className="matrix-section-head"><div><h2>Quantification</h2><p>Intensity and completeness of each run</p></div><select value={level} onChange={e=>setLevel(e.target.value as MatrixLevel)} aria-label="Quantification level">{matrices.protein&&<option value="protein">Proteins</option>}{matrices.peptide&&<option value="peptide">Peptides</option>}</select></div>{matrix&&<><p className="muted small">{matrixNames[level]} · {fmt(matrix.rows)} rows · {fmt(matrix.samples.length)} {matrix.samples.length===1?'run':'runs'}{matrix.malformedRows?` · ${fmt(matrix.malformedRows)} unreadable rows skipped`:''}</p><MatrixPlots matrix={matrix}/></>}</section>}
+    {MATRIX_LEVELS.some(l=>matrices[l])&&<section className="matrix-section"><div className="matrix-section-head"><div><h2>Quantification</h2><p>Intensity and completeness of each run</p></div><select value={level} onChange={e=>setLevel(e.target.value as MatrixLevel)} aria-label="Quantification level">{MATRIX_LEVELS.filter(l=>matrices[l]).map(l=><option key={l} value={l}>{MATRIX_LABELS[l].singular}s</option>)}</select></div>{matrix&&<><p className="muted small">{matrixNames[level]} · {fmt(matrix.rows)} rows · {fmt(matrix.samples.length)} {matrix.samples.length===1?'run':'runs'}{matrix.malformedRows?` · ${fmt(matrix.malformedRows)} unreadable rows skipped`:''}</p><MatrixPlots matrix={matrix}/></>}</section>}
   </div>;
 }

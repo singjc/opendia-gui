@@ -1030,6 +1030,9 @@ fn artifact_kind(name: &str) -> Option<&'static str> {
     if n.ends_with(".results.tsv") || n == "precursors.tsv" {
         return Some("results");
     }
+    if n.contains("precursor") && n.contains("matrix") {
+        return Some("precursor");
+    }
     if n.contains("protein") && (n.contains("matrix") || n.ends_with(".protein.tsv")) {
         return Some("protein");
     }
@@ -1150,6 +1153,7 @@ mod result_artifact_tests {
         assert_eq!(artifact_kind("sample.results.tsv"), Some("results"));
         assert_eq!(artifact_kind("precursors.tsv"), Some("results"));
         assert_eq!(artifact_kind("protein_group_matrix.tsv"), Some("protein"));
+        assert_eq!(artifact_kind("precursor_matrix.tsv"), Some("precursor"));
         assert_eq!(artifact_kind("peptides.tsv"), None);
         assert_eq!(artifact_kind("sample.peptide_matrix.tsv"), Some("peptide"));
         assert_eq!(artifact_kind("sample.matrix.protein.tsv"), Some("protein"));

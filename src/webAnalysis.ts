@@ -2,7 +2,11 @@
 // Bump when the browser/worker upload contract changes; a stale worker must never
 // appear "connected" while silently rejecting newer input formats.
 export const LOCAL_WORKER_PROTOCOL = 31;
-export type LocalWorkerStatus = {connected:boolean; mode:string; engine:string; dataRoot:string; outputRoot:string; scienceAvailable?:boolean; protocolVersion:number};
+export type LocalWorkerStatus = {connected:boolean; mode:string; engine:string; dataRoot:string; outputRoot:string; cpuCount?:number; scienceAvailable?:boolean; protocolVersion:number};
+
+/** Suggested OpenDIA threads: leave two logical CPUs for the system, or 0 (all) when the count is unknown. */
+export const suggestedThreads = (cpus: number | null | undefined): number =>
+  cpus && Number.isFinite(cpus) && cpus > 0 ? Math.max(1, Math.floor(cpus) - 2) : 0;
 export function checkWorkerProtocol(info:LocalWorkerStatus):LocalWorkerStatus {
   if (info.protocolVersion !== LOCAL_WORKER_PROTOCOL) {
     throw new Error(`Incompatible local OpenDIA worker (expected protocol ${LOCAL_WORKER_PROTOCOL}, got ${info.protocolVersion ?? 'older version'}). Stop the worker running on port 8765, restart the integrated worker from this checkout, then refresh the page.`);

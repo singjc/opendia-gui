@@ -311,8 +311,11 @@ export default function LinkedTraceDock({root,columns,cells,enabled,scienceAvail
             </div>;
           })}
         </div>
-        {peakMap&&<PeakMapPanel map={peakMap} peak={featurePeak?{left:featurePeak.left,right:featurePeak.right}:null} keys={keys} title={plotTitle}/>}
         {allTraces.length>0&&<div className="shared-trace-legend"><p className="muted small">Click a fragment to highlight it, or the eye to hide it.</p><TraceLegend traces={allTraces} controls={legend} counts={counts}/></div>}
+        {peakMap&&<details className="peak-map-details">
+          <summary>Spectrum and ion mobility map</summary>
+          <PeakMapPanel map={peakMap} peak={featurePeak?{left:featurePeak.left,right:featurePeak.right}:null} keys={keys} hidden={hiddenIons} title={plotTitle}/>
+        </details>}
         </>}
       </>}
     </div>}

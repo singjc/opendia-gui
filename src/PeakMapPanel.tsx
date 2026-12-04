@@ -8,7 +8,7 @@ function ticks(min:number,max:number,n=5){const step=(max-min)/n;return Array.fr
 const heat=(f:number)=>`hsl(${250-220*f} 85% ${18+52*f}%)`;
 
 /** Spectrum and RT x 1/K0 map of one XIPM peak map, next to the chromatograms and mobilograms derived from it. */
-export default function PeakMapPanel({map,peak,keys,title}:{map:PeakMapResponse;peak:RtRange|null;keys:string[];title:string}){
+export default function PeakMapPanel({map,peak,keys,hidden=[],title}:{map:PeakMapResponse;peak:RtRange|null;keys:string[];hidden?:string[];title:string}){
   const [level,setLevel]=useState(2);
   const [sumPeak,setSumPeak]=useState(false);
   const scans=useMemo(()=>scanTimes(map,level),[map,level]);
@@ -16,8 +16,10 @@ export default function PeakMapPanel({map,peak,keys,title}:{map:PeakMapResponse;
   const [scan,setScan]=useState<number|null>(null);
   useEffect(()=>{setScan(apex===null?scans[Math.floor(scans.length/2)]??null:nearestScan(map,level,apex));},[map,level,apex,scans]);
   const range=peak??(()=>{const c=map.channels[0];return c?.rtStart!=null&&c.rtEnd!=null?{left:c.rtStart,right:c.rtEnd}:null;})();
-  const sticks=useMemo(()=>sumPeak&&range?spectrumFromPeakMap(map,level,range):scan===null?[]:spectrumFromPeakMap(map,level,scan),[map,level,scan,sumPeak,range]);
-  const targets=map.channels.filter(c=>c.msLevel===level&&c.targetMz!==null).map(c=>({mz:c.targetMz!,label:c.label}));
+  // Ions hidden in the shared legend are hidden here too.
+  const shown=(label:string)=>!hidden.includes(ionLabel(`${map.channels[0]?.modifiedSequence??''} · ${label}`));
+  const sticks=useMemo(()=>sumPeak&&range?spectrumFromPeakMap(map,level,range):scan===null?[]:spectrumFromPeakMap(map,level,scan),[map,level,scan,sumPeak,range]).filter(s=>shown(s.channel));
+  const targets=map.channels.filter(c=>c.msLevel===level&&c.targetMz!==null&&shown(c.label)).map(c=>({mz:c.targetMz!,label:c.label}));
   const heatmap=useMemo(()=>rtImHeatmap(map,c=>c.msLevel===level),[map,level]);
   const mzs=[...sticks.map(s=>s.mz),...targets.map(t=>t.mz)];
   const mzMin=mzs.length?Math.min(...mzs):0, mzMax=mzs.length?Math.max(...mzs):1;
@@ -28,7 +30,6 @@ export default function PeakMapPanel({map,peak,keys,title}:{map:PeakMapResponse;
   const color=(label:string)=>traceColor(ionLabel(`${map.channels[0]?.modifiedSequence??''} · ${label}`),keys);
   const scanIndex=scan===null?-1:scans.indexOf(scan);
   return <div className="linked-trace-panel peak-map-panel">
-    <div className="linked-trace-panel-heading">Spectrum{heatmap?' and ion mobility map':''}</div>
     <div className="peak-map-controls">
       <div className="linked-compare-toggle" role="group" aria-label="Spectrum MS level">
         <button type="button" className={level===2?'active':''} aria-pressed={level===2} onClick={()=>setLevel(2)}>Fragments (MS2)</button>

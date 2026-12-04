@@ -6,6 +6,15 @@ The GUI is **not** a replacement for OpenMS/OpenDIA. It launches an existing Ope
 
 **Current developer instructions:** [Building Tauri desktop, local native browser, static preview and experimental WASM](docs/BUILD_MODES.md). The older milestone notes below are historical and may contain superseded prerequisites or feature status.
 
+## OpenDIA compatibility (OpenMS develop, December 2026)
+
+The GUI targets the rewritten OpenDIA (`src/topp/OpenDIA`, merged to OpenMS `develop` in PRs #11014 to #11038):
+
+- **Inputs:** a FASTA is passed as `-fasta` (PeptDeep-predicted library, WITH_ONNX build) and a PQP or OpenDIA Parquet library as `-lib`. The Analysis form sets the `report`, `calibration`, `library` and `fasta_library` options; other options (for example `-extraction:*`, `-scoring:seed`) go in Advanced parameters. Drafts and profiles of the former OpenSWATH-based CLI load with those settings dropped.
+- **Results:** `precursors.tsv` (every run winner, including decoys, with `run_q_value`, `rt_start`/`rt_end` and signed QPX `feature_id`) is the Results table; `peptide_matrix.tsv` and `protein_group_matrix.tsv` feed the matrix summaries. Score QC, the FDR curve and the scored candidate table read the run winners of `qpx/opendia.feature.parquet` (indexed once into a temporary SQLite cache).
+- **Peak maps:** `-report:peakmaps_out` (on by default in the GUI) writes `<run>.xipm`. Each row holds the measured m/z, RT, 1/K0 and intensity points of one channel (the precursor MS1 or a search fragment) around a run winner at `-report:peakmaps_q`. The selected-feature dock derives the chromatograms, mobilograms (inside the scored peak), the extracted spectrum of one scan or of the whole peak, and an RT x 1/K0 map from these points. The spectrum shows only the points inside each channel's calibrated m/z tolerance, not the full scan.
+- Legacy `.xic`/`.xim`, `.osw`/`.oswpq` and `<run>.results.tsv` outputs are still read.
+
 ## Historical first-slice quick start
 
 You need: Node.js 18.18+ (Node 20 or 22 recommended), npm, a current Rust toolchain, the [Tauri 2 platform prerequisites](https://v2.tauri.app/start/prerequisites/) (system WebView development packages on Linux), and a built OpenDIA executable. For FASTA prediction, the OpenDIA executable also needs the required ONNX runtime and model assets.

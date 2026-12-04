@@ -43,7 +43,7 @@ export function xicFromPeakMap(map: PeakMapResponse): TraceResponse {
 }
 
 /** Mobilograms inside @p range (the scored peak by default): each channel summed per 1/K0 bin. */
-export function ximFromPeakMap(map: PeakMapResponse, range: RtRange | null, bins = 48): TraceResponse | null {
+export function ximFromPeakMap(map: PeakMapResponse, range: RtRange | null, bins = 24): TraceResponse | null {
   if (!hasMobility(map)) return null;
   let min = Infinity, max = -Infinity;
   const inRange = (t: number) => !range || (t >= range.left && t <= range.right);

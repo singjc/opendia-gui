@@ -4,7 +4,7 @@ export type ScoreQc = {
   missingScore:number; missingPrecursor:number;
   lower:number; upper:number; bins:ScoreBin[];
 };
-export type WorkflowArtifact = {path:string;name:string;kind:'osw'|'oswpq'};
+export type WorkflowArtifact = {path:string;name:string;kind:'osw'|'oswpq'|'qpx'};
 
 /** Convert each bin to counts or percent of its own population. */
 export function scoreSeries(qc:ScoreQc, normalize:boolean):{x:number;target:number;decoy:number}[] {

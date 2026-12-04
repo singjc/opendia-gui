@@ -617,9 +617,9 @@ export async function createLocalWorker({engine,dataRoot,outputRoot,distRoot=joi
          !Number.isInteger(args.query.limit)||args.query.limit<1||args.query.limit>200||
          !Number.isInteger(args.query.offset)||args.query.offset<0||args.query.offset>30_000_000)
         throw wrong('Invalid scored window.');
-      args.query={...args.query,path:checkedScienceFile(args.query.path,['.osw','.oswpq'])};
+      args.query={...args.query,path:checkedScienceFile(args.query.path,['.osw','.oswpq','opendia.feature.parquet'])};
     }else {
-      const extensions=command.includes('traces')?['.xic','.xim','.xipm']:command==='read_peak_map'?['.xipm']:['.osw','.oswpq','.parquet'];
+      const extensions=command.includes('traces')?['.xic','.xim','.xipm']:command==='read_peak_map'?['.xipm']:['.osw','.oswpq','opendia.feature.parquet'];
       args.path=checkedScienceFile(args.path,extensions);
       if(command==='read_saved_traces'){
         if(typeof args.query!=='string'||args.query.length>256||!Number.isInteger(args.limit)||args.limit<1||args.limit>40)

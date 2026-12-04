@@ -166,8 +166,9 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
       const workflows=await scienceInvoke<WorkflowArtifact[]>('discover_scoring_workflows',{outputDir:root});
       if(cancelled)return;
       setScoreFiles(workflows);
-      const parquet=workflows.filter(f=>f.kind==='oswpq');
-      const single=workflows.length===1?workflows[0]:parquet.length===1?parquet[0]:null;
+      const parquet=workflows.filter(f=>f.kind==='oswpq'),qpx=workflows.filter(f=>f.kind==='qpx');
+      // OpenDIA's QPX feature view is the canonical scored evidence of current runs.
+      const single=qpx.length===1?qpx[0]:workflows.length===1?workflows[0]:parquet.length===1?parquet[0]:null;
       if(single) {
         setScorePath(single.path);setTableSource('scored');
         setScoreBusy(true);

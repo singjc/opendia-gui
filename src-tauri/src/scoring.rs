@@ -43,10 +43,15 @@ pub struct WorkflowArtifact {
     pub kind: String,
 }
 
+/// OpenDIA's canonical QPX feature view: every candidate peak of every run, with its scores and q-values.
+fn is_qpx_name(lower_name: &str) -> bool {
+    lower_name == "opendia.feature.parquet"
+}
+
 fn is_workflow(p: &Path) -> bool {
     p.file_name().and_then(|n| n.to_str()).is_some_and(|name| {
         let name = name.to_ascii_lowercase();
-        name.ends_with(".osw") || name.ends_with(".oswpq")
+        name.ends_with(".osw") || name.ends_with(".oswpq") || is_qpx_name(&name)
     })
 }
 
@@ -81,7 +86,9 @@ pub fn discover_scoring_workflows(output_dir: String) -> Result<Vec<WorkflowArti
                         .and_then(|v| v.to_str())
                         .unwrap_or("workflow")
                         .to_owned(),
-                    kind: if path
+                    kind: if is_qpx_name(&name_lower(&path)) {
+                        "qpx"
+                    } else if path
                         .extension()
                         .and_then(|x| x.to_str())
                         .is_some_and(|x| x.eq_ignore_ascii_case("oswpq"))
@@ -99,6 +106,10 @@ pub fn discover_scoring_workflows(output_dir: String) -> Result<Vec<WorkflowArti
     }
     found.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(found)
+}
+
+fn name_lower(path: &Path) -> String {
+    path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_ascii_lowercase()
 }
 
 fn field_number(field: &Field) -> Option<f64> {
@@ -418,6 +429,10 @@ pub async fn read_workflow_scores(path: String) -> Result<ScoreQc, String> {
             .to_ascii_lowercase();
         let qc = if let Some(qc) = score_qc_from_cached_index(&path) {
             qc
+        } else if is_qpx_name(&name_lower(&path)) {
+            // QPX has no separate score table: the rank-1 index is the histogram source.
+            drop(scored_index(&path)?);
+            score_qc_from_cached_index(&path).ok_or("Cannot summarise the indexed QPX scores")?
         } else {
             let (scores, missing_score, missing_precursor) = if extension == "oswpq" {
                 load_oswpq(&path)?
@@ -552,7 +567,7 @@ fn source_index_path(path: &Path) -> Result<PathBuf, String> {
 
 fn valid_workflow_path(path: &Path) -> Result<(), String> {
     if !path.is_absolute() || !path.is_file() || !is_workflow(path) {
-        return Err("Choose an absolute scored .osw or .oswpq file".into());
+        return Err("Choose an absolute scored .osw, .oswpq or qpx/opendia.feature.parquet file".into());
     }
     Ok(())
 }
@@ -943,6 +958,91 @@ fn index_oswpq(path: &Path, out: &Connection) -> Result<(), String> {
     Ok(())
 }
 
+/// A QPX string extension holding a number (`x_opendia_*` columns are nullable round-trip strings).
+fn text_number(cols: &[(&str, &Field)], name: &str) -> Option<f64> {
+    match column(cols, name)? {
+        Field::Str(s) => s.trim().parse::<f64>().ok().filter(|v| v.is_finite()),
+        other => field_number(other).filter(|v| v.is_finite()),
+    }
+}
+
+/// Index OpenDIA's QPX feature view. The run winner of each precursor (`x_opendia_winner`) is its rank-1
+/// candidate; its final score and run-level q-value come from OpenDIA, never recomputed here.
+fn index_qpx(path: &Path, out: &Connection) -> Result<(), String> {
+    let reader = SerializedFileReader::new(File::open(path).map_err(|e| e.to_string())?)
+        .map_err(|e| format!("Cannot read Parquet: {e}"))?;
+    if reader.metadata().file_metadata().num_rows() > MAX_ROWS as i64 {
+        return Err("QPX feature view exceeds the 30 million row QC safety limit".into());
+    }
+    let wanted = [
+        "feature_id", "sequence", "peptidoform", "charge", "is_decoy", "run_file_name", "rt", "rt_start", "rt_stop",
+        "ion_mobility", "ion_mobility_start", "ion_mobility_stop", "anchor_protein", "x_opendia_precursor_id",
+        "x_opendia_score", "x_opendia_qvalue", "x_opendia_winner", "x_opendia_rt_apex", "x_opendia_rt_start", "x_opendia_rt_end",
+    ];
+    let schema = reader.metadata().file_metadata().schema();
+    let fields: Vec<_> = schema.get_fields().iter().filter(|f| wanted.contains(&f.name())).cloned().collect();
+    let projection = parquet::schema::types::Type::group_type_builder(schema.name())
+        .with_fields(fields)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut labelled = std::collections::HashSet::new();
+    let mut count = 0usize;
+    for row in reader.get_row_iter(Some(projection)).map_err(|e| e.to_string())? {
+        let row = row.map_err(|e| e.to_string())?;
+        let cols: Vec<_> = row.get_column_iter().map(|(n, v)| (n.as_str(), v)).collect();
+        let winner = match column(&cols, "x_opendia_winner") {
+            Some(Field::Str(s)) => s == "true",
+            Some(Field::Bool(b)) => *b,
+            _ => false,
+        };
+        if !winner {
+            continue;
+        }
+        let precursor_id = optional_field_text(&cols, "x_opendia_precursor_id")
+            .filter(|v| !v.is_empty())
+            .ok_or("QPX winner lacks x_opendia_precursor_id")?;
+        let feature_id = column(&cols, "feature_id").and_then(field_integer).ok_or("QPX row lacks feature_id")?;
+        let decoy = column(&cols, "is_decoy").and_then(field_integer).ok_or("QPX row lacks is_decoy")? != 0;
+        let run = optional_field_text(&cols, "run_file_name").filter(|v| !v.is_empty()).ok_or("QPX row lacks run_file_name")?;
+        let peptide = optional_field_text(&cols, "peptidoform").filter(|v| !v.is_empty());
+        if labelled.insert(precursor_id.clone()) {
+            out.execute(
+                "INSERT OR REPLACE INTO precursor_labels VALUES (?1,?2,?3)",
+                rusqlite::params![precursor_id, optional_field_text(&cols, "sequence"), peptide],
+            )
+            .map_err(|e| e.to_string())?;
+            if let Some(protein) = optional_field_text(&cols, "anchor_protein").filter(|v| !v.is_empty()) {
+                out.execute("INSERT OR IGNORE INTO precursor_proteins VALUES (?1,?2)", rusqlite::params![precursor_id, protein])
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        let row = ScoredFeature {
+            feature_id: feature_id.to_string(),
+            precursor_id,
+            run_id: run.clone(),
+            run,
+            peptide,
+            charge: column(&cols, "charge").and_then(field_integer),
+            decoy,
+            rank: 1,
+            score: text_number(&cols, "x_opendia_score"),
+            q_value: q_value(text_number(&cols, "x_opendia_qvalue")),
+            rt: text_number(&cols, "x_opendia_rt_apex").or_else(|| optional_field_num(&cols, "rt")),
+            rt_left: text_number(&cols, "x_opendia_rt_start").or_else(|| optional_field_num(&cols, "rt_start")),
+            rt_right: text_number(&cols, "x_opendia_rt_end").or_else(|| optional_field_num(&cols, "rt_stop")),
+            im_apex: optional_field_num(&cols, "ion_mobility"),
+            im_left: optional_field_num(&cols, "ion_mobility_start"),
+            im_right: optional_field_num(&cols, "ion_mobility_stop"),
+        };
+        insert_index(out, &row)?;
+        count += 1;
+    }
+    if count == 0 {
+        return Err("QPX feature view contains no run winners".into());
+    }
+    Ok(())
+}
+
 fn scored_index(path: &Path) -> Result<Connection, String> {
     valid_workflow_path(path)?;
     // ponytail: serialize index builds inside one GUI process. Concurrent FDR
@@ -972,7 +1072,9 @@ fn scored_index(path: &Path) -> Result<Connection, String> {
     let mut out = Connection::open(tmp.path()).map_err(|e| e.to_string())?;
     create_index(&out)?;
     let tx = out.transaction().map_err(|e| e.to_string())?;
-    if path
+    if is_qpx_name(&name_lower(path)) {
+        index_qpx(path, &tx)?;
+    } else if path
         .extension()
         .and_then(|x| x.to_str())
         .is_some_and(|x| x.eq_ignore_ascii_case("oswpq"))
@@ -991,8 +1093,10 @@ fn scored_index(path: &Path) -> Result<Connection, String> {
     Connection::open_with_flags(cache, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())
 }
 
+/// Decimal ID, optionally negative (OpenDIA's QPX feature IDs are signed 64-bit hashes).
 fn valid_decimal_id(v: &str) -> bool {
-    !v.is_empty() && v.len() <= 20 && v.bytes().all(|b| b.is_ascii_digit())
+    let digits = v.strip_prefix('-').unwrap_or(v);
+    !digits.is_empty() && digits.len() <= 20 && digits.bytes().all(|b| b.is_ascii_digit())
 }
 
 fn query_index(conn: &Connection, q: &ScoredQuery) -> Result<ScoredPage, String> {
@@ -1715,5 +1819,22 @@ mod tests {
         conn.execute("UPDATE scored SET score=5 WHERE q_value>0.01", [])
             .unwrap();
         assert_eq!(fdr_index(&conn).unwrap().score_cutoff_1pct, None);
+    }
+    /// Real OpenDIA QPX output; skipped unless OPENDIA_GUI_TEST_QPX names an opendia.feature.parquet.
+    #[test]
+    fn indexes_real_opendia_qpx_winners_when_available() {
+        let Some(path) = std::env::var_os("OPENDIA_GUI_TEST_QPX") else { return };
+        let path = PathBuf::from(path);
+        let conn = scored_index(&path).unwrap();
+        let targets: i64 = conn
+            .query_row("SELECT COUNT(*) FROM scored WHERE decoy=0 AND q_value<=0.01", [], |r| r.get(0))
+            .unwrap();
+        let expected: i64 = std::env::var("OPENDIA_GUI_TEST_QPX_TARGETS_1PCT").unwrap().parse().unwrap();
+        assert_eq!(targets, expected);
+        let negative: i64 = conn
+            .query_row("SELECT COUNT(*) FROM scored WHERE feature_id LIKE '-%'", [], |r| r.get(0))
+            .unwrap();
+        assert!(negative > 0);
+        assert!(valid_decimal_id("-5389630825375649985"));
     }
 }

@@ -213,7 +213,6 @@ export default function LinkedTraceDock({root,columns,cells,enabled,scienceAvail
       <button type="button" className="linked-trace-collapse" aria-expanded={open} onClick={()=>setOpen(v=>!v)}><ChevronDown size={17} className={open?'':'collapsed'}/><Activity size={17}/><strong>Chromatograms and spectrum</strong></button>
       <div className="linked-trace-head-actions">
         {!popup&&<button type="button" className="linked-view-toggle" onClick={popout} disabled={!isTauri()||!request} title="Open in a separate window"><ExternalLink size={15}/> Pop out</button>}
-        <span className="muted small">{popup?'':'Drag the bottom edge to resize'}</span>
       </div>
     </div>
     {popoutError&&<p className="inline-error" role="alert">Could not open a new window: {popoutError}</p>}

@@ -19,10 +19,9 @@ test('Analysis has one input/configuration workflow, no CSV-only alternative', (
   assert.doesNotMatch(app, /WasmExtractionPilot|Experimental WASM extraction needs no token|small spectrum CSV/);
   assert.match(app, /Not connected:<\/strong> start OpenDIA on this computer/);
   assert.match(app, /className="content-columns"/);
-  assert.match(app, /className="work-card web-worker-card"/);
+  assert.doesNotMatch(app, /web-worker-card|Runs on this computer/);
   assert.match(app, /connectWorker\(\)/);
   assert.match(app, /startWorkerJob\(workerToken,config\)/);
-  assert.match(app, /Your data stays on this computer/);
 });
 
 test('Experimental WASM artifacts are not bundled into production by the parity build', () => {

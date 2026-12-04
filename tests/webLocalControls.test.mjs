@@ -49,7 +49,9 @@ const out=args[args.indexOf('-out_dir')+1];fs.writeFileSync(out+'/a.results.tsv'
     const dirs=await (await request('/api/local/output/dirs')).json();assert.deepEqual(dirs.directories,[]);
     const existing=await (await request('/api/local/fs/entries?kind=data')).json();
     assert.equal(existing.path,data);assert.deepEqual(existing.entries.filter(e=>e.kind==='file').map(e=>e.name).sort(),['a.fasta','a.mzML']);
-    assert.equal((await request('/api/local/fs/entries?kind=data&path='+encodeURIComponent(root))).status,403);
+    // The browser can leave the start folder, but only with absolute paths.
+    assert.equal((await request('/api/local/fs/entries?kind=data&path='+encodeURIComponent(root))).status,200);
+    assert.equal((await request('/api/local/fs/entries?kind=data&path=relative')).status,400);
     assert.equal((await request('/api/local/fs/entries?kind=output')).status,200);
 
     const listing=await (await request('/api/local/assistant/models')).json();assert.deepEqual(listing.models,['test:latest']);
@@ -63,9 +65,9 @@ const out=args[args.indexOf('-out_dir')+1];fs.writeFileSync(out+'/a.results.tsv'
     const snapshot=(await (await request('/api/local/job')).json()).job;
     assert.equal(snapshot.status,'completed');assert.match(snapshot.outputDir,/project-A/);
     assert.equal(statSync(snapshot.outputDir).isDirectory(),true);
-    assert.equal((await request('/api/local/results/select',{path:root})).status,403);
+    assert.equal((await request('/api/local/results/select',{path:root})).status,400);
     assert.equal((await request('/api/local/results/select',{path:snapshot.outputDir})).status,200);
-    assert.equal((await request('/api/local/job',{config:config(raw,ref,'../escape')})).status,403);
+    assert.equal((await request('/api/local/job',{config:config(raw,ref,raw)})).status,400);
     assert.equal((await request('/api/local/job',{config:config(raw,ref,outputs+'/nested/path')})).status,202);
     await sleep(250);
     assert.equal((await (await request('/api/local/job')).json()).job.status,'completed');

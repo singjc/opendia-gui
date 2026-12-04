@@ -76,8 +76,9 @@ else {writeFileSync(out+'/run.results.tsv','filename\\tFullPeptideName\\tm_score
     assert.equal(workerStatus.protocolVersion,LOCAL_WORKER_PROTOCOL);
     assert.equal(checkWorkerProtocol(workerStatus),workerStatus);
     assert.throws(()=>checkWorkerProtocol({...workerStatus,protocolVersion:undefined}),/Incompatible local OpenDIA worker/);
-    assert.equal((await request(url,token,'/api/local/job',{config:config(elsewhere,reference)})).status,400);
-    assert.equal((await request(url,token,'/api/local/job',{config:config(join(data,'linked.mzML'),reference)})).status,400);
+    // Inputs may live anywhere, but they must exist and use a supported format.
+    assert.equal((await request(url,token,'/api/local/job',{config:config(join(data,'missing.mzML'),reference)})).status,400);
+    assert.equal((await request(url,token,'/api/local/job',{config:config(reference,reference)})).status,400);
     assert.equal((await request(url,token,'/api/local/job',{config:{...config(raw,reference),extraArgs:'-ini /tmp/evil'}})).status,400);
     assert.equal((await request(url,token,'/api/local/job',{config:{...config(raw,reference),extraArgs:'-out_dir=/tmp/evil'}})).status,400);
     assert.equal((await request(url,token,'/api/local/job',{config:{...config(raw,reference),extraArgs:'-threads 64'}})).status,400);

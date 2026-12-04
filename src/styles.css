@@ -144,7 +144,7 @@ button.qc-bar-row:hover,button.qc-bar-row.selected{background:#eaf4fc;border-rad
 .linked-trace-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-bottom:1px solid #e4ecf4;flex-wrap:wrap}
 .linked-trace-collapse{display:flex;align-items:center;gap:9px;border:0;background:none;cursor:pointer;color:#34536f;text-align:left;font-size:13px}
 .linked-trace-collapse svg.collapsed{transform:rotate(-90deg)}
-.linked-trace-body{padding:14px 18px;min-height:440px;height:700px;max-height:92vh;resize:vertical;overflow:auto}
+.linked-trace-body{padding:14px 18px;height:auto;min-height:0;max-height:none;overflow:visible}
 .linked-trace-tabs{display:flex;gap:8px;margin:10px 0 15px;flex-wrap:wrap}
 .linked-trace-tabs button{border:1px solid #ccdce9;border-radius:7px;background:#f4f8fc;padding:8px 12px;cursor:pointer;color:#42627e;font-size:12px}
 .linked-trace-tabs button.active{background:#e1f1ff;border-color:#4b93c7;color:#144a71;font-weight:700}
@@ -184,7 +184,7 @@ button.qc-bar-row:hover,button.qc-bar-row.selected{background:#eaf4fc;border-rad
 .trace-legend-eye{padding:3px;border:0}
 .trace-hover-box{pointer-events:none}
 @media(max-width:1050px){.linked-trace-grid.is-dual{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:720px){.linked-trace-body{height:600px;padding:12px}.trace-figure .trace-plot{width:100%}}
+@media(max-width:720px){.linked-trace-body{padding:12px}.trace-figure .trace-plot{width:100%}}
 
 /* v11: readable science labels, native inspector, sortable results, and box selection. */
 .trace-axis-tick{font-size:18px;fill:#4a647c}
@@ -393,10 +393,6 @@ button.qc-bar-row:hover,button.qc-bar-row.selected{background:#eaf4fc;border-rad
 .web-preview-disabled p {font-size: 13px; line-height: 1.65; margin: 0;}
 
 /* Local browser analysis: keep existing app theme, show explicit worker boundary. */
-.web-worker-card{margin-bottom:18px;max-width:100%}
-.web-worker-card h2{font-size:16px;margin:0 0 8px}
-.web-worker-card p{font-size:12px;line-height:1.6;max-width:900px}
-.web-worker-card .input-with-button{max-width:720px}
 .web-worker-path{margin-top:11px;display:flex;flex-direction:column;gap:7px}
 .web-worker-path label{font-size:11px;font-weight:700;color:#4b6784}
 .web-worker-path small{font-size:11px;color:#687d91}

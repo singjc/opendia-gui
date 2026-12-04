@@ -647,14 +647,9 @@ export default function App() {
           <button type="button" className="button secondary small-btn" onClick={()=>void saveProfile()}><Save size={15}/> Save settings</button>
           <button type="button" className="button secondary small-btn" disabled={running} onClick={clearProfile}><Trash2 size={15}/> Clear</button>
           {running&&<Chip>Running</Chip>}{!isDesktop&&<input hidden ref={browserProfilePicker} type="file" accept=".json" onChange={e=>{void importBrowserProfile(e.target.files?.[0]);e.target.value='';}}/>}</div></div>
-        {!isDesktop && <section className="work-card web-worker-card" aria-label="Local OpenDIA worker">
-          <h2>Runs on this computer</h2>
-          <p>Your data stays on this computer. Files are used where they are; nothing is uploaded.</p>
-          <p className="muted small" role="status">{workerConnected ? `Data folder: ${workerInfo?.dataRoot} · Results folder: ${workerInfo?.outputRoot}` : 'OpenDIA is not running. Start it and open http://127.0.0.1:8765/.'}</p>
-        </section>}
         <div className="content-columns">
           <div className="work-card" data-tour="analysis-inputs">
-            <div className="card-title"><span className="section-number">1</span><div><h2>Input data</h2><p>Your DIA runs and a protein database (FASTA) or spectral library.</p></div></div>
+            <div className="card-title"><span className="section-number">1</span><div><h2>Input data</h2><p>Your DIA runs and a protein database (FASTA) or spectral library. Files are used where they are; nothing is uploaded.</p></div></div>
             <Field label="DIA runs" hint="One or more">
               <div className="drop-panel" onDragOver={e=>{if(!isDesktop&&workerConnected)e.preventDefault();}} onDrop={e=>{void dropRawData(e);}} aria-label="Choose or drop DIA raw files and Bruker .d folders">
                 <FilePlus2 size={25} strokeWidth={1.6}/><strong>Add DIA runs</strong><span>mzML, Thermo .raw, Bruker .d, SCIEX .wiff and more{!isDesktop&&' · or drag and drop here'}</span>

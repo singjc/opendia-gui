@@ -6,13 +6,16 @@ export default function WorkerPathPicker({mode,onSelect,onClose}:{mode:Mode;onSe
   const [listing,setListing]=useState<WorkerListing|null>(null);
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
+  const [typed,setTyped]=useState('');
   const kind=mode==='raw'||mode==='reference'?'data':'output';
+  const lastKey=`opendia.picker.${kind}`;
   async function open(path=''){
     setBusy(true);setError('');
-    try{setListing(await browserEntries(kind,path));}catch(e){setError(String(e));}
+    try{const next=await browserEntries(kind,path);setListing(next);setTyped(next.path);try{localStorage.setItem(lastKey,next.path);}catch{/* private mode */}}
+    catch(e){setError(String(e).replace(/^Error:\s*/,''));if(!listing&&path)void open();}
     finally{setBusy(false);}
   }
-  useEffect(()=>{void open();},[kind]);
+  useEffect(()=>{let last='';try{last=localStorage.getItem(lastKey)??'';}catch{/* private mode */}void open(last);},[kind]);
   const accept=(name:string,isDirectory:boolean)=>{
     if(mode==='output'||mode==='results')return isDirectory;
     if(mode==='raw')return isDirectory?name.toLowerCase().endsWith('.d'):/\.(?:mzml(?:\.gz)?|mzxml|sqmass|raw|wiff|d\.zip)$/i.test(name);
@@ -21,10 +24,14 @@ export default function WorkerPathPicker({mode,onSelect,onClose}:{mode:Mode;onSe
   return <div className="help-backdrop" role="presentation" onClick={onClose}>
     <section className="help-dialog" role="dialog" aria-modal="true" aria-label="Browse local worker files" onClick={e=>e.stopPropagation()} onKeyDown={e=>{if(e.key==='Escape')onClose();}}>
       <div className="help-header"><div><h2>{mode==='output'?'Choose a results folder':mode==='results'?'Open a results folder':mode==='raw'?'Add DIA runs':'Choose a protein database or library'}</h2>
-      <p>Files are used where they are; nothing is copied.</p></div>
+      <p>Pick from anywhere on this computer. Files are used where they are; nothing is copied.</p></div>
       <button type="button" className="button secondary" onClick={onClose}>Close</button></div>
-      <p className="muted small">{listing?.path??'Loading…'}</p>
-      <div className="inline-actions"><button className="button secondary" type="button" disabled={!listing||listing.path===listing.root||busy} onClick={()=>{if(listing?.parent)void open(listing.parent);}}>Up one folder</button>
+      <form className="inline-actions" onSubmit={e=>{e.preventDefault();if(typed.trim())void open(typed.trim());}}>
+        <input aria-label="Folder path" style={{flex:1,minWidth:0}} value={typed} placeholder="Type or paste a folder path" onChange={e=>setTyped(e.target.value)}/>
+        <button className="button secondary" type="submit" disabled={busy||!typed.trim()}>Go</button>
+      </form>
+      <div className="inline-actions"><button className="button secondary" type="button" disabled={!listing?.parent||busy} onClick={()=>{if(listing?.parent)void open(listing.parent);}}>Up one folder</button>
+        <button className="button secondary" type="button" disabled={!listing||listing.path===listing.root||busy} onClick={()=>void open(listing?.root??'')}>Start folder</button>
         {(mode==='output'||mode==='results')&&<button className="button primary" type="button" disabled={!listing||busy} onClick={()=>{if(listing)void Promise.resolve(onSelect(listing.path)).then(onClose).catch(e=>setError(String(e)));}}>Use this folder</button>}</div>
       {error&&<p className="inline-error" role="alert">{error}</p>}
       <div className="help-results" style={{maxHeight:'45vh',overflowY:'auto'}}>

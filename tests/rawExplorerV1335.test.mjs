@@ -31,7 +31,7 @@ else process.exit(3);
     assert.equal((await request('overview',thermo)).status,403); // Vendor RAW not passed to indexed-mzML reader.
     const good=await (await request('spectrum',raw,4)).json();
     assert.equal(good.result.scanIndex,4);assert.equal(good.result.msLevel,2);
-    assert.equal((await request('overview',outside)).status,403);
+    assert.equal((await request('overview',outside)).status,200);
     assert.equal((await request('overview',join(data,'escape.mzML'))).status,403);
     assert.equal((await request('overview',raw,undefined,'https://malicious.invalid')).status,403);
     assert.equal((await request('overview',raw,undefined,worker.url,'bad')).status,401);

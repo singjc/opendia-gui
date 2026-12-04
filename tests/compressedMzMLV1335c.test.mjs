@@ -49,7 +49,8 @@ const fs=require('node:fs');const a=process.argv.slice(2);if(!a[1].endsWith('.mz
     const inspected=await req('/api/local/raw/preview',{operation:'overview',path:gz});
     assert.equal(inspected.status,200);assert.equal((await inspected.json()).result.ms1Spectra,1);
     assert.equal((await req('/api/local/raw/preview',{operation:'overview',path:gz},'https://evil.example')).status,403);
-    assert.equal((await req('/api/local/raw/preview',{operation:'overview',path:outside})).status,403);
+    // Files outside the start folder are fine; only symlinked file entries are refused.
+    assert.equal((await req('/api/local/raw/preview',{operation:'overview',path:outside})).status,200);
     assert.equal((await req('/api/local/raw/preview',{operation:'overview',path:join(data,'escape.mzML.gz')})).status,403);
     const config={rawFiles:[gz],reference:ref,outputDir:'',executable:'',libraryMode:'auto',workingFormat:'sqlite',ionMobility:'auto',threads:1,keepIntermediates:false,extraArgs:'',rtWindow:null,ms1MzWindow:null,ms2MzWindow:null,ms1MzUnit:'ppm',ms2MzUnit:'ppm',maxConcurrentSwaths:null,writeChromatograms:false,writeMobilograms:false,resultFormat:'tsv',predictionNce:null,instrumentIndex:null};
     const started=await req('/api/local/job',{config});assert.equal(started.status,202);

@@ -11,7 +11,7 @@ function dialogSpec(platform,kind,root){
   if(!allowed.has(kind))throw new Error('Unsupported native file dialog request.');
   const directory=kind==='rawFolder'||kind==='output';
   const multiple=kind==='raw';
-  const title=kind==='raw'?'Select DIA files (no copy)':kind==='rawFolder'?'Select a Bruker .d folder (no copy)':kind==='reference'?'Select FASTA or spectral library (no copy)':'Choose worker output folder';
+  const title=kind==='raw'?'Add DIA runs':kind==='rawFolder'?'Add a Bruker .d folder':kind==='reference'?'Choose a protein database or spectral library':'Choose where to save results';
   if(platform==='linux')return [
     {command:'zenity',args:['--file-selection',...(directory?['--directory']:[]),...(multiple?['--multiple','--separator=\n']:[]),`--title=${title}`,`--filename=${root}/`]},
     {command:'kdialog',args:[directory?'--getexistingdirectory':'--getopenfilename',root,...(multiple?['--multiple','--separate-output']:[]), '--title',title]},

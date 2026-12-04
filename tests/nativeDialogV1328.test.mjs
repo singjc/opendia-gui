@@ -58,16 +58,19 @@ test('same-origin OS dialog validates each canonical selection; saved inputs re-
     assert.equal((await request('/api/local/dialog',{kind:'raw'},'https://hostile.example')).status,403);
     assert.equal((await request('/api/local/dialog',{kind:'raw'},worker.url,'not-valid')).status,401);
     assert.equal(dialogCalls,1);
-    picked=[outside];reply=await request('/api/local/dialog',{kind:'raw'});assert.equal(reply.status,400);
-    assert.match((await reply.json()).error,/outside the worker data root .*--data-root/);
-    picked=[join(data,'escape.mzML')];assert.equal((await request('/api/local/dialog',{kind:'raw'})).status,400);
+    // Inputs may come from anywhere on the computer; --data-root is only the start folder.
+    picked=[outside];reply=await request('/api/local/dialog',{kind:'raw'});assert.equal(reply.status,200);
+    assert.deepEqual((await reply.json()).paths,[outside]);
+    picked=[join(data,'escape.mzML')];reply=await request('/api/local/dialog',{kind:'raw'});assert.equal(reply.status,200);
+    assert.deepEqual((await reply.json()).paths,[outside]);
+    picked=[join(data,'missing.mzML')];assert.equal((await request('/api/local/dialog',{kind:'raw'})).status,400);
     picked=[reference];assert.equal((await request('/api/local/dialog',{kind:'reference'})).status,200);
     picked=[out];assert.equal((await request('/api/local/dialog',{kind:'output'})).status,200);
-    picked=[data];assert.equal((await request('/api/local/dialog',{kind:'output'})).status,403);
-    reply=await request('/api/local/inputs/validate',{rawFiles:[raw,outside,join(data,'escape.mzML')],reference});
+    picked=[data];assert.equal((await request('/api/local/dialog',{kind:'output'})).status,200);
+    reply=await request('/api/local/inputs/validate',{rawFiles:[raw,outside,join(data,'escape.mzML'),join(data,'missing.mzML')],reference});
     assert.equal(reply.status,200);
     const valid=await reply.json();
-    assert.deepEqual(valid.rawFiles,[raw]);assert.equal(valid.reference,reference);assert.equal(valid.unavailable.length,2);
+    assert.deepEqual(valid.rawFiles,[raw,outside]);assert.equal(valid.reference,reference);assert.equal(valid.unavailable.length,1);
     assert.equal((await request('/api/local/inputs/validate',{rawFiles:Array(65).fill(raw),reference})).status,400);
     const original={executable:'',rawFiles:[],reference:'',outputDir:'',libraryMode:'auto',workingFormat:'parquet',threads:10,extraArgs:'-TargetedDataExtraction:Calibration:qc:min_rsq 0.75'};
     reply=await request('/api/local/manifest',{name:'opendia-analysis.json',content:JSON.stringify(original)});

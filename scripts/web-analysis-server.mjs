@@ -1,5 +1,6 @@
 /** Localhost-only OpenDIA browser companion. Not a remote/multi-user compute service. */
 import {createServer} from 'node:http';
+import {homedir} from 'node:os';
 import {rm as removeDirectory} from 'node:fs/promises';
 import {randomBytes, randomUUID, timingSafeEqual, createHash} from 'node:crypto';
 import {createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, readdirSync, statSync, lstatSync, createWriteStream, rmSync, writeFileSync, renameSync, openSync, readSync, closeSync} from 'node:fs';
@@ -46,15 +47,17 @@ function typedFields(raw){
   return raw;
 }
 
-export async function createLocalWorker({engine,dataRoot,outputRoot,distRoot=join(sourceRoot,'dist'),port=8765,scienceExecutable,ollamaPort=11434,openaiFetch=fetch,nativePicker=pickNativePaths,rawExplorerExecutable,sessionToken=randomBytes(24).toString('hex')}={}){
+export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=join(homedir(),'OpenDIA-results'),distRoot=join(sourceRoot,'dist'),port=8765,scienceExecutable,ollamaPort=11434,openaiFetch=fetch,nativePicker=pickNativePaths,rawExplorerExecutable,sessionToken=randomBytes(24).toString('hex')}={}){
   if(!Number.isInteger(port)||port<0||port>65535)throw wrong('Invalid port.');
   if(!Number.isInteger(ollamaPort)||ollamaPort<1||ollamaPort>65535)throw wrong('Invalid local Ollama port.');
-  if(!engine||!dataRoot||!outputRoot)throw wrong('Required: --engine, --data-root and --output-root.');
+  if(!engine)throw wrong('Required: --engine.');
+  // dataRoot is only where the file browser opens; outputRoot is the default results
+  // folder and holds worker bookkeeping (history, caches, staged uploads). Inputs and
+  // results may live anywhere the user can read or write, like a desktop app.
   const exe=realpathSync(resolve(engine)), data=realpathSync(resolve(dataRoot));
   if(!statSync(exe).isFile()||!statSync(data).isDirectory())throw wrong('Invalid engine or data directory.');
   mkdirSync(resolve(outputRoot),{recursive:true,mode:0o700});
   const outputs=realpathSync(resolve(outputRoot));
-  if(data===outputs || inside(data,outputs) || inside(outputs,data))throw wrong('Output directory must be separate from the input data directory.');
   const dist=realpathSync(resolve(distRoot));
   // Bundled read-only Rust functions; never accept the executable path from the browser.
   const scienceExe=resolve(scienceExecutable||join(sourceRoot,'src-tauri/target/release',process.platform==='win32'?'opendia-science.exe':'opendia-science'));
@@ -72,7 +75,7 @@ export async function createLocalWorker({engine,dataRoot,outputRoot,distRoot=joi
   const history=new Map();
   const forgotten=new Set();
   function safeHistoryOutput(candidate){
-    if(typeof candidate!=='string'||!isAbsolute(candidate)||candidate===outputs||!inside(outputs,candidate))return null;
+    if(typeof candidate!=='string'||!isAbsolute(candidate)||candidate===outputs||dirname(candidate)===candidate)return null;
     try {
       if(lstatSync(candidate).isSymbolicLink()||!statSync(candidate).isDirectory()||realpathSync(candidate)!==candidate)return null;
       return candidate;
@@ -167,7 +170,7 @@ export async function createLocalWorker({engine,dataRoot,outputRoot,distRoot=joi
     // and exclude the output root / arbitrary folders even if listed in the registry.
     const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     const runName=dir.split(sep).at(-1);
-    if(!uuid.test(id)||runName!==id||!inside(outputs,dir)||
+    if(!uuid.test(id)||runName!==id||
        realpathSync(dirname(dir))!==dirname(dir)||
        lstatSync(dir).isSymbolicLink())
       throw wrong('Permanent deletion is restricted to a canonical UUID-named OpenDIA run folder.',403);
@@ -246,30 +249,30 @@ export async function createLocalWorker({engine,dataRoot,outputRoot,distRoot=joi
   }
   function browseEntries(kind,requested){
     if(!['data','output'].includes(kind))throw wrong('Unsupported browse root.');
+    // The start folder is a convenience; the user may browse the whole computer.
     const root=kind==='data'?data:outputs;
-    const target=requested?resolve(requested):root;
-    if(target!==root&&!inside(root,target))throw wrong('Path is outside authorised browse root.',403);
-    if(!existsSync(target)||lstatSync(target).isSymbolicLink()||!statSync(target).isDirectory()||
-       realpathSync(target)!==target)throw wrong('Cannot browse a symlink or missing directory.',403);
+    if(requested&&(typeof requested!=='string'||!isAbsolute(requested)||requested.length>4096||requested.includes('\0')))throw wrong('Folder paths must be absolute.');
+    let target=requested?resolve(requested):root;
+    try{target=realpathSync(target);}catch{throw wrong(`Folder not found: ${target}`,404);}
+    if(!statSync(target).isDirectory())throw wrong(`Not a folder: ${target}`,400);
     const entries=readdirSync(target,{withFileTypes:true}).filter(e=>!e.isSymbolicLink()&&!e.name.startsWith('.'))
       .slice(0,500).map(e=>({name:e.name,kind:e.isDirectory()?'directory':e.isFile()?'file':'other',path:join(target,e.name)}))
       .filter(e=>e.kind!=='other' && (e.kind==='directory'||kind==='data'));
-    return {root,path:target,parent:target===root?null:dirname(target),entries};
+    return {root,path:target,parent:dirname(target)===target?null:dirname(target),entries};
   }
   function outputParent(requested){
     if(requested==null||requested==='')return outputs;
     if(typeof requested!=='string'||requested.length>2048||requested.includes('\0'))throw wrong('Invalid output path.');
     const candidate=resolve(outputs,requested);
-    if(candidate!==outputs&&!inside(outputs,candidate))throw wrong('Output must remain within the explicitly configured output root.',403);
-    // Check existing ancestor path to prevent symlink escape, including for newly created subfolders.
+    // Results may go anywhere the user can write. Resolve the nearest existing folder so
+    // a symlinked ancestor cannot silently redirect the run somewhere else.
     let parent=candidate;
     while(!existsSync(parent)){const next=resolve(parent,'..');if(parent===next)throw wrong('Invalid output directory.');parent=next;}
-    if(lstatSync(parent).isSymbolicLink()||!statSync(parent).isDirectory()||
-      (parent!==outputs&&!inside(outputs,realpathSync(parent)))||realpathSync(parent)!==parent)
-      throw wrong('Unsafe output directory.',403);
-    mkdirSync(candidate,{recursive:true,mode:0o700});
-    if(realpathSync(candidate)!==candidate)throw wrong('Unsafe output path.',403);
-    return candidate;
+    if(!statSync(parent).isDirectory())throw wrong(`Cannot save results inside a file: ${parent}`,400);
+    const target=join(realpathSync(parent),relative(parent,candidate));
+    try{mkdirSync(target,{recursive:true,mode:0o700});}
+    catch(e){throw wrong(`Cannot create the results folder ${target}: ${e.code==='EACCES'||e.code==='EPERM'?'permission denied':e.message}`,403);}
+    return realpathSync(target);
   }
   function outputFolders(){
     return readdirSync(outputs,{withFileTypes:true}).filter(e=>e.isDirectory()&&!e.name.startsWith('.')&&!e.isSymbolicLink())
@@ -493,8 +496,6 @@ export async function createLocalWorker({engine,dataRoot,outputRoot,distRoot=joi
     if(!isAbsolute(file))throw wrong(`${kind} must use an absolute worker-machine path.`);
     let canonical;
     try{canonical=realpathSync(file);}catch{throw wrong(`Cannot read ${kind} input on this worker: ${file}`);}
-    const staged=uploadedFiles.has(canonical) || [...folders.values()].some(folder=>folder.complete && canonical===folder.path);
-    if(!inside(data,canonical) && !staged)throw wrong(`${kind} input ${canonical} is outside the worker data root ${data}. Restart the worker with a --data-root that contains it, or drag and drop it to stage a private copy`);
     const name=file.toLowerCase();
     const format=registry.find(f=>f.kind===kind && name.endsWith(f.suffix) &&
       (f.handling==='direct'||(kind==='raw'&&f.handling==='gunzip')));
@@ -513,8 +514,8 @@ export async function createLocalWorker({engine,dataRoot,outputRoot,distRoot=joi
     const original=resolve(payload.path);
     let canonical;
     try{canonical=realpathSync(original);}catch{throw wrong('Raw file does not exist.',404);}
-    if(!inside(data,canonical)||lstatSync(original).isSymbolicLink()||!statSync(canonical).isFile()||
-       !/\.mzml(?:\.gz)?$/i.test(canonical))throw wrong('Only .mzML and .mzML.gz under the authorised input root are supported.',403);
+    if(lstatSync(original).isSymbolicLink()||!statSync(canonical).isFile()||
+       !/\.mzml(?:\.gz)?$/i.test(canonical))throw wrong('Raw data preview supports .mzML and .mzML.gz files.',403);
     const operation=payload.operation;
     if(!['overview','spectrum','scheme'].includes(operation))throw wrong('Unknown raw-data operation.');
     const args=[operation,canonical];
@@ -870,4 +871,3 @@ export async function createLocalWorker({engine,dataRoot,outputRoot,distRoot=joi
     server.close(()=>{rmSync(uploadRoot,{recursive:true,force:true});resolveClose();});
   })};
 }
-

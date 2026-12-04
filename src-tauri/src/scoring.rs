@@ -458,7 +458,7 @@ pub async fn read_workflow_scores(path: String) -> Result<ScoreQc, String> {
 // The index holds exact IDs as decimal TEXT; React never receives IEEE-754 IDs.
 // ponytail: the first OSWPQ query builds a disk index once; subsequent filtering and
 // pagination use SQLite. Invalidate on source size/mtime change (same QC cache policy).
-const SCORE_INDEX_VERSION: i32 = 6;
+const SCORE_INDEX_VERSION: i32 = 8;
 const PAGE_LIMIT: usize = 200;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -994,7 +994,7 @@ fn index_qpx(path: &Path, out: &Connection) -> Result<(), String> {
         "feature_id", "sequence", "peptidoform", "charge", "is_decoy", "run_file_name", "rt", "rt_start", "rt_stop",
         "ion_mobility", "ion_mobility_start", "ion_mobility_stop", "anchor_protein", "x_opendia_precursor_id",
         "x_opendia_score", "x_opendia_qvalue", "x_opendia_winner", "x_opendia_rt_apex", "x_opendia_rt_start", "x_opendia_rt_end",
-        "x_opendia_area", "global_qvalue",
+        "x_opendia_area", "global_qvalue", "pg_accessions",
     ];
     let schema = reader.metadata().file_metadata().schema();
     let fields: Vec<_> = schema.get_fields().iter().filter(|f| wanted.contains(&f.name())).cloned().collect();
@@ -1022,14 +1022,19 @@ fn index_qpx(path: &Path, out: &Connection) -> Result<(), String> {
         let decoy = column(&cols, "is_decoy").and_then(field_integer).ok_or("QPX row lacks is_decoy")? != 0;
         let run = optional_field_text(&cols, "run_file_name").filter(|v| !v.is_empty()).ok_or("QPX row lacks run_file_name")?;
         let peptide = optional_field_text(&cols, "peptidoform").filter(|v| !v.is_empty());
+        // Shared peptides have no anchor protein: list every protein, as the reported table does.
+        let protein = optional_field_text(&cols, "anchor_protein").filter(|v| !v.is_empty()).or_else(|| {
+            let all = column(&cols, "pg_accessions").map(accession_labels).unwrap_or_default();
+            (!all.is_empty()).then(|| all.join(";"))
+        });
         if labelled.insert(precursor_id.clone()) {
             out.execute(
                 "INSERT OR REPLACE INTO precursor_labels VALUES (?1,?2,?3)",
                 rusqlite::params![precursor_id, optional_field_text(&cols, "sequence"), peptide],
             )
             .map_err(|e| e.to_string())?;
-            if let Some(protein) = optional_field_text(&cols, "anchor_protein").filter(|v| !v.is_empty()) {
-                out.execute("INSERT OR IGNORE INTO precursor_proteins VALUES (?1,?2)", rusqlite::params![precursor_id, protein])
+            for accession in protein.iter().flat_map(|p| p.split(';')) {
+                out.execute("INSERT OR IGNORE INTO precursor_proteins VALUES (?1,?2)", rusqlite::params![precursor_id, accession])
                     .map_err(|e| e.to_string())?;
             }
         }
@@ -1051,7 +1056,7 @@ fn index_qpx(path: &Path, out: &Connection) -> Result<(), String> {
             im_left: optional_field_num(&cols, "ion_mobility_start"),
             im_right: optional_field_num(&cols, "ion_mobility_stop"),
             sequence: optional_field_text(&cols, "sequence").filter(|v| !v.is_empty()),
-            protein: optional_field_text(&cols, "anchor_protein").filter(|v| !v.is_empty()),
+            protein,
             intensity: text_number(&cols, "x_opendia_area"),
             global_q: q_value(text_number(&cols, "global_qvalue")),
         };
@@ -1060,6 +1065,34 @@ fn index_qpx(path: &Path, out: &Connection) -> Result<(), String> {
     }
     if count == 0 {
         return Err("QPX feature view contains no run winners".into());
+    }
+    // QPX has no protein for shared peptides; OpenDIA's precursor report next to it does.
+    if let Some(report) = path.parent().and_then(Path::parent).map(|dir| dir.join("precursors.tsv")) {
+        proteins_from_report(&report, out)?;
+    }
+    Ok(())
+}
+
+/// Add each precursor's proteins from OpenDIA's `precursors.tsv`, if present. Missing file is not an error.
+fn proteins_from_report(report: &Path, out: &Connection) -> Result<(), String> {
+    use std::io::BufRead;
+    let Ok(file) = File::open(report) else { return Ok(()) };
+    let mut lines = std::io::BufReader::new(file).lines();
+    let Some(Ok(header)) = lines.next() else { return Ok(()) };
+    let names: Vec<&str> = header.split('\t').collect();
+    let (Some(id), Some(proteins)) = (names.iter().position(|n| *n == "precursor_id"), names.iter().position(|n| *n == "proteins")) else {
+        return Ok(());
+    };
+    let mut insert = out
+        .prepare("INSERT OR IGNORE INTO precursor_proteins VALUES (?1,?2)")
+        .map_err(|e| e.to_string())?;
+    for line in lines {
+        let line = line.map_err(|e| e.to_string())?;
+        let cells: Vec<&str> = line.split('\t').collect();
+        let (Some(precursor), Some(list)) = (cells.get(id), cells.get(proteins)) else { continue };
+        for accession in list.split(';').map(str::trim).filter(|a| !a.is_empty() && *a != "NA") {
+            insert.execute(rusqlite::params![precursor, accession]).map_err(|e| e.to_string())?;
+        }
     }
     Ok(())
 }
@@ -1671,7 +1704,7 @@ mod tests {
 
     #[test]
     fn index_version_and_target_decoy_sort_are_consistent() {
-        assert_eq!(SCORE_INDEX_VERSION, 6);
+        assert_eq!(SCORE_INDEX_VERSION, 8);
         assert_eq!(
             accession_labels(&Field::Str("P12345;Q9ABC1".into())),
             vec!["P12345", "Q9ABC1"]
@@ -1859,6 +1892,23 @@ mod tests {
             .unwrap();
         assert_eq!(fdr_index(&conn).unwrap().score_cutoff_1pct, None);
     }
+    #[test]
+    fn shared_peptide_proteins_come_from_the_precursor_report() {
+        let dir = tempfile::tempdir().unwrap();
+        let report = dir.path().join("precursors.tsv");
+        std::fs::write(&report, "feature_id\trun\tprecursor_id\tproteins\n1\tr\t885164\tQ9BVA1;Q3ZCM7\n2\tr\t7\tNA\n").unwrap();
+        let conn = Connection::open_in_memory().unwrap();
+        create_index(&conn).unwrap();
+        proteins_from_report(&report, &conn).unwrap();
+        let joined: String = conn
+            .query_row("SELECT group_concat(accession,';') FROM (SELECT accession FROM precursor_proteins WHERE precursor_id='885164' ORDER BY accession)", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(joined, "Q3ZCM7;Q9BVA1");
+        let none: i64 = conn.query_row("SELECT count(*) FROM precursor_proteins WHERE precursor_id='7'", [], |r| r.get(0)).unwrap();
+        assert_eq!(none, 0, "NA is not a protein");
+        proteins_from_report(&dir.path().join("missing.tsv"), &conn).unwrap();
+    }
+
     #[test]
     fn cutoff_tolerates_a_few_high_scoring_rejected_targets() {
         let conn = Connection::open_in_memory().unwrap();

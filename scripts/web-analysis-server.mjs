@@ -494,7 +494,7 @@ export async function createLocalWorker({engine,dataRoot,outputRoot,distRoot=joi
     let canonical;
     try{canonical=realpathSync(file);}catch{throw wrong(`Cannot read ${kind} input on this worker: ${file}`);}
     const staged=uploadedFiles.has(canonical) || [...folders.values()].some(folder=>folder.complete && canonical===folder.path);
-    if(!inside(data,canonical) && !staged)throw wrong(`${kind} must be inside configured data root or a completed browser upload.`);
+    if(!inside(data,canonical) && !staged)throw wrong(`${kind} input ${canonical} is outside the worker data root ${data}. Restart the worker with a --data-root that contains it, or drag and drop it to stage a private copy`);
     const name=file.toLowerCase();
     const format=registry.find(f=>f.kind===kind && name.endsWith(f.suffix) &&
       (f.handling==='direct'||(kind==='raw'&&f.handling==='gunzip')));

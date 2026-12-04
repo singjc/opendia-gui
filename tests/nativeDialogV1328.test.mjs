@@ -58,7 +58,8 @@ test('same-origin OS dialog validates each canonical selection; saved inputs re-
     assert.equal((await request('/api/local/dialog',{kind:'raw'},'https://hostile.example')).status,403);
     assert.equal((await request('/api/local/dialog',{kind:'raw'},worker.url,'not-valid')).status,401);
     assert.equal(dialogCalls,1);
-    picked=[outside];assert.equal((await request('/api/local/dialog',{kind:'raw'})).status,400);
+    picked=[outside];reply=await request('/api/local/dialog',{kind:'raw'});assert.equal(reply.status,400);
+    assert.match((await reply.json()).error,/outside the worker data root .*--data-root/);
     picked=[join(data,'escape.mzML')];assert.equal((await request('/api/local/dialog',{kind:'raw'})).status,400);
     picked=[reference];assert.equal((await request('/api/local/dialog',{kind:'reference'})).status,200);
     picked=[out];assert.equal((await request('/api/local/dialog',{kind:'output'})).status,200);

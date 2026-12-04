@@ -357,7 +357,8 @@ export default function App() {
     }catch(e){
       // Native OS dialogs can be unavailable on headless machines or Linux without
       // a dialog helper. Preserve the existing safe worker directory browser.
-      setError(`OS file picker: ${String(e)}. You can use the existing folder browser instead.`);
+      const reason=(e instanceof Error?e.message:String(e)).replace(/^Error:\s*/,'').replace(/\.+$/,'');
+      setError(`OS file picker: ${reason}. You can use the existing folder browser instead.`);
       setWorkerPicker(kind==='output'?'output':kind==='reference'?'reference':'raw');
     }
   }

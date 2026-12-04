@@ -96,9 +96,18 @@ esac
 # OpenMS looks for ../share/OpenMS next to the executable. Examples are not needed.
 mkdir -p "$stage/share/OpenMS"
 (cd "$source/share/OpenMS" && tar -cf - --exclude ./examples .) | (cd "$stage/share/OpenMS" && tar -xf -)
-# Generated data such as the PeptDeep models lives in the build tree.
+# Generated data such as the PeptDeep models lives in the build tree (build/share/OpenMS or,
+# with current OpenMS, build/src/openms/share/OpenMS).
 if [[ -d "$build/share/OpenMS" ]]; then cp -R "$build/share/OpenMS/." "$stage/share/OpenMS/"; fi
-[[ -f "$stage/share/OpenMS/models/peptdeep_rt_dynamic.onnx" ]] || echo "WARNING: no PeptDeep models; FASTA input will not work." >&2
+mkdir -p "$stage/share/OpenMS/models"
+find "$build" -path '*/share/OpenMS/models/*.onnx' -type f -not -path "$stage/*" -exec cp {} "$stage/share/OpenMS/models/" \;
+if ! ls "$stage"/share/OpenMS/models/peptdeep_*.onnx > /dev/null 2>&1; then
+  # An ONNX build without its models cannot predict libraries from FASTA: refuse to package it.
+  if ls "$stage"/lib/libonnxruntime* "$stage"/bin/onnxruntime.dll > /dev/null 2>&1; then
+    echo "No PeptDeep models in $build; FASTA input would not work." >&2; exit 1
+  fi
+  echo "WARNING: no PeptDeep models; FASTA input will not work." >&2
+fi
 # Thermo .raw: the bridge's managed assemblies, looked up in share/OpenMS/openms_thermo_bridge/managed.
 managed=$(find "$build" -name ThermoWrapperManaged.runtimeconfig.json -type f -not -path '*/obj/*' -not -path '*/bin/Release/*' -print -quit)
 if [[ -n "$managed" ]]; then

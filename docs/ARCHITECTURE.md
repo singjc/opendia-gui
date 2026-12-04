@@ -1,0 +1,89 @@
+# How the code is organised
+
+The app is a React frontend with two hosts. The **desktop app** is a [Tauri 2](https://v2.tauri.app)
+program: Rust serves the frontend in a system WebView and runs OpenDIA. The **web version** is a
+Node.js program (the "local worker") that serves the same frontend at `http://127.0.0.1:8765/`
+and does the same work over HTTP. Science (identification, scoring, quantification) is done only
+by OpenDIA itself; the app starts it, then reads and plots what it wrote.
+
+```mermaid
+flowchart LR
+  subgraph UI["React frontend (src/)"]
+    A[Analysis] --- R[Results] --- D[Raw data] --- H[History] --- S[Assistant]
+  end
+  UI -- "Tauri invoke" --> T["Rust host (src-tauri/src)"]
+  UI -- "HTTP on 127.0.0.1" --> W["Node local worker (scripts/web-analysis-server.mjs)"]
+  T -- "runs" --> E["OpenDIA engine (OpenMS C++)"]
+  W -- "runs" --> E
+  W -- "runs" --> B["opendia-science (same Rust readers)"]
+  W -- "runs" --> X["OpenDIARawExplorer (native/raw-explorer)"]
+  E -- "writes" --> O[("results folder: precursors.tsv, matrices, qpx/*.parquet, *.xipm")]
+  T -- "reads" --> O
+  B -- "reads" --> O
+```
+
+## Frontend: `src/`
+
+| Area | Files |
+|---|---|
+| App shell, navigation, Analysis form, History | `App.tsx`, `main.tsx`, `styles.css` |
+| OpenDIA command line: options, validation, preview | `command.ts`, `formats.ts` (from `resources/formats.json`), `help.ts` |
+| Web version: worker calls, uploads, engine install | `webAnalysis.ts`, `webControl.ts`, `WorkerPathPicker.tsx`, `EngineInstall.tsx`, `browserPreview.ts` |
+| Results tables and plots | `ResultsExplorer.tsx`, `results.ts`, `matrix.ts`, `virtualPage.ts` |
+| Score QC and FDR | `ScoreQCPlot.tsx`, `FdrCurve.tsx`, `ScoredCandidateTable.tsx`, `scoring.ts` |
+| Evidence of one identification | `LinkedTraceDock.tsx`, `TracePlot.tsx`, `PeakMapPanel.tsx`, `peakMap.ts`, `traceLink.ts`, `traceMath.ts`, `compareXic.ts` |
+| Raw data | `ChromatogramViewer.tsx`, `RawDataExplorer.tsx`, `RawPlot.tsx`, `AcquisitionScheme.tsx`, `spectrumAxis.ts` |
+| Assistant | `AssistantWorkspace.tsx`, `assistant*.ts`, `OllamaSetup.tsx`, `ollamaInstall.ts`, `webAssistant.ts` |
+| Guided tour, logs | `GuidedTour.tsx`, `guidedTour.ts`, `logs.ts` |
+| Calls into the native readers (Tauri or worker) | `scienceService.ts` |
+
+Pure logic lives in `.ts` files so the tests can import it; `.tsx` files hold the React components.
+
+## Desktop host: `src-tauri/`
+
+| File | Role |
+|---|---|
+| `src/lib.rs` | Tauri setup and the list of commands the frontend may call |
+| `src/runner.rs` | Runs OpenDIA (no shell): validates inputs, unpacks compressed ones, builds the arguments, streams the log; finds the bundled or installed engine and sets its .NET/Thermo environment; settings files and manifests |
+| `src/scoring.rs` | Score QC, FDR curve and the all-candidates table from OpenDIA's QPX feature Parquet (indexed once into SQLite); older OSW/OSWPQ files |
+| `src/traces.rs`, `src/numpress.rs` | Chromatograms, mobilograms and spectra from `*.xipm` peak maps and older `.xic`/`.xim` files |
+| `src/assistant.rs`, `src/biology.rs`, `src/ollama_setup.rs` | Assistant chat transport, UniProt/STRING lookups, Ollama install help |
+| `src/bin/opendia-science.rs` | The scoring and trace readers as a command-line program, used by the web version |
+| `tauri.conf.json`, `capabilities/` | App settings and the permissions of the WebView |
+| `tauri.engine.conf.json` | Added for release builds: bundles the engine as the `opendia/` resource |
+
+## Web version: `scripts/`
+
+| File | Role |
+|---|---|
+| `web-analysis-server.mjs` | The local worker: listens on 127.0.0.1 only, session cookie, file dialogs, runs OpenDIA, job history, result indexing, raw-data preview, assistant proxy to the local Ollama |
+| `start-web-analysis.mjs` | Command line of `npm run web:local` |
+| `engine-install.mjs` | Finds an installed engine; downloads, checks and installs the latest one from GitHub releases |
+| `worker-results-index.mjs` | Pages through large result tables with SQLite instead of loading them whole |
+| `native-file-dialog.mjs`, `prepare-compressed-mzml.mjs` | Native file dialogs (zenity, kdialog, osascript, PowerShell); unpacking `.mzML.gz` |
+
+## Engine packaging: `engine/`
+
+`package.sh` turns an OpenMS build into a portable folder that runs anywhere on that platform:
+`bin/OpenDIA` and its libraries, `share/OpenMS` (with the PeptDeep models and the Thermo
+assemblies), a private .NET runtime, `OpenDIA`/`OpenDIA.cmd` launchers and `install.sh`/
+`install.ps1`, which put it on PATH. `smoke.sh` checks a package on a small Thermo file and a FASTA.
+`engine.json` pins the engine version and the OpenMS commit it is built from.
+
+## Other folders
+
+| Folder | Contents |
+|---|---|
+| `native/raw-explorer/` | Small OpenMS C++ program that reads spectra for the Raw data page |
+| `resources/formats.json` | Input formats and how each is handled, shared by TypeScript and Rust |
+| `tests/` | Node tests (`npm test`); Rust tests sit next to the code (`cargo test`) |
+| `experiments/` | WebAssembly research: OpenMS extraction code compiled to WASM. Not used by the app |
+| `.github/workflows/` | `engine.yml` and `app.yml` (releases, see [RELEASING.md](../RELEASING.md)), `changelog.yml`, `web-preview.yml` (GitHub Pages preview) |
+
+## Rules the code keeps
+
+- OpenDIA is always started with an argument list, never through a shell, and model output from
+  the assistant is never executed.
+- The web worker only listens on `127.0.0.1`, needs its session cookie, and refuses cross-site
+  requests.
+- The app does not recompute scores, q-values or quantities; it shows what OpenDIA stored.

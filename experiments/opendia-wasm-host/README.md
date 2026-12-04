@@ -1,22 +1,10 @@
-# v13.37B: Node-hosted OpenMS WASM, no-copy input probe
+# Node-hosted OpenMS WASM, no-copy input probe
 
-**Experimental branch only. This is not a complete OpenDIA engine.**
+**Research only. This is not a complete OpenDIA engine and is not used by the app.**
 
 Goal: examine replacing the *separately installed OpenDIA binary* with bundled, versioned WASM + a thin local host. There will still be exactly **one OpenDIA React UI**, available in localhost browser mode and Tauri desktop mode. The host grants access to existing on-disk RAW/mzML/reference files, launches worker(s), and retains existing Results and security boundaries. No second UI or public compute service.
 
 The upstream OpenMS WASM implementation supports `mountHostDirectory` **under Node.js**, not within ordinary browsers. This probe mounts the existing input's parent directory inside WasmFS. **It makes no staging/copy of the file**. It calls `FileHandler.loadExperiment`, which still fully materializes an `MSExperiment` in WASM memory. These are two distinct memory/copy considerations; this probe tests only file-mount feasibility and API interoperability for a *small* mzML.
-
-## Create an isolated branch, from the existing committed GUI checkout
-
-```bash
-cd /home/sing/Documents/github/opendia-gui
-
-git status --short --branch
-# Review/commit/stash any work you need to preserve, BEFORE switching branches.
-git switch -c experiment/opendia-bundled-wasm-host
-```
-
-Extract the accompanying experiment overlay into that branch. It adds only `experiments/opendia-wasm-host/` and `docs/WASM_HOST_RUNTIME_EXPERIMENT.md`; production runtime files are not altered.
 
 ## Get a pinned upstream module
 

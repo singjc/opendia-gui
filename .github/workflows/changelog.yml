@@ -1,0 +1,69 @@
+# Adds a dated section for each published release to CHANGELOG.md: the hand-written notes from
+# "Unreleased" (app releases) plus the commits since the previous release of the same kind, and
+# uses that section as the release notes. See RELEASING.md.
+name: Changelog
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: changelog
+  cancel-in-progress: false
+
+jobs:
+  changelog:
+    if: startsWith(github.event.release.tag_name, 'v') || startsWith(github.event.release.tag_name, 'engine-v')
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+
+      - name: Collect the commits since the previous release
+        run: |
+          git fetch --tags --force
+          if [[ $TAG == engine-v* ]]; then pattern='engine-v*'; paths=(-- engine .github/workflows/engine.yml); else pattern='v[0-9]*'; paths=(); fi
+          previous=$(git tag --list "$pattern" --sort=-v:refname | grep -vx "$TAG" | while read -r t; do
+            if git merge-base --is-ancestor "$t" "$TAG"; then echo "$t"; break; fi; done)
+          range=${previous:+$previous..}$TAG
+          git log --no-merges --format='%s (%h)' "$range" "${paths[@]}" | grep -v '^Changelog for ' > commits.txt || true
+          echo "Previous release: ${previous:-none}; $(wc -l < commits.txt) commits"
+          if [[ -n $previous ]]; then
+            echo "COMPARE=https://github.com/$GITHUB_REPOSITORY/compare/$previous...$TAG" >> "$GITHUB_ENV"
+          fi
+          if [[ $TAG == engine-v* ]]; then
+            ref=$(git show "$TAG:engine/engine.json" | node -pe "JSON.parse(require('fs').readFileSync(0)).openmsRef")
+            echo "INTRO=Built from OpenMS [${ref:0:10}](https://github.com/OpenMS/OpenMS/commit/$ref)." >> "$GITHUB_ENV"
+          fi
+
+      - name: Update CHANGELOG.md
+        run: |
+          node scripts/changelog.mjs release "$TAG" --date "$(date -u +%F)" --commits commits.txt \
+            ${COMPARE:+--compare "$COMPARE"} ${INTRO:+--intro "$INTRO"} > section.md
+          cat section.md
+          if ! git diff --quiet CHANGELOG.md; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m "Changelog for $TAG" CHANGELOG.md
+            git pull --rebase --quiet
+            git push
+          fi
+
+      - name: Use it as the release notes
+        run: |
+          # Keep anything written in the release form above the changelog section (once).
+          body=$(gh release view "$TAG" --json body --jq .body)
+          tail -n +2 section.md > changes.md
+          if [[ -n $body ]] && grep -qF -- "$(sed -n '3p' section.md)" <<< "$body"; then
+            echo "The release notes already hold this section"; exit 0
+          fi
+          { if [[ -n $body ]]; then printf '%s\n\n' "$body"; fi; cat changes.md; } > notes.md
+          gh release edit "$TAG" --notes-file notes.md

@@ -1,0 +1,28 @@
+# Changelog
+
+Notable changes to the OpenDIA app and the OpenDIA engine package. Add entries under
+**Unreleased** as you work; publishing a release turns them into a dated section and adds the
+list of commits automatically (see [RELEASING.md](RELEASING.md)). App releases are `[x.y.z]`,
+engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://semver.org).
+
+## [Unreleased]
+
+### Added
+
+- Desktop app for Linux (AppImage, `.deb`), macOS (Apple silicon) and Windows with the OpenDIA
+  engine included: PeptDeep library prediction from FASTA, Thermo `.raw`, Bruker timsTOF `.d` and
+  SCIEX `.wiff` input.
+- Portable OpenDIA engine package for each platform, with installers that put `OpenDIA` on PATH.
+- Web version: **Install OpenDIA** downloads the engine from the latest release.
+- Results: target/decoy score plot with the 1 % FDR cutoff, all scored candidates, and the
+  evidence of each identification (chromatograms, mobilograms, spectra, fragment evidence table,
+  RT by ion mobility map).
+- Quantification at precursor, peptide and protein level.
+
+### Changed
+
+- Works with the rewritten OpenDIA in OpenMS `develop` (December 2026): its command line, result
+  tables, QPX feature files and `.xipm` peak maps.
+- Plain-language labels throughout; inputs can be picked and results saved anywhere.
+
+### Fixed

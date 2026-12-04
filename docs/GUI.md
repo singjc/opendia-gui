@@ -1,0 +1,86 @@
+# Using the OpenDIA app
+
+OpenDIA runs as a **desktop app** (Linux, macOS, Windows) or as a **web version** that opens in
+your browser at `http://127.0.0.1:8765/`. Both show the same screens. In both cases OpenDIA runs
+on your own computer and your data stays there: the web version is served by a small program on
+your computer, not by a website.
+
+| | Desktop app | Web version |
+|---|---|---|
+| Install | Download the installer from the [releases](https://github.com/singjc/opendia-gui/releases) | `npm run web:local` in a checkout of this repository |
+| OpenDIA engine | Included | Uses the `OpenDIA` on your PATH, or **Install OpenDIA** downloads it |
+| Files | Native file dialogs | The same file dialogs, opened by the local program |
+
+A third, read-only variant (the "browser preview" published to GitHub Pages) can only open result
+tables you pick; it cannot run analyses.
+
+## Analysis
+
+The page where an analysis is set up and started.
+
+1. **Input data.** Add DIA runs (mzML, compressed mzML, Thermo `.raw`, Bruker timsTOF `.d` folders
+   or zipped `.d`, SCIEX `.wiff`, mzXML, sqMass) with **Add files**, **Add Bruker .d folder**,
+   drag and drop, or **Import file list** (a text, TSV or JSON list of paths). Then pick a protein
+   database (FASTA) or a spectral library (PQP or OpenDIA Parquet). With a FASTA, OpenDIA predicts
+   the library itself, so the first run takes longer. Files are used where they are; nothing is
+   copied, except compressed inputs, which are unpacked next to the results for the duration of
+   the run.
+2. **Analysis settings.** Where to save the results (each analysis gets its own subfolder), how
+   many CPU cores to use (default: all but two), the result table format, and whether to save the
+   chromatograms and spectra needed to inspect each identification afterwards.
+3. **Scientific settings** (optional). FDR thresholds (precursor, peptide, protein), digestion and
+   charge limits for FASTA libraries, the instrument and collision energy used for prediction,
+   library decoys, and the survey size. A blank field means "use OpenDIA's default".
+4. **Advanced options.** Any other OpenDIA command-line option. Options that the form already sets
+   are refused here so they cannot conflict.
+5. **Command preview** shows the exact command that will run.
+
+**Run analysis** starts OpenDIA. The log shows its progress and can be searched, filtered, popped
+out and saved; the full log is also written to the results folder. **Save settings** and **Load
+settings** store the form in a JSON file, **Clear** resets it. The **?** button lists every option
+of the installed OpenDIA, read from the program itself.
+
+## Results
+
+Opens automatically when an analysis finishes; **Open results folder** opens an earlier one.
+
+- **Identification confidence**: the score distribution of targets and decoys with the 1 % FDR
+  cutoff, and the number of precursors kept at each FDR. These show how well real peptides
+  separate from decoys before any filter.
+- **All candidates**: every scored target and decoy (the best candidate per precursor and run),
+  searchable and sortable, before FDR filtering.
+- **Identifications**: the reported precursors with their q-values, intensities and proteins,
+  per run. Click a row to open its evidence below the table: the precursor and fragment
+  chromatograms, ion mobilograms, the spectrum of a scan or of the whole peak, a table of the
+  fragment evidence (share of the signal, co-elution, mass and mobility error) and the RT by ion
+  mobility map. Several runs can be overlaid.
+- **Quantification**: completeness and intensity spread per run at precursor, peptide or protein
+  level.
+
+## Raw data
+
+Inspect an mzML run before analysing it: the strongest MS1 peaks over time, the DIA isolation
+window of every MS2 scan, and the spectrum of any scan (click either plot). For now this is in
+the web version only; it reads mzML and needs the OpenDIA raw-data reader next to the OpenDIA
+program. Other formats can still be analysed.
+
+## History
+
+Every analysis started from the app, with its status, recent log output and results folder.
+**Results** reopens it. **Remove from History** only removes the entry; **Delete files…** deletes
+the result files after a separate confirmation.
+
+## Assistant (optional)
+
+A chat about the current analysis, using a local model through [Ollama](https://ollama.com)
+(the app helps install it and download models) or, on the desktop, a cloud model with your own
+API key. You decide what context it sees. Protein questions are answered from UniProt and STRING
+with links to the sources. The assistant cannot run commands or read files.
+
+## Libraries
+
+Planned: building and inspecting spectral libraries on their own.
+
+## Guided tour
+
+**Guided tour** (sidebar) and **Tour this tab** (top bar) walk through the controls of each page.

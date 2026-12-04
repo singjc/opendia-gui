@@ -6,7 +6,7 @@ import {parseApproval, ensureApprovedSource} from './web-approval.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 try {
-  const contents = await readFile(join(root,'docs','WEB_PREVIEW_READY.md'),'utf8');
+  const contents = await readFile(join(root,'.github','web-preview','READY.md'),'utf8');
   const approval = parseApproval(contents);
   ensureApprovedSource(approval);
   console.log(`Manual browser deployment approved by ${approval.Tester}, tested commit ${approval['Tested-commit']}.`);

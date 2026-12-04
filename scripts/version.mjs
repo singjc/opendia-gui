@@ -86,4 +86,5 @@ function main([command, value, ...rest]) {
   return 2;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+// Run only as `node scripts/version.mjs`, not when bundled into a test.
+if (process.argv[1]?.endsWith('version.mjs') && process.argv[1] === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));

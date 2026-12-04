@@ -30,7 +30,7 @@ pre-releases so the web version's **Install OpenDIA** button ignores them.
 2. Optional but recommended: commit, push, then run **Actions > OpenDIA engine > Run workflow**.
    It builds and checks all three platforms without publishing anything.
 3. Commit and push the change, then publish a release:
-   `gh release create engine-v0.2.0 --title "OpenDIA engine 0.2.0" --notes "OpenMS <commit>"`
+   `gh release create engine-v0.2.0 --title "OpenDIA engine 0.2.0" --notes ""`
 4. CI builds each platform, runs the engine on a small Thermo `.raw` file and a FASTA on a clean
    machine (checks .NET/Thermo and ONNX prediction), installs it on PATH, and attaches
    `opendia-engine-0.2.0-<platform>.tar.gz|zip` and `SHA256SUMS-engine.txt` to the release.
@@ -40,14 +40,38 @@ jobs: the dependencies built so far are cached.
 
 ## Release the app
 
-1. `node scripts/version.mjs app 0.2.0`, commit, push.
+1. Check that the `Unreleased` section of [CHANGELOG.md](CHANGELOG.md) describes the release, then
+   `node scripts/version.mjs app 0.2.0`, commit, push.
 2. Optional: **Actions > OpenDIA app > Run workflow**. Leave the field empty to use the engine
    release from `engine/engine.json`, or enter the run ID of an **OpenDIA engine** run to test an
    engine that is not released yet.
-3. Publish the release: `gh release create v0.2.0 --title "OpenDIA 0.2.0" --generate-notes`
+3. Publish the release: `gh release create v0.2.0 --title "OpenDIA 0.2.0" --notes ""`
 4. CI builds the three packages with the engine inside, checks that the engine in each package runs
    (and that the Linux app window starts), then attaches the packages, the engine archives and
    `SHA256SUMS.txt` to the release.
+
+## Changelog
+
+[CHANGELOG.md](CHANGELOG.md) is part hand-written, part automatic:
+
+- **By hand, as you work:** add user-visible changes under `## [Unreleased]` (Added, Changed,
+  Fixed), in plain words.
+- **Automatically, on publishing a release** (`.github/workflows/changelog.yml`): an app release
+  `v<x.y.z>` moves the Unreleased notes into a new `## [x.y.z] - <date>` section and starts a new
+  empty Unreleased section; an engine release `engine-v<x.y.z>` adds `## [engine x.y.z] - <date>`
+  with the OpenMS commit it was built from and leaves the Unreleased notes alone. Both append the
+  commits since the previous release of the same kind and a link to the full comparison, commit
+  CHANGELOG.md to the default branch, and put the section into the GitHub release notes (below
+  anything typed into the release form).
+- `node scripts/changelog.mjs release <tag> --date <YYYY-MM-DD> --commits <file>` does the same
+  locally, for checking.
+
+## Browser preview on GitHub Pages
+
+`.github/workflows/web-preview.yml` (run by hand) publishes a read-only build of the frontend that
+can open result tables but cannot run analyses. It refuses to publish unless
+`.github/web-preview/READY.md` records a manual check of the exact commit in Chromium, Firefox and
+the desktop app (copy `READY.example.md`). Pages needs a public repository or a paid plan.
 
 ## What users download
 

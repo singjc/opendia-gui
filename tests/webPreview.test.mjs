@@ -65,7 +65,7 @@ test('web surface does not expose fake OSW scores or an unrestricted browser AI 
 test('GitHub Pages preview requires explicit approval and never bundles C++ engine',()=>{
   const yaml=source('.github/workflows/web-preview.yml');
   assert.match(yaml,/workflow_dispatch/);
-  assert.match(source('scripts/verify-web-approval.mjs'),/docs.*WEB_PREVIEW_READY\.md/);
+  assert.match(source('scripts/verify-web-approval.mjs'),/'\.github','web-preview','READY\.md'/);
   assert.match(yaml,/upload-pages-artifact/);
   assert.doesNotMatch(yaml,/cargo build|build-appimage/);
 });

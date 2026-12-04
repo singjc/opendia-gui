@@ -14,6 +14,7 @@ import {LOCAL_WORKER_PROTOCOL} from '../src/webAnalysis.ts';
 import {pickNativePaths} from './native-file-dialog.mjs';
 import {ensureResultsIndex,indexedResultsSummary,indexedResultsPage} from './worker-results-index.mjs';
 import {prepareCompressedMzML} from './prepare-compressed-mzml.mjs';
+import {findEngine, engineEnv, enginePlatform, latestEngine, installEngine, installedEngineVersion} from './engine-install.mjs';
 
 const sourceRoot=resolve(process.cwd()); // Run from the OpenDIA GUI repository root.
 const execFileAsync=promisify(execFile);
@@ -48,23 +49,54 @@ function typedFields(raw){
   return raw;
 }
 
-export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=join(homedir(),'OpenDIA-results'),distRoot=join(sourceRoot,'dist'),port=8765,scienceExecutable,ollamaPort=11434,openaiFetch=fetch,nativePicker=pickNativePaths,rawExplorerExecutable,sessionToken=randomBytes(24).toString('hex')}={}){
+export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=join(homedir(),'OpenDIA-results'),distRoot=join(sourceRoot,'dist'),port=8765,scienceExecutable,ollamaPort=11434,openaiFetch=fetch,nativePicker=pickNativePaths,rawExplorerExecutable,sessionToken=randomBytes(24).toString('hex'),findInstalledEngine=findEngine,releaseFetch=fetch,engineInstallRoot}={}){
   if(!Number.isInteger(port)||port<0||port>65535)throw wrong('Invalid port.');
   if(!Number.isInteger(ollamaPort)||ollamaPort<1||ollamaPort>65535)throw wrong('Invalid local Ollama port.');
-  if(!engine)throw wrong('Required: --engine.');
   // dataRoot is only where the file browser opens; outputRoot is the default results
   // folder and holds worker bookkeeping (history, caches, staged uploads). Inputs and
   // results may live anywhere the user can read or write, like a desktop app.
-  const exe=realpathSync(resolve(engine)), data=realpathSync(resolve(dataRoot));
-  if(!statSync(exe).isFile()||!statSync(data).isDirectory())throw wrong('Invalid engine or data directory.');
+  // Without --engine the worker uses an installed OpenDIA, or none until the user installs one.
+  let exe=engine?realpathSync(resolve(engine)):findInstalledEngine();
+  const data=realpathSync(resolve(dataRoot));
+  if((exe&&!statSync(exe).isFile())||!statSync(data).isDirectory())throw wrong('Invalid engine or data directory.');
   mkdirSync(resolve(outputRoot),{recursive:true,mode:0o700});
   const outputs=realpathSync(resolve(outputRoot));
   const dist=realpathSync(resolve(distRoot));
   // Bundled read-only Rust functions; never accept the executable path from the browser.
   const scienceExe=resolve(scienceExecutable||join(sourceRoot,'src-tauri/target/release',process.platform==='win32'?'opendia-science.exe':'opendia-science'));
   const scienceAvailable=existsSync(scienceExe)&&statSync(scienceExe).isFile()&&!lstatSync(scienceExe).isSymbolicLink();
-  const rawExe=resolve(rawExplorerExecutable||join(dirname(exe),process.platform==='win32'?'OpenDIARawExplorer.exe':'OpenDIARawExplorer'));
-  const rawAvailable=existsSync(rawExe)&&statSync(rawExe).isFile()&&!lstatSync(rawExe).isSymbolicLink();
+  let rawExe='',rawAvailable=false;
+  function useEngine(path){
+    exe=path;
+    rawExe=resolve(rawExplorerExecutable||(exe?join(dirname(exe),process.platform==='win32'?'OpenDIARawExplorer.exe':'OpenDIARawExplorer'):''));
+    rawAvailable=Boolean(rawExplorerExecutable||exe)&&existsSync(rawExe)&&statSync(rawExe).isFile()&&!lstatSync(rawExe).isSymbolicLink();
+  }
+  useEngine(exe);
+  const engineProcessEnv=()=>({...process.env,...engineEnv(exe)});
+  function requireEngine(){
+    if(!exe)throw wrong('OpenDIA is not installed on this computer yet. Use "Install OpenDIA" first.',409);
+    return exe;
+  }
+  // One engine download at a time; the browser follows it through /api/local/status.
+  let engineInstall={state:'idle'};
+  function startEngineInstall(){
+    if(engineInstall.state==='working')throw wrong('OpenDIA is already being installed.',409);
+    if(current&&['preparing','running'].includes(current.status))throw wrong('Wait for the running analysis to finish before installing OpenDIA.',409);
+    engineInstall={state:'working',phase:'checking'};
+    void (async()=>{
+      try{
+        const release=await latestEngine({fetchImpl:releaseFetch});
+        engineInstall={state:'working',phase:'downloading',version:release.version,received:0,total:release.size||0};
+        const result=await installEngine(release,{fetchImpl:releaseFetch,installRoot:engineInstallRoot,
+          onProgress:p=>{engineInstall={...engineInstall,...p,state:'working'};}});
+        useEngine(result.exe);
+        engineInstall={state:'done',version:release.version,folder:result.folder,message:result.pathMessage};
+      }catch(error){
+        engineInstall={state:'failed',message:String(error?.message||error).slice(0,400)};
+      }
+    })();
+    return {started:true};
+  }
   let activeRaw=false,launchPending=false;
   const mzMLCache=join(outputs,'.opendia-mzml-cache');
   const uploadRoot=join(outputs,'.browser-uploads',randomUUID());
@@ -340,8 +372,9 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
     return {rawFiles:[...new Set(validated)],reference:validReference,unavailable};
   }
   async function engineHelp(detailed){
+    const engineExe=requireEngine();
     try{
-      const {stdout,stderr}=await execFileAsync(exe,[detailed?'--helphelp':'--help'],{timeout:20_000,maxBuffer:8*1024*1024});
+      const {stdout,stderr}=await execFileAsync(engineExe,[detailed?'--helphelp':'--help'],{timeout:20_000,maxBuffer:8*1024*1024,env:engineProcessEnv()});
       return (stdout+stderr).slice(0,8*1024*1024);
     }catch(e){if(e.stdout||e.stderr)return String(e.stdout||'')+String(e.stderr||'');throw wrong('OpenDIA help could not be retrieved.',502);}
   }
@@ -537,7 +570,7 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
     try{
       // Only the worker derives the cached path; the browser may request the original input only.
       if(canonical.toLowerCase().endsWith('.mzml.gz'))args[1]=await prepareCompressedMzML(canonical,mzMLCache);
-      const {stdout}=await execFileAsync(rawExe,args,{shell:false,windowsHide:true,timeout:120_000,maxBuffer:8*1024*1024});
+      const {stdout}=await execFileAsync(rawExe,args,{shell:false,windowsHide:true,timeout:120_000,maxBuffer:8*1024*1024,env:engineProcessEnv()});
       return JSON.parse(stdout);
     }catch(e){
       if(e.code==='ERR_CHILD_PROCESS_STDIO_MAXBUFFER')throw wrong('Raw preview response exceeded 8 MiB.',413);
@@ -688,6 +721,7 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
     if(launchPending||(current && ['preparing','running'].includes(current.status)))throw wrong('Another OpenDIA job is already running.',409);
     launchPending=true;
     try{
+    requireEngine();
     const raw=typedFields(config);
     const paths=[];
     for(const file of raw.rawFiles){
@@ -709,7 +743,7 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
     mkdirSync(outputDir,{mode:0o700});
     const job={id,status:'preparing',outputDir,logs:[],logCount:0,exitCode:null,resultFile:null,child:null,logStream:createWriteStream(join(outputDir,'opendia.log'),{flags:'a',mode:0o600}),cancelled:false};
     current=job;recordJob(job);
-    const child=spawn(exe,args,{shell:false,cwd:outputDir,stdio:['ignore','pipe','pipe'],detached:process.platform!=='win32',env:process.env});
+    const child=spawn(exe,args,{shell:false,cwd:outputDir,stdio:['ignore','pipe','pipe'],detached:process.platform!=='win32',env:engineProcessEnv()});
     job.child=child;job.status='running';recordJob(job);
     child.stdout.on('data',chunk=>append(job,'stdout',chunk));
     child.stderr.on('data',chunk=>append(job,'stderr',chunk));
@@ -746,7 +780,15 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
         if(req.headers.origin && req.headers.origin!==base)throw wrong('Unexpected Origin header.',403);
         if(pathname==='/api/local/health'&&req.method==='GET')return json(res,200,{service:'OpenDIA localhost worker',connected:false});
         if(!authorized(req))throw wrong('Worker session token is missing or incorrect.',401);
-        if(req.method==='GET'&&pathname==='/api/local/status')return json(res,200,{connected:true,mode:'localhost-only',engine:exe,dataRoot:data,outputRoot:outputs,cpuCount:availableParallelism(),scienceAvailable,rawAvailable,protocolVersion:LOCAL_WORKER_PROTOCOL});
+        if(req.method==='GET'&&pathname==='/api/local/status')return json(res,200,{connected:true,mode:'localhost-only',engine:exe,engineInstalled:Boolean(exe),engineVersion:installedEngineVersion(exe),enginePlatform:enginePlatform(),engineInstall,dataRoot:data,outputRoot:outputs,cpuCount:availableParallelism(),scienceAvailable,rawAvailable,protocolVersion:LOCAL_WORKER_PROTOCOL});
+        if(req.method==='GET'&&pathname==='/api/local/engine/latest'){
+          try{const {version,release,name,size,platform}=await latestEngine({fetchImpl:releaseFetch});return json(res,200,{version,release,name,size,platform});}
+          catch(error){throw wrong(String(error?.message||error).slice(0,400),502);}
+        }
+        if(req.method==='POST'&&pathname==='/api/local/engine/install'){
+          if(req.headers.origin!==base)throw wrong('Expected same-origin browser request.',403);
+          return json(res,202,startEngineInstall());
+        }
         if(req.method==='GET'&&pathname==='/api/local/help')return json(res,200,{text:await engineHelp(url.searchParams.get('detailed')==='1')});
         if(req.method==='GET'&&pathname==='/api/local/fs/entries')return json(res,200,browseEntries(url.searchParams.get('kind'),url.searchParams.get('path')));
         if(req.method==='GET'&&pathname==='/api/local/output/dirs')return json(res,200,{directories:outputFolders()});

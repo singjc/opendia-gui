@@ -22,7 +22,8 @@ import {fullTour, tourFor} from './guidedTour.ts';
 import opendiaLogo from './assets/opendia-logo.svg';
 import type {ResultData} from './results.ts';
 import {connectWorker, startWorkerJob, pollWorkerJob, cancelWorkerJob, isWorkerOrigin, uploadWorkerFile, uploadWorkerDirectory, collectDroppedBrukerDirectory, browserRunBlocker, listWorkerHistory, forgetWorkerHistory, deleteWorkerHistoryFiles, readWorkerHistoryLog, suggestedThreads} from './webAnalysis.ts';
-import type {BrukerMember, PersistedWorkerJob} from './webAnalysis.ts';
+import type {BrukerMember, PersistedWorkerJob, LocalWorkerStatus} from './webAnalysis.ts';
+import {EngineInstallPanel} from './EngineInstall.tsx';
 import { platformCapabilities } from './browserPreview.ts';
 import {browserHelp,browserManifest,browserSelectResults,browserNativeDialog,browserValidateSavedInputs} from './webControl.ts';
 
@@ -183,7 +184,7 @@ export default function App() {
   const [bundledExecutable,setBundledExecutable] = useState('');
   const workerToken = ''; // Automatic HttpOnly cookie from same-origin local worker.
   const [workerConnected,setWorkerConnected] = useState(false);
-  const [workerInfo,setWorkerInfo] = useState<{engine:string;dataRoot:string;outputRoot:string;cpuCount?:number;scienceAvailable?:boolean}|null>(null);
+  const [workerInfo,setWorkerInfo] = useState<LocalWorkerStatus|null>(null);
   // CPU count of the machine that runs OpenDIA: the desktop itself, or the local worker.
   const detectedCpus = isDesktop ? (navigator.hardwareConcurrency || 0) : workerInfo ? (workerInfo.cpuCount ?? navigator.hardwareConcurrency ?? 0) : null;
   const defaultThreads = detectedCpus===null ? null : suggestedThreads(detectedCpus);
@@ -210,7 +211,7 @@ export default function App() {
         if (advancedTokens.length > 128) throw new Error('Advanced arguments exceed the 128-token worker limit.');
         if (!workerConnected || !workerInfo) return {text:'Connect the local worker to preview the OpenDIA command.',error:''};
         if (!config.rawFiles.length || !config.reference.trim()) return {text:'Select DIA data and a reference to preview the command.',error:''};
-        const workerConfig = {...config, executable:workerInfo.engine, outputDir:`${config.outputDir.trim()?((/^(?:\/|[A-Za-z]:[\\/])/.test(config.outputDir)?config.outputDir:workerInfo.outputRoot+'/'+config.outputDir)):workerInfo.outputRoot}/<job-id>`};
+        const workerConfig = {...config, executable:workerInfo.engine||'OpenDIA', outputDir:`${config.outputDir.trim()?((/^(?:\/|[A-Za-z]:[\\/])/.test(config.outputDir)?config.outputDir:workerInfo.outputRoot+'/'+config.outputDir)):workerInfo.outputRoot}/<job-id>`};
         const args = buildArgs(workerConfig);
         if (args.length > 192) throw new Error('Command exceeds the 192-token worker limit.');
         return {text:`Preview only — the worker assigns a unique job output directory.\n${formatCommand(workerConfig.executable,args)}`,error:''};
@@ -219,7 +220,7 @@ export default function App() {
     } catch(e) {return {text:'',error:(e as Error).message};}
   },[config,workerConnected,workerInfo]);
   const runBlocker = isDesktop ? (preview.error || null) : browserRunBlocker({
-    connected:workerConnected && !!workerInfo, uploading:!!uploading,
+    connected:workerConnected && !!workerInfo, uploading:!!uploading, engineInstalled:workerInfo?.engineInstalled,
     rawFiles:config.rawFiles, reference:config.reference, outputDir:config.outputDir, previewError:preview.error,
   });
 
@@ -680,7 +681,7 @@ export default function App() {
             <Field label="Result table format"><div className="select-wrap"><select aria-label="Report table format" value={config.outputFormat} onChange={e=>set('outputFormat',e.target.value as AnalysisConfig['outputFormat'])}><option value="tsv">TSV (opens in Excel)</option><option value="parquet">Parquet (compact)</option><option value="both">Both</option></select><ChevronDown size={15}/></div></Field></div>
             <label className="checkrow"><input type="checkbox" checked={config.peakmapsOut} onChange={e=>set('peakmapsOut',e.target.checked)}/><span>Save chromatograms and spectra so you can inspect each identification</span></label>
             <div className="subtle-separator"/>
-            <div data-tour="analysis-executable"><Field label="OpenDIA program"><div className="input-with-button"><input value={isDesktop?config.executable:(workerInfo?.engine||'')} disabled={!isDesktop} onChange={e=>set('executable',e.target.value)} placeholder="Set when OpenDIA was started" aria-label="OpenDIA executable path"/><button type="button" className="button secondary icon-and-text" disabled={!isDesktop} onClick={()=>void chooseFiles('executable')}><FolderOpen size={16}/> Browse</button></div></Field></div>
+            <div data-tour="analysis-executable"><Field label="OpenDIA program"><div className="input-with-button"><input value={isDesktop?config.executable:(workerInfo?.engine||'')} disabled={!isDesktop} onChange={e=>set('executable',e.target.value)} placeholder={isDesktop||workerInfo?.engineInstalled!==false?'Set when OpenDIA was started':'Not installed yet'} aria-label="OpenDIA executable path"/><button type="button" className="button secondary icon-and-text" disabled={!isDesktop} onClick={()=>void chooseFiles('executable')}><FolderOpen size={16}/> Browse</button></div>{!isDesktop&&workerConnected&&workerInfo&&<EngineInstallPanel info={workerInfo} onStatus={setWorkerInfo} busy={running}/>}</Field></div>
           </div>
         </div>
         {config.rawFiles.length>0&&<section className="work-card raw-files-card" data-tour="analysis-selected-inputs" aria-label="Selected DIA inputs">

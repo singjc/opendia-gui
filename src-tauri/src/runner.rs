@@ -5,7 +5,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, State};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::oneshot;
@@ -173,43 +173,76 @@ fn known_format<'a>(
         .max_by_key(|item| item.suffix.len())
 }
 
-// Bundled sidecar is optional. A manually selected executable always takes precedence.
-fn bundled_engine() -> Option<PathBuf> {
-    let name = if cfg!(windows) {
-        "opendia-engine.exe"
-    } else {
-        "opendia-engine"
-    };
-    let path = std::env::current_exe().ok()?.parent()?.join(name);
+/// Folder of the app's bundled resources, set once at start-up (see `lib.rs`).
+pub static RESOURCE_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+const ENGINE_BINARY: &str = if cfg!(windows) { "OpenDIA.exe" } else { "OpenDIA" };
+
+/// OpenDIA inside a portable engine folder (`<root>/bin/OpenDIA`), as packaged by `engine/package.sh`.
+fn engine_in(root: &Path) -> Option<PathBuf> {
+    let path = root.join("bin").join(ENGINE_BINARY);
     path.is_file().then_some(path)
+}
+
+// The engine shipped with the app. A manually selected executable always takes precedence.
+fn bundled_engine() -> Option<PathBuf> {
+    RESOURCE_DIR.get().and_then(|dir| engine_in(&dir.join("opendia")))
 }
 
 #[tauri::command]
 pub fn get_bundled_opendia() -> Option<String> {
-    bundled_engine().map(|p| p.to_string_lossy().into_owned())
+    bundled_engine()
+        .or_else(installed_engine)
+        .map(|p| p.to_string_lossy().into_owned())
 }
 
-fn apply_bundled_runtime(app: &AppHandle, cmd: &mut Command, executable: &str) {
-    if bundled_engine().as_deref() != Some(Path::new(executable)) {
-        return;
+/// An engine put on PATH by its install script: PATH holds a launcher (or a link to it) in the
+/// engine folder; run the real binary next to it so the environment below applies.
+fn installed_engine() -> Option<PathBuf> {
+    let names: &[&str] = if cfg!(windows) { &["OpenDIA.cmd", "OpenDIA.exe"] } else { &["OpenDIA"] };
+    let mut dirs: Vec<PathBuf> = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect();
+    // Apps started from the Finder or a desktop menu do not see the shell PATH: also look where
+    // install.sh links it, and in the folder install.ps1 records.
+    if let Some(home) = std::env::var_os("HOME") {
+        dirs.push(PathBuf::from(home).join(".local/bin"));
     }
-    let Ok(resources) = app.path().resource_dir() else {
-        return;
+    if let Some(home) = std::env::var_os("OPENDIA_HOME") {
+        dirs.push(PathBuf::from(home));
+    }
+    dirs.iter()
+        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
+        .find(|path| path.is_file())
+        .map(|path| {
+            let path = path.canonicalize().unwrap_or(path);
+            path.parent().and_then(engine_in).unwrap_or(path)
+        })
+}
+
+/// Environment for an OpenDIA from a portable engine folder: its private .NET runtime and Thermo
+/// assemblies (needed for Thermo .raw). Libraries and OpenMS data are found next to the binary.
+fn engine_env(executable: &Path) -> Vec<(&'static str, PathBuf)> {
+    let Some(root) = executable.parent().filter(|bin| bin.ends_with("bin")).and_then(Path::parent) else {
+        return Vec::new();
     };
-    let root = resources.join("openms");
-    let share = root.join("share/OpenMS");
-    if share.is_dir() {
-        cmd.env("OPENMS_DATA_PATH", share);
+    let mut env = Vec::new();
+    let dotnet = root.join("dotnet");
+    if dotnet.is_dir() {
+        env.push(("DOTNET_ROOT", dotnet));
+        // .NET needs libicu on Linux unless globalization is off; the Thermo reader does not need it.
+        if cfg!(target_os = "linux") && std::env::var_os("DOTNET_SYSTEM_GLOBALIZATION_INVARIANT").is_none() {
+            env.push(("DOTNET_SYSTEM_GLOBALIZATION_INVARIANT", PathBuf::from("1")));
+        }
     }
-    let lib = root.join("lib");
-    if lib.is_dir() {
-        let mut dirs = vec![lib];
-        if let Some(old) = std::env::var_os("LD_LIBRARY_PATH") {
-            dirs.extend(std::env::split_paths(&old));
-        }
-        if let Ok(value) = std::env::join_paths(dirs) {
-            cmd.env("LD_LIBRARY_PATH", value);
-        }
+    let managed = root.join("share/OpenMS/openms_thermo_bridge/managed");
+    if managed.is_dir() {
+        env.push(("OPENMS_THERMO_MANAGED_DIR", managed));
+    }
+    env
+}
+
+fn apply_engine_env(cmd: &mut Command, executable: &str) {
+    for (key, value) in engine_env(Path::new(executable)) {
+        cmd.env(key, value);
     }
 }
 
@@ -560,7 +593,7 @@ async fn run_job(
     .map_err(|e| e.to_string())??;
     let args = build_args(&config, &staged.0, &staged.1, extras);
     let mut command = Command::new(&config.executable);
-    apply_bundled_runtime(&app, &mut command, &config.executable);
+    apply_engine_env(&mut command, &config.executable);
     let mut child = command
         .args(&args)
         .stdin(std::process::Stdio::null())
@@ -943,16 +976,12 @@ pub fn export_log(state: State<'_, AppState>, path: String) -> Result<(), String
 }
 
 #[tauri::command]
-pub async fn get_opendia_help(
-    app: AppHandle,
-    executable: String,
-    detailed: bool,
-) -> Result<String, String> {
+pub async fn get_opendia_help(executable: String, detailed: bool) -> Result<String, String> {
     if !Path::new(&executable).is_file() {
         return Err("Choose a valid OpenDIA executable first".into());
     }
     let mut command = Command::new(&executable);
-    apply_bundled_runtime(&app, &mut command, &executable);
+    apply_engine_env(&mut command, &executable);
     command
         .arg(if detailed { "--helphelp" } else { "--help" })
         .kill_on_drop(true);
@@ -975,6 +1004,31 @@ pub async fn get_opendia_help(
         ));
     }
     Ok(text)
+}
+
+#[cfg(test)]
+mod engine_tests {
+    use super::*;
+
+    #[test]
+    fn portable_engine_gets_its_dotnet_and_thermo_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("opendia-engine-0.2.0-linux-x64");
+        fs::create_dir_all(root.join("bin")).unwrap();
+        fs::create_dir_all(root.join("dotnet")).unwrap();
+        fs::create_dir_all(root.join("share/OpenMS/openms_thermo_bridge/managed")).unwrap();
+        fs::write(root.join("bin").join(ENGINE_BINARY), "").unwrap();
+        let exe = engine_in(&root).expect("engine binary");
+        let env: std::collections::HashMap<_, _> = engine_env(&exe).into_iter().collect();
+        assert_eq!(env["DOTNET_ROOT"], root.join("dotnet"));
+        assert_eq!(
+            env["OPENMS_THERMO_MANAGED_DIR"],
+            root.join("share/OpenMS/openms_thermo_bridge/managed")
+        );
+        // Any other OpenDIA (e.g. a build tree) runs with the environment it already has.
+        assert!(engine_env(Path::new("/opt/openms/OpenDIA")).is_empty());
+        assert!(engine_in(dir.path()).is_none());
+    }
 }
 
 #[cfg(test)]

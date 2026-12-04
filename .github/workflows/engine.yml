@@ -1,0 +1,282 @@
+# Builds the portable OpenDIA engine (OpenMS OpenDIA with ONNX/PeptDeep, Thermo .raw,
+# Bruker .d and SCIEX .wiff support) for Linux, macOS and Windows, checks each package on a
+# clean machine and, for an engine-v* tag, publishes them as a GitHub release.
+#
+# The OpenMS revision and engine version are pinned in engine/engine.json. To release, publish a
+# GitHub release whose tag is engine-v<version> (see RELEASING.md); this workflow attaches the
+# archives to it. Run it by hand (Actions > OpenDIA engine > Run workflow) to build and test only.
+#
+# The first build of the OpenMS dependencies (vcpkg) takes hours; they are cached afterwards.
+# If the dependency step runs out of time, re-run the workflow: it continues from the cache.
+name: OpenDIA engine
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: opendia-engine-${{ github.event.release.tag_name || github.ref }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ github.event.release.tag_name }}
+
+jobs:
+  build:
+    name: Build (${{ matrix.platform }})
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'engine-v')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux-x64
+            preset: linux-x64-ci
+            triplet: x64-linux-dynamic-vcrel   # release-only dependencies: half the build time
+          - os: macos-15
+            platform: macos-arm64
+            preset: macos-arm64-ci
+            triplet: arm64-osx-dynamic-sysroot-vcrel
+          - os: windows-2025
+            platform: windows-x64
+            preset: windows-x64-ci
+            triplet: x64-windows-static-md-release
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 360
+    defaults:
+      run:
+        shell: bash
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '15.0'
+      VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/.vcpkg-cache,readwrite
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 2G
+      CCACHE_COMPRESS: 'true'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the engine pin
+        id: pin
+        run: |
+          version=$(node -p "require('./engine/engine.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "ref=$(node -p "require('./engine/engine.json').openmsRef")" >> "$GITHUB_OUTPUT"
+          echo "repo=$(node -p "require('./engine/engine.json').openmsRepository")" >> "$GITHUB_OUTPUT"
+          echo "dotnet=$(node -p "require('./engine/engine.json').dotnetChannel")" >> "$GITHUB_OUTPUT"
+          if [[ -n "$RELEASE_TAG" && "$RELEASE_TAG" != "engine-v$version" ]]; then
+            echo "::error::Release $RELEASE_TAG does not match engine/engine.json version $version"
+            exit 1
+          fi
+
+      - name: Check out OpenMS
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.pin.outputs.repo }}
+          ref: ${{ steps.pin.outputs.ref }}
+          path: o   # short path: Windows builds hit the 260-character limit otherwise
+
+      - name: Check out vcpkg
+        run: git -C o submodule update --init vcpkg
+
+      # ---------------------------------------------------------------- tools
+      - name: Free disk space (Linux)
+        if: runner.os == 'Linux'
+        run: sudo rm -rf /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+
+      - name: Install build tools (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bison flex ninja-build patch pkg-config ccache patchelf
+
+      - name: Install build tools (macOS)
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
+        run: |
+          brew install bash bison flex icu4c libomp pkg-config ninja ccache dylibbundler
+          echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix flex)/bin" >> "$GITHUB_PATH"
+
+      - name: Install build tools (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          git config --system core.longpaths true
+          choco install -y --no-progress ninja ccache
+
+      - name: Visual Studio environment (Windows)
+        if: runner.os == 'Windows'
+        uses: egor-tensin/vs-shell@v2
+        with:
+          arch: x64
+
+      # --------------------------------------------------------------- caches
+      - name: Restore the dependency cache
+        id: vcpkg-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .vcpkg-cache
+          key: vcpkg-${{ matrix.triplet }}-${{ hashFiles('o/vcpkg.json', 'o/vcpkg-configuration.json', 'o/vcpkg-overlays/**') }}-${{ github.run_id }}
+          restore-keys: |
+            vcpkg-${{ matrix.triplet }}-${{ hashFiles('o/vcpkg.json', 'o/vcpkg-configuration.json', 'o/vcpkg-overlays/**') }}-
+            vcpkg-${{ matrix.triplet }}-
+
+      - name: Restore the compiler cache
+        id: ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.platform }}-${{ steps.pin.outputs.ref }}-${{ github.run_id }}
+          restore-keys: ccache-${{ matrix.platform }}-
+
+      - name: Set up vcpkg
+        uses: lukka/run-vcpkg@v11
+        with:
+          vcpkgDirectory: ${{ github.workspace }}/o/vcpkg
+          doNotCache: true
+
+      # ---------------------------------------------------------------- build
+      - name: Configure OpenMS (builds the dependencies on a cold cache)
+        timeout-minutes: 300
+        working-directory: o
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/.vcpkg-cache"
+          cmake --preset ${{ matrix.preset }} -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/opendia-engine-not-installed" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DENABLE_DOCS=OFF -DENABLE_CLASS_TESTING=OFF -DENABLE_TOPP_TESTING=OFF \
+            -DENABLE_PIPELINE_TESTING=OFF -DOPENMS_TEST_INSTALLED_CONSUMER=OFF \
+            -DOPENMS_VERIFY_INTERFACE_HEADER_SETS=OFF -DENABLE_UPDATE_CHECK=OFF
+
+      - name: Save the dependency cache
+        if: always() && steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .vcpkg-cache
+          key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
+
+      - name: Build OpenDIA
+        working-directory: o
+        run: |
+          ccache --zero-stats || true
+          cmake --build build/${{ matrix.preset }} --target OpenDIA
+          ccache --show-stats || true
+
+      - name: Save the compiler cache
+        if: always() && steps.ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+
+      # -------------------------------------------------------------- package
+      - name: Download the .NET runtime (for Thermo .raw)
+        run: |
+          if [[ $RUNNER_OS == Windows ]]; then
+            curl -fsSL --retry 3 -o dotnet-install.ps1 https://dot.net/v1/dotnet-install.ps1
+            pwsh -NoProfile -File dotnet-install.ps1 -Runtime dotnet -Channel ${{ steps.pin.outputs.dotnet }} -InstallDir .dotnet-rt -NoPath
+          else
+            curl -fsSL --retry 3 -o dotnet-install.sh https://dot.net/v1/dotnet-install.sh
+            bash dotnet-install.sh --runtime dotnet --channel ${{ steps.pin.outputs.dotnet }} --install-dir .dotnet-rt --no-path
+          fi
+
+      - name: Package
+        run: |
+          build="o/build/${{ matrix.preset }}"
+          search=()
+          for dir in "$build"/vcpkg_installed/*/lib "$build"/vcpkg_installed/*/bin; do
+            [[ -d $dir ]] && search+=(--search "$dir")
+          done
+          if [[ $RUNNER_OS == macOS ]]; then search+=(--search "$(brew --prefix libomp)/lib"); fi
+          bash engine/package.sh --build "$build" --source o --platform ${{ matrix.platform }} \
+            --version ${{ steps.pin.outputs.version }} --out dist-engine --dotnet .dotnet-rt "${search[@]}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-${{ matrix.platform }}
+          path: |
+            dist-engine/*.tar.gz
+            dist-engine/*.zip
+            dist-engine/*.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+  verify:
+    # A fresh machine without the build tree: what a user gets.
+    name: Verify (${{ matrix.platform }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, platform: linux-x64}
+          - {os: macos-15, platform: macos-arm64}
+          - {os: windows-2025, platform: windows-x64}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-${{ matrix.platform }}
+          path: dist-engine
+      - name: Unpack
+        run: |
+          mkdir -p unpacked
+          cd dist-engine
+          for sum in *.sha256; do
+            if command -v sha256sum > /dev/null; then sha256sum -c "$sum"; else shasum -a 256 -c "$sum"; fi
+          done
+          for file in *.tar.gz *.zip; do
+            [[ -f $file ]] || continue
+            if [[ $file == *.zip ]]; then 7z x -o../unpacked "$file" > /dev/null; else tar -xzf "$file" -C ../unpacked; fi
+          done
+          cd ../unpacked
+          engine=$(pwd)/$(echo opendia-engine-*)
+          echo "ENGINE=$engine" >> "$GITHUB_ENV"
+          if [[ $RUNNER_OS == Windows ]]; then echo "ENGINE_WIN=$(cygpath -w "$engine")" >> "$GITHUB_ENV"; fi
+      - name: Run OpenDIA on a Thermo .raw file and a FASTA
+        run: bash engine/smoke.sh "$ENGINE"
+      - name: Install on PATH (Linux, macOS)
+        if: runner.os != 'Windows'
+        run: |
+          sh "$ENGINE/install.sh"
+          env -i HOME="$HOME" PATH="$HOME/.local/bin:/usr/bin:/bin" OpenDIA --help > help.txt 2>&1
+          grep -m 3 . help.txt
+      - name: Install on PATH (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & "$env:ENGINE_WIN\install.ps1"
+          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')
+          $help = OpenDIA --help 2>&1 | Out-String
+          if ($help -notmatch 'OpenDIA') { Write-Output $help; throw 'OpenDIA is not on PATH' }
+          Write-Output ($help -split "`n" | Select-Object -First 3)
+
+  release:
+    name: Attach to the release
+    needs: verify
+    if: github.event_name == 'release'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Upload the archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd assets
+          cat *.sha256 > SHA256SUMS-engine.txt
+          rm -f *.sha256
+          gh release upload "$RELEASE_TAG" ./* --clobber --repo "$GITHUB_REPOSITORY"

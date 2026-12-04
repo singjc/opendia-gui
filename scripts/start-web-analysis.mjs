@@ -2,13 +2,14 @@
 import {createLocalWorker} from './web-analysis-server.mjs';
 const options={};
 const names={'--engine':'engine','--data-root':'dataRoot','--output-root':'outputRoot','--port':'port'};
-let invalid=process.argv.length<=2;
+let invalid=false;
 for(let i=2;i<process.argv.length;i+=2){
   if(!names[process.argv[i]]||!process.argv[i+1]){invalid=true;break;}
   options[names[process.argv[i]]]=process.argv[i+1];
 }
-if(invalid || !options.engine){
-  console.error('Usage: node --experimental-strip-types scripts/start-web-analysis.mjs --engine /path/OpenDIA [--data-root /start/folder] [--output-root /default/results] [--port 8765]');
+if(invalid){
+  console.error('Usage: node --experimental-strip-types scripts/start-web-analysis.mjs [--engine /path/OpenDIA] [--data-root /start/folder] [--output-root /default/results] [--port 8765]');
+  console.error('Without --engine the installed OpenDIA (on PATH) is used; if there is none, the app offers to install it.');
   console.error('Files can be picked from anywhere on this computer. --data-root only sets where the file browser opens (default: your home folder).');
   console.error('--output-root is the default results folder (default: ~/OpenDIA-results); each analysis can still save elsewhere.');
   process.exitCode=2;

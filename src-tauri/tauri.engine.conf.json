@@ -1,0 +1,17 @@
+{
+  "bundle": {
+    "resources": {
+      "engine-bundle/": "opendia/"
+    },
+    "linux": {
+      "appimage": {
+        "bundleMediaFramework": true
+      }
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  }
+}

@@ -1,8 +1,36 @@
 /** Browser-to-localhost worker calls: same-origin session cookie, no manually entered token. */
 // Bump when the browser/worker upload contract changes; a stale worker must never
 // appear "connected" while silently rejecting newer input formats.
-export const LOCAL_WORKER_PROTOCOL = 31;
-export type LocalWorkerStatus = {connected:boolean; mode:string; engine:string; dataRoot:string; outputRoot:string; cpuCount?:number; scienceAvailable?:boolean; protocolVersion:number};
+export const LOCAL_WORKER_PROTOCOL = 32;
+/** Progress of downloading OpenDIA from the latest release (worker side: scripts/engine-install.mjs). */
+export type EngineInstallState = {state:'idle'|'working'|'done'|'failed'; phase?:'checking'|'downloading'|'unpacking'|'installing'; received?:number; total?:number; version?:string; folder?:string; message?:string};
+export type LocalWorkerStatus = {connected:boolean; mode:string; engine:string|null; engineInstalled?:boolean; engineVersion?:string|null; enginePlatform?:string|null; engineInstall?:EngineInstallState; dataRoot:string; outputRoot:string; cpuCount?:number; scienceAvailable?:boolean; protocolVersion:number};
+export type LatestEngine = {version:string; release:string; name:string; size:number; platform:string};
+
+const megabytes = (bytes:number) => `${Math.round(bytes/1024/1024)} MB`;
+/** What the install button offers, given the installed and the newest published version. */
+export function engineOffer(info:Pick<LocalWorkerStatus,'engineInstalled'|'engineVersion'>, latest:LatestEngine|null):{label:string; enabled:boolean} {
+  if (!info.engineInstalled) return {label: latest ? `Install OpenDIA ${latest.version}` : 'Install OpenDIA', enabled: true};
+  if (latest && info.engineVersion === latest.version) return {label: 'OpenDIA is up to date', enabled: false};
+  return {label: latest ? `Update to OpenDIA ${latest.version}` : 'Install the latest OpenDIA', enabled: true};
+}
+/** One line about an OpenDIA installation, for people who do not know what a release asset is. */
+export function engineInstallText(install:EngineInstallState|undefined):string {
+  if (!install || install.state === 'idle') return '';
+  if (install.state === 'failed') return `OpenDIA could not be installed: ${install.message || 'unknown error'}`;
+  const version = install.version ? ` ${install.version}` : '';
+  if (install.state === 'done') return [`OpenDIA${version} is installed and ready.`, install.message].filter(Boolean).join(' ');
+  switch (install.phase) {
+    case 'downloading': {
+      const total = install.total || 0, received = install.received || 0;
+      const amount = total ? ` ${Math.min(100, Math.floor(received / total * 100))}% (${megabytes(received)} of ${megabytes(total)})` : received ? ` ${megabytes(received)}` : '';
+      return `Downloading OpenDIA${version}…${amount}`;
+    }
+    case 'unpacking': return 'Unpacking OpenDIA…';
+    case 'installing': return 'Adding OpenDIA to your PATH…';
+    default: return 'Looking for the latest OpenDIA…';
+  }
+}
 
 /** Suggested OpenDIA threads: leave two logical CPUs for the system, or 0 (all) when the count is unknown. */
 export const suggestedThreads = (cpus: number | null | undefined): number =>
@@ -16,9 +44,10 @@ export function checkWorkerProtocol(info:LocalWorkerStatus):LocalWorkerStatus {
 /** Explain exactly why a localhost browser analysis cannot start. */
 export function browserRunBlocker(state:{
   connected:boolean; uploading:boolean; rawFiles:string[];
-  reference:string; previewError:string; outputDir?:string;
+  reference:string; previewError:string; outputDir?:string; engineInstalled?:boolean;
 }):string|null {
   if(!state.connected) return 'OpenDIA is not running on this computer.';
+  if(state.engineInstalled===false) return 'Install OpenDIA first (button under Analysis settings).';
   if(state.uploading) return 'Wait for the files to finish copying.';
   if(!state.rawFiles.length) return 'Add at least one DIA run.';
   if(!state.reference.trim()) return 'Choose a protein database (FASTA) or spectral library.';
@@ -53,6 +82,14 @@ async function request(token:string,path:string,body?:object):Promise<Response>{
 export async function connectWorker(token=''):Promise<LocalWorkerStatus>{
   if(token && !/^[0-9a-f]{48}$/.test(token))throw new Error('Invalid local worker session.');
   return checkWorkerProtocol((await (await request(token,'/api/local/status')).json()) as LocalWorkerStatus);
+}
+/** The newest OpenDIA engine published for this computer. */
+export async function latestEngineRelease():Promise<LatestEngine>{
+  return (await (await request('','/api/local/engine/latest')).json()) as LatestEngine;
+}
+/** Starts downloading and installing it; follow `engineInstall` in the worker status. */
+export async function installLatestEngine():Promise<void>{
+  await request('','/api/local/engine/install',{});
 }
 export async function startWorkerJob(token:string,config:object):Promise<string>{
   const result=await (await request(token,'/api/local/job',{config})).json() as {id:string};

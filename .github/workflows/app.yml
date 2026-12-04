@@ -1,0 +1,224 @@
+# Builds the OpenDIA desktop app for Linux (AppImage, .deb), macOS (Apple silicon .dmg) and
+# Windows (installer .exe) with the OpenDIA engine inside, checks that the engine in each
+# package runs, and attaches everything to the release.
+#
+# Release: publish a GitHub release tagged v<app version> (see RELEASING.md). The engine comes
+# from the release engine-v<version in engine/engine.json>, which must be published first.
+# Run it by hand to test a build: optionally name an "OpenDIA engine" workflow run whose
+# engine artifacts to use instead of a published engine release.
+name: OpenDIA app
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      engine_run:
+        description: Use the engine from this "OpenDIA engine" workflow run (run ID). Empty uses the engine release.
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: opendia-app-${{ github.event.release.tag_name || github.ref }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ github.event.release.tag_name }}
+  ENGINE_RUN: ${{ inputs.engine_run }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  build:
+    name: Build (${{ matrix.platform }})
+    if: github.event_name != 'release' || (startsWith(github.event.release.tag_name, 'v'))
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux-x64
+            bundles: appimage,deb
+          - os: macos-15
+            platform: macos-arm64
+            bundles: app,dmg
+          - os: windows-2025
+            platform: windows-x64
+            bundles: nsis
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Check the version
+        run: |
+          node scripts/version.mjs
+          if [[ -n "$RELEASE_TAG" ]]; then node scripts/version.mjs check "$RELEASE_TAG"; fi
+
+      - name: Fetch the engine
+        run: |
+          mkdir -p engine-download
+          if [[ -n "$ENGINE_RUN" ]]; then
+            gh run download "$ENGINE_RUN" --repo "$GITHUB_REPOSITORY" --name "engine-${{ matrix.platform }}" --dir engine-download
+          else
+            tag="engine-v$(node -p "require('./engine/engine.json').version")"
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir engine-download \
+              --pattern "opendia-engine-*-${{ matrix.platform }}.*" || {
+              echo "::error::No engine release $tag with a ${{ matrix.platform }} package. Publish the engine release first (RELEASING.md)."
+              exit 1
+            }
+          fi
+          cd engine-download
+          rm -f *.sha256
+          for file in *; do
+            if [[ $file == *.zip ]]; then 7z x "$file" > /dev/null; else tar -xzf "$file"; fi
+          done
+          cd ..
+          rm -rf src-tauri/engine-bundle
+          mv engine-download/opendia-engine-*-${{ matrix.platform }} src-tauri/engine-bundle
+          cat src-tauri/engine-bundle/engine.json
+
+      - name: Install system libraries (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf xvfb
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Test
+        # The tests drive fake OpenDIA shell scripts, so they run on Linux; the package checks below
+        # cover macOS and Windows.
+        if: runner.os == 'Linux'
+        env:
+          NODE_OPTIONS: --experimental-sqlite
+        run: |
+          npm ci
+          npm test
+
+      - name: Install packages
+        if: runner.os != 'Linux'
+        run: npm ci
+
+      - name: Build the app
+        env:
+          SECRET_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          SECRET_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          SECRET_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          SECRET_APPLE_ID: ${{ secrets.APPLE_ID }}
+          SECRET_APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          SECRET_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          extra=()
+          if [[ $RUNNER_OS == macOS ]]; then
+            if [[ -n "$SECRET_APPLE_SIGNING_IDENTITY" ]]; then
+              # Developer ID signing and notarization when the repository has the Apple secrets.
+              export APPLE_CERTIFICATE=$SECRET_APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD=$SECRET_APPLE_CERTIFICATE_PASSWORD
+              export APPLE_SIGNING_IDENTITY=$SECRET_APPLE_SIGNING_IDENTITY
+              if [[ -n "$SECRET_APPLE_ID" ]]; then
+                export APPLE_ID=$SECRET_APPLE_ID APPLE_PASSWORD=$SECRET_APPLE_PASSWORD APPLE_TEAM_ID=$SECRET_APPLE_TEAM_ID
+              fi
+            else
+              # Ad-hoc signature: Apple silicon runs nothing unsigned.
+              extra=(--config '{"bundle":{"macOS":{"signingIdentity":"-"}}}')
+            fi
+          fi
+          npm run tauri -- build --bundles ${{ matrix.bundles }} --config src-tauri/tauri.engine.conf.json "${extra[@]}"
+
+      - name: Collect the packages
+        run: |
+          mkdir -p dist-app
+          bundle=src-tauri/target/release/bundle
+          case $RUNNER_OS in
+            Linux) cp "$bundle"/appimage/*.AppImage "$bundle"/deb/*.deb dist-app/ ;;
+            macOS) cp "$bundle"/dmg/*.dmg dist-app/ ;;
+            Windows) cp "$bundle"/nsis/*-setup.exe dist-app/ ;;
+          esac
+          ls -la dist-app
+
+      # ------------------------------------------------- the engine inside each package runs
+      - name: Check the AppImage and .deb (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p check && cd check
+          appimage=$(ls ../dist-app/*.AppImage)
+          chmod +x "$appimage"
+          "$appimage" --appimage-extract > /dev/null
+          engine=$(find squashfs-root -type f -path '*/opendia/bin/OpenDIA' | head -n 1)
+          [[ -n $engine ]] || { echo "No engine in the AppImage"; exit 1; }
+          bash ../engine/smoke.sh "$(dirname "$(dirname "$engine")")"
+          # The window must come up and stay up (a missing library ends it at once).
+          set +e; xvfb-run -a timeout 20 squashfs-root/AppRun; code=$?; set -e
+          [[ $code == 124 ]] || { echo "The app exited with $code instead of running"; exit 1; }
+          dpkg-deb -x ../dist-app/*.deb deb
+          [[ -n $(find deb -type f -path '*/opendia/bin/OpenDIA') ]] || { echo "No engine in the .deb"; exit 1; }
+
+      - name: Check the app (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          app=$(ls -d src-tauri/target/release/bundle/macos/*.app)
+          codesign --verify --deep --strict --verbose=2 "$app"
+          bash engine/smoke.sh "$app/Contents/Resources/opendia"
+
+      - name: Check the installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist-app\*-setup.exe | Select-Object -First 1
+          Start-Process -Wait -FilePath $setup.FullName -ArgumentList '/S', '/D=C:\OpenDIA-check'
+          if (-not (Test-Path 'C:\OpenDIA-check\opendia\bin\OpenDIA.exe')) {
+            Get-ChildItem -Recurse C:\OpenDIA-check -Depth 2 | Select-Object FullName
+            throw 'No engine in the installed app'
+          }
+
+      - name: Check the installed engine (Windows)
+        if: runner.os == 'Windows'
+        run: bash engine/smoke.sh /c/OpenDIA-check/opendia
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-${{ matrix.platform }}
+          path: dist-app/*
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Attach to the release
+    needs: build
+    if: github.event_name == 'release'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Add the engine packages
+        run: |
+          # The release then holds everything: the web version's "Install OpenDIA" downloads the
+          # engine from the latest release.
+          tag="engine-v$(node -p "require('./engine/engine.json').version")"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir assets --pattern 'opendia-engine-*'
+          rm -f assets/*.sha256 assets/SHA256SUMS*
+      - name: Upload
+        run: |
+          cd assets
+          if command -v sha256sum > /dev/null; then sha256sum * > SHA256SUMS.txt; fi
+          gh release upload "$RELEASE_TAG" ./* --clobber --repo "$GITHUB_REPOSITORY"

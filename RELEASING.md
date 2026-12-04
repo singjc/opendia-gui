@@ -1,0 +1,77 @@
+# Releasing OpenDIA
+
+There are two kinds of release, each started by publishing a GitHub release:
+
+| Release tag | What CI builds | Workflow | Time |
+|---|---|---|---|
+| `engine-v<x.y.z>` | The OpenDIA engine (OpenMS OpenDIA with PeptDeep/ONNX prediction, Thermo `.raw`, Bruker `.d`, SCIEX `.wiff`) for Linux x64, macOS Apple silicon and Windows x64 | `.github/workflows/engine.yml` | hours the first time, then about 1 h (cached) |
+| `v<x.y.z>` | The desktop app with the engine inside: Linux AppImage and `.deb`, macOS `.dmg`, Windows installer `.exe` | `.github/workflows/app.yml` | about 30 min |
+
+The engine changes rarely (a new OpenMS revision); the app can be released as often as needed and
+reuses the engine named in `engine/engine.json`.
+
+## Versions
+
+- App version: `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`
+  (and `Cargo.lock`). Change them together with `node scripts/version.mjs app <x.y.z>`.
+- Engine version and the OpenMS revision it is built from: `engine/engine.json`. Change them with
+  `node scripts/version.mjs engine <x.y.z> --openms-ref <commit>`.
+- `node scripts/version.mjs` shows both; `node scripts/version.mjs check <tag>` is what CI runs to
+  refuse a release whose tag does not match the files.
+
+Use [semantic versions](https://semver.org): increase the patch number for fixes, the minor number
+for new features. Pre-release tags (`v0.3.0-rc.1`) are fine; mark such GitHub releases as
+pre-releases so the web version's **Install OpenDIA** button ignores them.
+
+## Release a new engine
+
+1. Pick the OpenMS commit (normally the head of `develop`) and set it:
+   `node scripts/version.mjs engine 0.2.0 --openms-ref <commit>`
+2. Optional but recommended: commit, push, then run **Actions > OpenDIA engine > Run workflow**.
+   It builds and checks all three platforms without publishing anything.
+3. Commit and push the change, then publish a release:
+   `gh release create engine-v0.2.0 --title "OpenDIA engine 0.2.0" --notes "OpenMS <commit>"`
+4. CI builds each platform, runs the engine on a small Thermo `.raw` file and a FASTA on a clean
+   machine (checks .NET/Thermo and ONNX prediction), installs it on PATH, and attaches
+   `opendia-engine-0.2.0-<platform>.tar.gz|zip` and `SHA256SUMS-engine.txt` to the release.
+
+If the first build hits the 6-hour limit while building the OpenMS dependencies, re-run the failed
+jobs: the dependencies built so far are cached.
+
+## Release the app
+
+1. `node scripts/version.mjs app 0.2.0`, commit, push.
+2. Optional: **Actions > OpenDIA app > Run workflow**. Leave the field empty to use the engine
+   release from `engine/engine.json`, or enter the run ID of an **OpenDIA engine** run to test an
+   engine that is not released yet.
+3. Publish the release: `gh release create v0.2.0 --title "OpenDIA 0.2.0" --generate-notes`
+4. CI builds the three packages with the engine inside, checks that the engine in each package runs
+   (and that the Linux app window starts), then attaches the packages, the engine archives and
+   `SHA256SUMS.txt` to the release.
+
+## What users download
+
+- Desktop: the AppImage/`.deb`, `.dmg` or `-setup.exe` from the latest release. Nothing else to install.
+- Web version (`npm run web:local`): without an installed OpenDIA, **Analysis > Install OpenDIA**
+  downloads the engine for the computer from the latest release, checks its SHA-256, unpacks it
+  (`~/.local/share/opendia`, or `%LOCALAPPDATA%\OpenDIA` on Windows) and runs its installer, which
+  puts `OpenDIA` on the PATH. While the repository is private the worker needs a token:
+  `GITHUB_TOKEN=$(gh auth token) npm run web:local`.
+- Command line only: download `opendia-engine-<version>-<platform>` from a release, unpack it
+  anywhere and run `install.sh` (Linux, macOS) or `install.ps1` (Windows).
+
+## Signing
+
+- macOS: without Apple credentials the app is signed ad hoc. macOS then says the downloaded app
+  "is damaged"; users run `xattr -dr com.apple.quarantine /Applications/OpenDIA.app` once. To sign
+  and notarize, add the repository secrets `APPLE_CERTIFICATE` (base64 `.p12`),
+  `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`
+  (app-specific password) and `APPLE_TEAM_ID`; the app workflow uses them automatically.
+- Windows: the installer is unsigned, so SmartScreen asks for confirmation ("More info > Run anyway").
+
+## Supported systems
+
+- Linux x64 with glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40 and later); the engine is
+  built on Ubuntu 24.04.
+- macOS 15 or newer on Apple silicon.
+- Windows 10/11 x64.

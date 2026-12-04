@@ -53,6 +53,13 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
+        .setup(|app| {
+            use tauri::Manager;
+            if let Ok(dir) = app.path().resource_dir() {
+                let _ = runner::RESOURCE_DIR.set(dir);
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             start_analysis,
             cancel_analysis,

@@ -15,3 +15,6 @@ src-tauri/binaries/
 
 # Generated WebAssembly numerical-pilot artifacts (build locally, never stage)
 public/opendia-wasm-extraction/
+
+# Engine staged for the desktop bundle by CI (see .github/workflows/app.yml)
+src-tauri/engine-bundle/

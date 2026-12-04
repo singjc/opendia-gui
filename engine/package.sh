@@ -64,17 +64,30 @@ case "$platform" in
     # executable and ad-hoc signs them (Apple silicon refuses unsigned code).
     args=(-cd -of -b -x "$stage/bin/$exe" -d "$stage/lib" -p @executable_path/../lib/ -s "$build/lib")
     for dir in ${search[@]+"${search[@]}"}; do args+=(-s "$dir"); done
-    dylibbundler "${args[@]}"
+    # dylibbundler asks on stdin for libraries it cannot find; answer "quit" so CI fails instead of hanging.
+    dylibbundler "${args[@]}" < <(yes quit)
     for file in "$stage/bin/$exe" "$stage"/lib/*; do codesign --force --sign - "$file"; done
+    # Every non-system library must now come from the package itself.
+    if otool -L "$stage/bin/$exe" "$stage"/lib/* | grep -E '^[[:space:]]+/' | grep -vE '^[[:space:]]+/(usr/lib|System)/'; then
+      echo "Libraries outside the package" >&2; exit 1
+    fi
     ;;
   windows-*)
     # Windows loads DLLs from the executable's folder.
     find "$build/bin" -maxdepth 1 -name '*.dll' -exec cp {} "$stage/bin/" \;
     for dir in ${search[@]+"${search[@]}"}; do
-      [[ -d "$dir" ]] && find "$dir" -maxdepth 1 -name '*.dll' -exec cp {} "$stage/bin/" \;
+      if [[ -d "$dir" ]]; then find "$dir" -maxdepth 1 -name '*.dll' -exec cp {} "$stage/bin/" \; ; fi
     done
     nethost=$(find "$build" -name nethost.dll -type f -print -quit)
     if [[ -n "$nethost" ]]; then cp "$nethost" "$stage/bin/"; fi
+    # The Visual C++ runtime and OpenMP (vcomp140.dll): not every Windows has the redistributable.
+    if [[ -n "${VCToolsRedistDir:-}" ]]; then
+      redist=$(cygpath -u "$VCToolsRedistDir" 2>/dev/null || echo "$VCToolsRedistDir")
+      for dir in "$redist"/x64/Microsoft.VC*.CRT "$redist"/x64/Microsoft.VC*.OpenMP; do
+        if [[ -d "$dir" ]]; then cp "$dir"/*.dll "$stage/bin/"; fi
+      done
+    fi
+    [[ -f "$stage/bin/vcomp140.dll" ]] || echo "WARNING: no vcomp140.dll; users without the Visual C++ runtime cannot start OpenDIA." >&2
     rmdir "$stage/lib"
     ;;
 esac
@@ -100,6 +113,9 @@ fi
 if [[ -n "$dotnet" ]]; then
   cp -R "$dotnet" "$stage/dotnet"
   rm -rf "$stage/dotnet/sdk" "$stage/dotnet/packs" "$stage/dotnet/templates" "$stage/dotnet/sdk-manifests"
+  # Optional LTTng tracing hook: it links liblttng-ust, which few systems have, and makes
+  # AppImage tooling (linuxdeploy) fail. .NET skips it when it is absent.
+  find "$stage/dotnet" -name 'libcoreclrtraceptprovider.so' -delete
 fi
 
 # ---- launchers, installers, licences, version --------------------------------

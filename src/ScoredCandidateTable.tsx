@@ -18,11 +18,11 @@ const empty=():Filters=>({search:'',run:'',peptide:'',featureId:'',precursorId:'
   charge:{min:'',max:''},score:{min:'',max:''},q:{min:'',max:''},rt:{min:'',max:''},
   left:{min:'',max:''},right:{min:'',max:''}});
 const HEADERS:{key:ScoredSortColumn;title:string}[]=[
-  {key:'run',title:'filename'},{key:'feature_id',title:'feature_id'},
-  {key:'precursor_id',title:'precursor_id'},{key:'peptide',title:'FullPeptideName'},
-  {key:'charge',title:'Charge'},{key:'decoy',title:'decoy'},
-  {key:'score',title:'d_score'},{key:'q',title:'m_score (MS2 q)'},
-  {key:'rt',title:'RT'},{key:'left',title:'leftWidth'},{key:'right',title:'rightWidth'},
+  {key:'run',title:'Run'},{key:'feature_id',title:'Feature ID'},
+  {key:'precursor_id',title:'Precursor ID'},{key:'peptide',title:'Peptide'},
+  {key:'charge',title:'Charge'},{key:'decoy',title:'Type'},
+  {key:'score',title:'Score'},{key:'q',title:'q-value'},
+  {key:'rt',title:'RT (s)'},{key:'left',title:'Peak start (s)'},{key:'right',title:'Peak end (s)'},
 ];
 const number=(v:string):number|undefined=>v.trim()&&Number.isFinite(Number(v))?Number(v):undefined;
 const exact=(v:string):string|undefined=>v.trim()||undefined;
@@ -104,12 +104,12 @@ export default function ScoredCandidateTable({path,root,scienceAvailable=false}:
     if(key==='decoy')return <select aria-label={`Filter ${title}`} value={filters.label} onChange={e=>update('label',e.target.value as Filters['label'])}><option value="all">All</option><option value="target">Target</option><option value="decoy">Decoy</option></select>;
     if(key==='charge'||key==='score'||key==='q'||key==='rt'||key==='left'||key==='right')return range(key,title);
     const field=key==='feature_id'?'featureId':key==='precursor_id'?'precursorId':key;
-    return <input type="search" aria-label={`Filter ${title}`} placeholder={key==='feature_id'||key==='precursor_id'?'Exact ID':'Filter / [empty]'} value={filters[field]} onChange={e=>update(field,e.target.value)}/>;
+    return <input type="search" aria-label={`Filter ${title}`} placeholder={key==='feature_id'||key==='precursor_id'?'Exact ID':'Filter'} value={filters[field]} onChange={e=>update(field,e.target.value)}/>;
   };
   return <div className="scored-explorer">
     <section className="work-card results-table-card" data-tour="results-table">
-      <div className="results-table-header"><div><h2>All scored rank-1 candidates</h2><p>{fmt(total)} matching target and decoy candidates · complete native source</p></div><label className="results-search"><Search size={16}/><input type="search" value={filters.search} onChange={e=>update('search',e.target.value)} placeholder="Find peptide or run…" aria-label="Search scored candidates"/></label></div>
-      <div className="results-filters"><button type="button" className="button secondary small-btn" onClick={()=>{setFilters(empty());setSort('q_asc');resetPosition();}}>Clear filters</button><span className="muted small">Filter beneath each column · click a header to sort</span></div>
+      <div className="results-table-header"><div><h2>All candidates</h2><p>{fmt(total)} targets and decoys, before FDR filtering</p></div><label className="results-search"><Search size={16}/><input type="search" value={filters.search} onChange={e=>update('search',e.target.value)} placeholder="Find peptide or run…" aria-label="Search scored candidates"/></label></div>
+      <div className="results-filters"><button type="button" className="button secondary small-btn" onClick={()=>{setFilters(empty());setSort('q_asc');resetPosition();}}>Clear filters</button><span className="muted small">Filter under each column · click a header to sort · click a row to see its chromatograms</span></div>
       {error&&<p role="alert" className="alert amber">{error}</p>}
       <div ref={scrollRef} className="results-table-scroll scored-table-scroll" onScroll={e=>onVirtualScroll(e.currentTarget.scrollTop)}>
         <table className="results-table scored-table"><thead><tr>{HEADERS.map(h=><th key={h.key} aria-sort={sort===`${h.key}_asc`?'ascending':sort===`${h.key}_desc`?'descending':'none'}><button type="button" className="results-sort-button" onClick={()=>orderBy(h.key)} title={`Sort ${h.title}`}>
@@ -119,16 +119,15 @@ export default function ScoredCandidateTable({path,root,scienceAvailable=false}:
           {shown.map((row,i)=><tr key={`${row.runId}:${row.featureId}:${above+i}`} tabIndex={0} aria-selected={selected?.runId===row.runId&&selected?.featureId===row.featureId} onClick={()=>setSelected(row)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setSelected(row);}}} className={selected?.runId===row.runId&&selected?.featureId===row.featureId?'selected':''}>
             <td title={`${row.run} · run ID: ${row.runId}`}>{row.run}</td><td>{row.featureId}</td><td>{row.precursorId}</td><td title={row.peptide??'No library modified sequence'}>{row.peptide||'—'}</td><td>{row.charge??'—'}</td><td>{row.decoy?'Decoy':'Target'}</td><td>{display(row.score)}</td><td>{display(row.qValue)}</td><td>{display(row.rt)}</td><td>{display(row.rtLeft)}</td><td>{display(row.rtRight)}</td>
           </tr>)}
-          {pending&&<tr className="results-window-placeholder"><td colSpan={HEADERS.length} style={{height:pendingRows*ROW_HEIGHT}} role="status">Loading scored feature rows…</td></tr>}
+          {pending&&<tr className="results-window-placeholder"><td colSpan={HEADERS.length} style={{height:pendingRows*ROW_HEIGHT}} role="status">Loading rows…</td></tr>}
           {below>0&&<tr className="results-virtual-spacer" aria-hidden="true"><td colSpan={HEADERS.length} style={{height:below*ROW_HEIGHT}}/></tr>}
         </tbody></table>
-        {loading&&!pending&&<p role="status" className="scored-window-status">Fetching more scored rows…</p>}
-        {!loading&&total===0&&<p className="results-no-matches">No matching scored candidates.</p>}
+        {loading&&!pending&&<p role="status" className="scored-window-status">Loading more rows…</p>}
+        {!loading&&total===0&&<p className="results-no-matches">No matching candidates.</p>}
       </div>
-      <p className="muted small results-scroll-note">Scroll to browse {fmt(total)} scored rows. Native queries filter and sort all candidates before displaying at most {WINDOW} rows. Feature and precursor IDs remain exact decimal strings.</p>
-      {selected&&<div className="results-detail"><div><h3>Selected scored candidate</h3><button className="text-button" type="button" onClick={()=>setSelected(null)}>Close detail</button></div><p>Rank {selected.rank} · {selected.decoy?'Decoy':'Target'} · {selected.qValue===null?'No stored MS2 q-value':`Stored MS2 q-value ${selected.qValue}`}. Scored candidates are not automatically accepted identifications.</p></div>}
+      {selected&&<div className="results-detail"><div><h3>Selected candidate</h3><button className="text-button" type="button" onClick={()=>setSelected(null)}>Close detail</button></div><p>{selected.decoy?'Decoy':'Target'} · {selected.qValue===null?'no q-value':`q-value ${selected.qValue}`}{selected.qValue!==null&&selected.qValue>0.01?' (above 1% FDR)':''}</p></div>}
     </section>
     {selectedCells&&<LinkedTraceDock root={root} columns={SCORED_TRACE_COLUMNS} cells={selectedCells} enabled={!!root} scienceAvailable={scienceAvailable} scoringPath={path}/>}
-    {!root&&<p className="muted small">Select the matching OpenDIA output directory to link saved XIC/XIM.</p>}
+    {!root&&<p className="muted small">Open the results folder to see chromatograms.</p>}
   </div>;
 }

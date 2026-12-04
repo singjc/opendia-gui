@@ -17,6 +17,6 @@ test('Analysis owns file selection; inspect opens Raw Data with same exact path'
   assert.match(raw,/if\(epoch===requestEpoch.current\)\{setSpectrum\(result\)/);
   assert.doesNotMatch(raw,/WorkerPathPicker|showPicker|Select an indexed \.mzML file for this preview/);
   assert.match(raw,/Choose Analysis input for raw inspection/);
-  assert.match(raw,/Native preview not available for this input/);
+  assert.match(raw,/The preview only reads mzML files/);
   assert.match(raw,/isIndexedMzML\(path\)/);
 });

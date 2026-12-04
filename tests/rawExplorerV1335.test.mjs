@@ -45,8 +45,7 @@ test('raw explorer stays separate from scored Results and reports sampled peak-m
   const frontend=readFileSync('src/RawDataExplorer.tsx','utf8');
   const viewer=readFileSync('src/ChromatogramViewer.tsx','utf8');
   const native=readFileSync('native/raw-explorer/main.cpp','utf8');
-  assert.match(frontend,/sampled MS1 scans/);
-  assert.match(frontend,/not<\/strong> a complete peak map|sampled MS1 scans/);
+  assert.match(frontend,/a sample of \{overview\.sampledMs1/);
   assert.match(viewer,/Previously extracted chromatograms/);
   assert.match(native,/OnDiscMSExperiment/);
   assert.match(native,/const std::size_t sampleCount=std::min\(ms1.size\(\),std::size_t\(320\)\)/);

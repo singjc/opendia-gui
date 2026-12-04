@@ -10,7 +10,7 @@ test('raw explorer uses measured isolation windows and original scan IDs with no
   assert.match(native,/precursor\.getIsolationWindowUpperOffset\(\)/);
   assert.match(native,/\"isolationEvents/); // JSON response key emitted by native metadata reader
   assert.match(native,/retained=std::min\(isolationEventCount,groups\*perGroup\)/);
-  assert.match(explorer,/full-run view is explicitly sampled/);
+  assert.match(explorer,/a sample of \{overview\.sampledMs1/);
   assert.ok(explorer.includes("if(!busy&&!schemeBusy)void loadScan"));
   assert.match(plot,/addEventListener\('wheel',onWheel,\{passive:false\}\)/);
   assert.match(plot,/if\(event.cancelable\)event.preventDefault\(\)/);

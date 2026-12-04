@@ -67,6 +67,6 @@ test('raw charts reserve space for axis titles and tick labels at split-panel wi
   assert.match(scheme,/y=\{h-57\}/);
   assert.match(scheme,/y=\{h-22\}/);
   assert.match(scheme,/\(x-frame\.left\)\/schemeWidth/);
-  assert.match(ui,/Average cycle time \(MS1-based\)/);
+  assert.match(ui,/Cycle time<\/span>/);
   assert.doesNotMatch(ui,/MS1→MS2 groups \(cycle proxy\)/);
 });

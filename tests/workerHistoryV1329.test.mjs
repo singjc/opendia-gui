@@ -65,7 +65,7 @@ console.log('Finished successfully');
 
 test('source contracts: filename display is basename-only but the selected raw field remains untouched',()=>{
   const source=readFileSync('src/ResultsExplorer.tsx','utf8');
-  assert.match(source,/displayRunBasename\(cell\):cell/);
+  assert.match(source,/displayRunBasename\(cell\):formatCell\(/);
   assert.match(source,/title=\{cell\}/);
   assert.match(source,/cells=\{selected\}/);
   const app=readFileSync('src/App.tsx','utf8');

@@ -103,43 +103,42 @@ export default function RawDataExplorer({workerConnected,rawFiles=[],inspectionR
   }
   return <>
     <section className="work-card raw-explorer-card" data-tour="raw-explorer">
-      <h2>Pre-analysis raw-data inspection</h2>
-      <p className="muted small">Inspect data selected in Analysis without starting an OpenDIA run. The native inspection reader handles indexed mzML, including gzip-compressed indexed mzML staged into the worker's private disk cache. Thermo RAW and Bruker preview require additional bounded native vendor readers.</p>
-      {!available&&<p className="web-preview-banner" role="status">This first read-only raw viewer requires the integrated localhost worker and its OpenMS Raw Explorer binary. Desktop support and vendor RAW readers are follow-up milestones; the saved-trace viewer remains available below.</p>}
-      {available&&!rawAvailable&&<p className="web-preview-banner" role="status">Native OpenMS Raw Explorer is not installed next to the selected OpenDIA executable. Build <code>native/raw-explorer</code> as described in the local browser guide, then restart the worker.</p>}
-      <div className="raw-explorer-row" data-tour="raw-input"><label className="raw-explorer-grow">DIA input selected in Analysis
+      <h2>Check your data before analysing it</h2>
+      <p className="muted small">Look at the spectra and the DIA window scheme of a run. This preview reads mzML files.</p>
+      {!available&&<p className="web-preview-banner" role="status">The data preview needs OpenDIA running on this computer.</p>}
+      {available&&!rawAvailable&&<p className="web-preview-banner" role="status">The data preview is not installed with this copy of OpenDIA.</p>}
+      <div className="raw-explorer-row" data-tour="raw-input"><label className="raw-explorer-grow">Run
         <select aria-label="Choose Analysis input for raw inspection" value={rawFiles.includes(path)?path:''} onChange={e=>{requestEpoch.current++;schemeEpoch.current++;setPath(e.target.value);setOverview(null);setSpectrum(null);setScheme(null);setSchemeError('');setSchemeBusy(false);setError('');setBusy(false);}} disabled={!rawFiles.length}>
-          {!rawFiles.length&&<option value="">No DIA files selected</option>}
+          {!rawFiles.length&&<option value="">No runs added yet</option>}
           {rawFiles.map(file=><option key={file} value={file}>{file.split(/[\\/]/).pop()||file}</option>)}
         </select></label>
-        <button type="button" className="button secondary" disabled={!onConfigureInputs} onClick={onConfigureInputs}><ArrowRight size={15}/> {rawFiles.length?'Manage Analysis inputs':'Choose inputs in Analysis'}</button>
-        <button type="button" className="button primary" disabled={!available||!rawAvailable||busy||!isIndexedMzML(path)} onClick={()=>void inspect()}><Search size={15}/>{busy?'Reading / preparing…':'Inspect data'}</button></div>
-      {path&&!isIndexedMzML(path)&&<p className="web-preview-banner" role="status"><strong>Native preview not available for this input.</strong> Thermo .raw and Bruker .d are supported for OpenDIA analysis only when the installed vendor-enabled engine can read them. This preview currently requires indexed mzML. Vendor inputs are not converted automatically or loaded into browser memory.</p>}
-      {!rawFiles.length&&<p className="muted small">Select your acquisition files once in Analysis, then use the Inspect action in its input table to open this workspace.</p>}
+        <button type="button" className="button secondary" disabled={!onConfigureInputs} onClick={onConfigureInputs}><ArrowRight size={15}/> {rawFiles.length?'Add or remove runs':'Add runs'}</button>
+        <button type="button" className="button primary" disabled={!available||!rawAvailable||busy||!isIndexedMzML(path)} onClick={()=>void inspect()}><Search size={15}/>{busy?'Loading…':'Show data'}</button></div>
+      {path&&!isIndexedMzML(path)&&<p className="web-preview-banner" role="status">The preview only reads mzML files. This run can still be analysed.</p>}
+      {!rawFiles.length&&<p className="muted small">Add runs on the Analysis tab first.</p>}
       {error&&<p className="inline-error" role="alert">{error}</p>}
       {overview&&<>
         <div className="raw-explorer-metrics" data-tour="raw-metrics">
           <span><strong>{overview.totalSpectra.toLocaleString()}</strong>Total spectra</span>
           <span><strong>{overview.ms1Spectra.toLocaleString()}</strong>MS1 spectra</span>
           <span><strong>{overview.ms2Spectra.toLocaleString()}</strong>MS2 spectra</span>
-          <span><strong>{axis(overview.rtEnd-overview.rtStart)} s</strong>Acquisition duration</span>
-          <span title={`Mean time between consecutive MS1 scans with intervening MS2 scans, from ${overview.ms1CycleIntervals??0} valid intervals. MS1-anchored estimate, not vendor-defined acquisition-cycle metadata.`}><strong>{typeof overview.averageMs1CycleTime==='number' && Number.isFinite(overview.averageMs1CycleTime)?`${axis(overview.averageMs1CycleTime)} s`:'—'}</strong>Average cycle time (MS1-based)</span>
-          <span title="Unique pairs of recorded isolation lower/upper bounds, without tolerance grouping"><strong>{overview.distinctIsolationWindows===undefined?'—':`${overview.distinctWindowsExact===false?'≥':''}${overview.distinctIsolationWindows.toLocaleString()}`}</strong>Distinct recorded windows</span>
+          <span><strong>{axis(overview.rtEnd-overview.rtStart)} s</strong>Run length</span>
+          <span title="Average time between MS1 scans"><strong>{typeof overview.averageMs1CycleTime==='number' && Number.isFinite(overview.averageMs1CycleTime)?`${axis(overview.averageMs1CycleTime)} s`:'—'}</strong>Cycle time</span>
+          <span title="Number of different isolation windows"><strong>{overview.distinctIsolationWindows===undefined?'—':`${overview.distinctWindowsExact===false?'≥':''}${overview.distinctIsolationWindows.toLocaleString()}`}</strong>DIA windows</span>
         </div>
-        <div className="raw-plot-heading"><h3>Acquisition overview · MS1 precursor signal and isolation scheme</h3></div>
-        <p className="muted small">MS1 contains measured prominent m/z peaks from {overview.sampledMs1.toLocaleString()} sampled MS1 scans ({overview.ms1Spectra.toLocaleString()} total). The scheme shows <strong>recorded MS2 precursor isolation bounds</strong>. Selected and nearby groups are queried without sampling; the full-run view is explicitly sampled. Rectangle width indicates temporal order, not MS2 isolation duration.</p>
+        <div className="raw-plot-heading"><h3>Precursor signal (MS1) and DIA windows</h3></div>
+        <p className="muted small">Left: the strongest MS1 peaks over time (a sample of {overview.sampledMs1.toLocaleString()} of {overview.ms1Spectra.toLocaleString()} scans). Right: which m/z window each MS2 scan isolated. Click either plot to open that scan's spectrum.</p>
         <div className="raw-map-grid">
           <RawPeakMap key={`${path}-ms1`} kind="ms1" points={overview.mapPoints} rtStart={overview.rtStart} rtEnd={overview.rtEnd} selectedScan={spectrum?.scanIndex} selectedIsolation={selectedIsolation} onSelectScan={id=>{if(!busy&&!schemeBusy)void loadScan(String(id));}}/>
           <AcquisitionScheme mode={schemeMode} onMode={changeSchemeMode} scheme={scheme} sampled={overview.isolationEvents||[]} rtStart={overview.rtStart} rtEnd={overview.rtEnd} selectedScan={selectedIsolation?.scanIndex} busy={schemeBusy} error={schemeError} onSelectScan={id=>{if(!busy&&!schemeBusy)void loadScan(String(id),schemeMode==='full');}} onNavigate={navigateScheme}/>
         </div>
-        <p className="muted small">Groups are defined by successive MS1 scans, not definitive vendor acquisition cycles. Missing isolation offsets remain unavailable. The scheme is in precursor m/z; MS2 fragment peaks are shown separately below.</p>
-        <details className="raw-fragment-details"><summary>MS2 measured fragment peak map · {overview.sampledMs2?.toLocaleString()||0} sampled scans</summary>
+        <details className="raw-fragment-details"><summary>Fragment signal (MS2) · {overview.sampledMs2?.toLocaleString()||0} sampled scans</summary>
           <RawPeakMap key={`${path}-ms2`} kind="ms2" points={overview.ms2MapPoints||[]} rtStart={overview.rtStart} rtEnd={overview.rtEnd} selectedScan={spectrum?.scanIndex} onSelectScan={id=>{if(!busy&&!schemeBusy)void loadScan(String(id));}}/>
-          <p className="muted small">Measured fragment m/z from sampled MS2 scans; not precursor isolation-window geometry.</p>
+          <p className="muted small">The strongest fragment peaks over time.</p>
         </details>
-        <div className="raw-explorer-row"><label>Zero-based scan index<input type="number" min="0" max={Math.max(0,overview.totalSpectra-1)} step="1" value={scan} onChange={e=>setScan(e.target.value)} /></label>
-          <button className="button secondary" disabled={busy} onClick={()=>void loadScan()}>View MS1/MS2 spectrum</button>
-          <span className="muted small">Any scan in this file, including MS2.</span></div>
+        <div className="raw-explorer-row"><label>Scan number<input type="number" min="0" max={Math.max(0,overview.totalSpectra-1)} step="1" value={scan} onChange={e=>setScan(e.target.value)} /></label>
+          <button className="button secondary" disabled={busy} onClick={()=>void loadScan()}>Show spectrum</button>
+          <span className="muted small">Scans are numbered from 0.</span></div>
       </>}
       {spectrum&&<section className="raw-spectrum" data-tour="raw-spectrum">
         <h3>Measured spectrum · scan {spectrum.scanIndex} (MS{spectrum.msLevel})</h3>

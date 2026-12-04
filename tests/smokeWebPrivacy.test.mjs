@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {hasResultsPrivacyNotice, hasResultsScoringLimitation} from '../scripts/smoke-web-privacy.mjs';
 
 // Captured from the rendered Results snapshot of a real Chromium run.
-const actualBanner = `Browser Results: Local TSV selections stay in your browser; completed job TSV/matrix artifacts are read from the same-machine worker on request. No data is uploaded to a public server.`;
+const actualBanner = `Your results stay on this computer. Nothing is uploaded.`;
 const doc = (texts) => ({querySelectorAll: selector => {
   assert.equal(selector, '.web-preview-banner[role="status"]');
   return texts.map(text => ({textContent:text}));
@@ -22,9 +22,8 @@ test('real Results privacy status banner passes the exact CDP predicate', () => 
 test('privacy status check fails closed for incomplete or misleading notices', () => {
   assert.equal(hasResultsPrivacyNotice(doc([])), false);
   for (const missing of [
-    'local tsv selections stay in your browser',
-    'no data is uploaded to a public server',
-    'completed job tsv/matrix artifacts',
+    'your results stay on this computer',
+    'nothing is uploaded',
   ]) {
     const incomplete = actualBanner.replace(new RegExp(missing, 'i'), '');
     assert.equal(hasResultsPrivacyNotice(doc([incomplete])), false, `missing: ${missing}`);
@@ -34,7 +33,7 @@ test('privacy status check fails closed for incomplete or misleading notices', (
 
 
 // This is the browser output observed on the user's actual Results page.
-const actualScoring = `Scored OSW/OSWPQ and XIC/XIM: native reader not connected in browser mode. Unfiltered rank-1 OSW/OSWPQ tables, target–decoy histograms, stored q-value curves, and saved XIC/XIM require the existing Rust native readers. This local worker currently serves only completed TSV/matrix artifacts; it does not generate substitute FDR values.`;
+const actualScoring = `Score plots and chromatograms are not available. These views need OpenDIA's result reader, which was not found next to this copy of OpenDIA. The results tables below still work.`;
 const scoringDocument = (text) => ({
   querySelector: selector => {
     assert.equal(selector, '[data-tour="results-score"]');
@@ -49,11 +48,11 @@ test('scoring limitation CDP expression parses and evaluates in browser JavaScri
   const evaluate = new Function('document', `return ${expression};`);
   assert.equal(evaluate(scoringDocument(actualScoring)), true);
   assert.equal(evaluate(scoringDocument(null)), false);
-  assert.equal(evaluate(scoringDocument('Results include a native scored OSW/OSWPQ plot and XIC/XIM.')), false);
-  assert.equal(evaluate(scoringDocument(actualScoring.replace('does not generate substitute FDR values', 'provides live FDR estimates'))), false);
+  assert.equal(evaluate(scoringDocument('Score plots and chromatograms for your results.')), false);
+  assert.equal(evaluate(scoringDocument(actualScoring.replace('are not available', 'are ready'))), false);
 });
 
 test('privacy predicate accepts the complete smoke fixture, not a shortened banner', () => {
-  const fixture = `Browser Results: Local TSV selections stay in your browser; completed job TSV/matrix artifacts are read from the same-machine worker on request. No data is uploaded to a public server. `;
+  const fixture = `Your results stay on this computer. Nothing is uploaded. `;
   assert.equal(hasResultsPrivacyNotice(doc([fixture])), true);
 });

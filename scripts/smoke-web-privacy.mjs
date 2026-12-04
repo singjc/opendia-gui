@@ -8,9 +8,8 @@
 export function hasResultsPrivacyNotice(doc) {
   return [...doc.querySelectorAll('.web-preview-banner[role="status"]')].some(banner => {
     const text = (banner.textContent || '').replace(/\s+/g, ' ').toLowerCase();
-    return text.includes('local tsv selections stay in your browser')
-      && text.includes('no data is uploaded to a public server')
-      && text.includes('completed job tsv/matrix artifacts');
+    return text.includes('your results stay on this computer')
+      && text.includes('nothing is uploaded');
   });
 }
 
@@ -23,8 +22,6 @@ export function hasResultsPrivacyNotice(doc) {
 export function hasResultsScoringLimitation(doc) {
   const message = (doc.querySelector('[data-tour="results-score"]')?.textContent || '')
     .replace(/\s+/g, ' ').toLowerCase();
-  return message.includes('osw/oswpq')
-    && message.includes('xic/xim')
-    && (message.includes('does not generate substitute fdr values')
-      || message.includes('no browser fdr values are estimated or fabricated'));
+  return message.includes('score plots and chromatograms are not available')
+    && message.includes('results tables below still work');
 }

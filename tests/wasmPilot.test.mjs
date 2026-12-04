@@ -17,12 +17,12 @@ test('WASM scientific parity is still exercised against the exported C++ memory 
 test('Analysis has one input/configuration workflow, no CSV-only alternative', () => {
   const app = read('src/App.tsx');
   assert.doesNotMatch(app, /WasmExtractionPilot|Experimental WASM extraction needs no token|small spectrum CSV/);
-  assert.match(app, /Browser preview:<\/strong> launch the integrated local OpenDIA service/);
+  assert.match(app, /Not connected:<\/strong> start OpenDIA on this computer/);
   assert.match(app, /className="content-columns"/);
   assert.match(app, /className="work-card web-worker-card"/);
   assert.match(app, /connectWorker\(\)/);
   assert.match(app, /startWorkerJob\(workerToken,config\)/);
-  assert.match(app, /No raw files are uploaded in this preview/);
+  assert.match(app, /Your data stays on this computer/);
 });
 
 test('Experimental WASM artifacts are not bundled into production by the parity build', () => {

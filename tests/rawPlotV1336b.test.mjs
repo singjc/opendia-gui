@@ -28,9 +28,8 @@ test('overview keeps group proxy for compatibility while presenting cycle interv
   assert.match(native,/else windowsExact=false/);
   assert.match(native,/sampleMs2Count=std::min\(ms2,std::size_t\(320\)\)/);
   assert.match(native,/"ms2MapPoints/);
-  assert.match(view,/Average cycle time \(MS1-based\)/);
+  assert.match(view,/Cycle time<\/span>/);
   assert.match(native,/ms1CycleIntervals/);
-  assert.match(view,/Distinct recorded windows/);
+  assert.match(view,/DIA windows<\/span>/);
   assert.match(view,/distinctWindowsExact===false/);
-  assert.match(view,/not definitive vendor acquisition cycles/);
 });

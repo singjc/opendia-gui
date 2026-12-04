@@ -56,9 +56,9 @@ test('web surface does not expose fake OSW scores or an unrestricted browser AI 
   assert.match(app,/isDesktop\|\|workerConnected\?<AssistantWorkspace/);
   assert.match(source('src/webAssistant.ts'),/isWorkerOrigin/);
   assert.match(source('scripts/web-analysis-server.mjs'),/\/api\/local\/assistant\/chat/);
-  assert.match(app,/No raw files are uploaded in this preview/);
+  assert.match(app,/No runs added yet/);
   assert.match(results,/scienceAvailable\)\?<div className="score-section"/);
-  assert.match(results,/SYNTHETIC EXAMPLE/);
+  assert.match(results,/Example data, not a real measurement/);
   assert.match(main,/const popup = isTauri\(\)/);
 });
 
@@ -157,18 +157,18 @@ test('Bruker directory selection uses the localhost native OS dialog, not a seco
 test('browser run readiness explains missing DIA inputs and other blockers in priority order',async()=>{
   const {browserRunBlocker}=await import('../src/webAnalysis.ts');
   const state={connected:true,uploading:false,rawFiles:[],reference:'/worker/library.pqp',previewError:''};
-  assert.match(browserRunBlocker(state),/at least one raw DIA/i);
-  assert.match(browserRunBlocker({...state,connected:false}),/Connect the local/i);
-  assert.match(browserRunBlocker({...state,uploading:true}),/Finish uploading/i);
-  assert.match(browserRunBlocker({...state,rawFiles:['/worker/sample.d'],reference:''}),/FASTA database or spectral library/i);
+  assert.match(browserRunBlocker(state),/at least one DIA run/i);
+  assert.match(browserRunBlocker({...state,connected:false}),/not running/i);
+  assert.match(browserRunBlocker({...state,uploading:true}),/finish copying/i);
+  assert.match(browserRunBlocker({...state,rawFiles:['/worker/sample.d'],reference:''}),/protein database \(FASTA\) or spectral library/i);
   assert.equal(browserRunBlocker({...state,rawFiles:['/worker/sample.d']}),null);
   assert.equal(browserRunBlocker({...state,rawFiles:['/worker/sample.d'],previewError:'Unsupported advanced argument.'}),'Unsupported advanced argument.');
 
   const app=source('src/App.tsx');
   assert.match(app,/disabled=\{!!runBlocker\}/);
-  assert.match(app,/title=\{runBlocker\?\?'Start OpenDIA analysis'\}/);
-  assert.match(app,/No raw DIA inputs selected/);
-  assert.match(app,/Reference library\/database uploaded/);
+  assert.match(app,/title=\{runBlocker\?\?'Start the analysis'\}/);
+  assert.match(app,/No runs added yet/);
+  assert.match(app,/'Library added\.'/);
 });
 
 
@@ -189,15 +189,15 @@ test('browser smoke uses the tested Results banner predicate and retains the nat
   const smoke=source('scripts/smoke-web-preview.mjs');
   const privacy=source('scripts/smoke-web-privacy.mjs');
   assert.match(results,/className="web-preview-banner" role="status"/);
-  assert.match(results,/No data is uploaded to a public server/);
+  assert.match(results,/Your results stay on this computer\. Nothing is uploaded\./);
   assert.match(results,/data-tour="results-score"/);
-  assert.match(results,/does not generate substitute FDR values/);
+  assert.match(results,/The results tables below still work/);
   assert.match(smoke,/hasResultsPrivacyNotice\.toString\(\)/);
   assert.match(privacy,/\.web-preview-banner\[role=/);
   assert.match(privacy,/\.textContent/);
   assert.match(smoke,/results-score/);
   assert.match(smoke,/hasResultsScoringLimitation\.toString\(\)/);
-  assert.match(privacy,/does not generate substitute fdr values/);
+  assert.match(privacy,/results tables below still work/);
   assert.match(smoke,/Rendered Results snapshot:/);
   assert.doesNotMatch(smoke,/const text=document\.querySelector\('\.results-content'\)\?\.innerText/);
 });

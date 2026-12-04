@@ -46,6 +46,29 @@ const ALIASES: Record<string, string[]> = {
 };
 const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
+const TITLES: Record<string, string> = {
+  run: 'Run', peptide: 'Peptide', sequence: 'Sequence', protein: 'Protein', q: 'q-value', globalQ: 'Global q-value',
+  intensity: 'Intensity', rt: 'RT (s)', charge: 'Charge', mz: 'm/z', decoy: 'Type', precursorId: 'Precursor ID',
+  featureId: 'Feature ID', rtLeft: 'Peak start (s)', rtRight: 'Peak end (s)', imApex: '1/K0', imLeft: '1/K0 start', imRight: '1/K0 end', score: 'Score',
+};
+/** Plain column name for display; the source header stays available as `label`. */
+export const columnTitle = (column: ResultColumn): string => TITLES[column.kind] ?? column.label;
+
+const DECIMALS: Record<string, number> = { intensity: 0, rt: 1, rtLeft: 1, rtRight: 1, mz: 4, imApex: 3, imLeft: 3, imRight: 3, score: 2 };
+/** Readable cell text: rounded numbers and Target/Decoy words. The raw value stays in the file. */
+export function formatCell(kind: string, cell: string): string {
+  const text = cell.trim();
+  if (kind === 'decoy') {
+    const label = text.toLowerCase();
+    return ['0', 'false', 'target'].includes(label) ? 'Target' : ['1', 'true', 'decoy'].includes(label) ? 'Decoy' : cell;
+  }
+  const value = text === '' ? NaN : Number(text);
+  if (!Number.isFinite(value)) return cell;
+  if (kind === 'q' || kind === 'globalQ') return value === 0 ? '0' : value < 0.001 ? value.toExponential(1) : String(Number(value.toPrecision(3)));
+  const digits = DECIMALS[kind];
+  return digits === undefined ? cell : value.toLocaleString('en-US', { maximumFractionDigits: digits, minimumFractionDigits: 0 });
+}
+
 export function identifyColumns(headers: string[]): ResultColumn[] {
   const matched = new Set<number>();
   const selected: ResultColumn[] = [];

@@ -14,11 +14,11 @@ export function browserRunBlocker(state:{
   connected:boolean; uploading:boolean; rawFiles:string[];
   reference:string; previewError:string; outputDir?:string;
 }):string|null {
-  if(!state.connected) return 'Connect the local OpenDIA worker.';
-  if(state.uploading) return 'Finish uploading the selected inputs.';
-  if(!state.rawFiles.length) return 'Add at least one raw DIA file or Bruker .d dataset under Raw data.';
-  if(!state.reference.trim()) return 'Select a FASTA database or spectral library under Proteome database or spectral library.';
-  if(state.outputDir?.includes('\0') || (state.outputDir?.length??0)>2048) return 'Invalid output directory path.';
+  if(!state.connected) return 'OpenDIA is not running on this computer.';
+  if(state.uploading) return 'Wait for the files to finish copying.';
+  if(!state.rawFiles.length) return 'Add at least one DIA run.';
+  if(!state.reference.trim()) return 'Choose a protein database (FASTA) or spectral library.';
+  if(state.outputDir?.includes('\0') || (state.outputDir?.length??0)>2048) return 'The results folder name is not valid.';
   return state.previewError || null;
 }
 

@@ -37,7 +37,7 @@ test('comparison view keeps native identity checks and bounded paged loading',()
   assert.match(source,/compareMode==='overlay'/);
   assert.match(source,/Search comparison runs/);
   assert.match(source,/linked-compare-grid \$\{manyRuns\?'is-stacked'/);
-  assert.match(source,/Relative intensity \(%\)/);
+  assert.match(source,/Relative to each run's maximum \(%\)/);
   assert.match(source,/setSharedView\(null\),\[page,comparisonKey\]/);
   const worker=readFileSync('scripts/web-analysis-server.mjs','utf8');
   assert.match(worker,/activeScience<2/);

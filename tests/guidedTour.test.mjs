@@ -58,9 +58,9 @@ test('guided tour covers the recent workflow without claiming unimplemented scie
   const results=TOURS.Results.map(step=>step.description+' '+(step.note??'')).join(' ');
   const raw=TOURS.Chromatograms.map(step=>step.description+' '+(step.note??'')).join(' ');
   const history=TOURS.History.map(step=>step.description+' '+(step.note??'')).join(' ');
-  for(const term of [/Save state/i,/native OS picker/i,/Inspect/i,/scrollable table/i])assert.match(analysis,term);
-  for(const term of [/index large TSVs/i,/rank-1/i,/Compare runs/i,/stored peak boundaries/i])assert.match(results,term);
-  for(const term of [/mzML.gz/i,/Thermo RAW.*not yet/i,/average MS1-anchored cycle time/i,/Selected group/i,/Full-run sample/i,/wheel zoom changes only m\/z/i,/sampled/i])assert.match(raw,term);
+  for(const term of [/Save settings/i,/system file picker/i,/Inspect/i,/without copying/i])assert.match(analysis,term);
+  for(const term of [/only the visible rows are loaded/i,/decoys/i,/Compare runs/i,/its own peak boundaries/i])assert.match(results,term);
+  for(const term of [/mzML.gz/i,/Thermo \.raw.*not available yet/i,/average cycle time/i,/Selected group/i,/Full-run sample/i,/zoom along m\/z/i,/sample/i])assert.match(raw,term);
   assert.match(history,/across browser sessions/i);
   assert.match(history,/desktop session/i);
   assert.match(history,/Remove from History/i);

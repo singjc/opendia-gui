@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readResults, filterResultRows, sortResultRows, matchesColumnFilters } from '../src/results.ts';
+import { readResults, filterResultRows, sortResultRows, matchesColumnFilters, formatCell } from '../src/results.ts';
 
 const fixture = new Blob(['\uFEFFfilename\tFullPeptideName\tProteinName\tm_score\tIntensity\tRT\n',
   'runA\tPEPTIDEK\tP1\t0.005\t10000\t100\n',
@@ -99,4 +99,16 @@ test('unmodified peptide sequences and modified peptidoforms are counted separat
   assert.deepEqual(data.thresholdCounts?.at5pct,{rows:3,sequences:2,peptides:3,proteins:3,runs:2});
   assert.equal(data.sequenceCount,2);
   assert.equal(data.peptideCount,3);
+});
+
+test('formatCell rounds long numbers and names target/decoy rows', () => {
+  assert.equal(formatCell('q', '0.73978384348374882'), '0.74');
+  assert.equal(formatCell('q', '0.000012'), '1.2e-5');
+  assert.equal(formatCell('q', '1'), '1');
+  assert.equal(formatCell('intensity', '4428.8588335430386'), '4,429');
+  assert.equal(formatCell('rt', '71.644982460770592'), '71.6');
+  assert.equal(formatCell('decoy', 'false'), 'Target');
+  assert.equal(formatCell('decoy', '1'), 'Decoy');
+  assert.equal(formatCell('featureId', '-2284175273323622861'), '-2284175273323622861');
+  assert.equal(formatCell('peptide', 'PEPTIDE'), 'PEPTIDE');
 });

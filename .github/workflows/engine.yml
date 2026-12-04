@@ -14,6 +14,11 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      platforms:
+        description: 'Platforms to build: all, or a comma list of linux-x64, macos-arm64, windows-x64'
+        required: false
+        default: all
 
 permissions:
   contents: read
@@ -26,25 +31,37 @@ env:
   RELEASE_TAG: ${{ github.event.release.tag_name }}
 
 jobs:
+  plan:
+    name: Plan
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'engine-v')
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - id: plan
+        env:
+          PLATFORMS: ${{ inputs.platforms || 'all' }}
+        # Triplets: release-only dependencies, half the build time of the presets' defaults.
+        run: |
+          node -e '
+            const all = [
+              {os: "ubuntu-24.04", platform: "linux-x64", preset: "linux-x64-ci", triplet: "x64-linux-dynamic-vcrel"},
+              {os: "macos-15", platform: "macos-arm64", preset: "macos-arm64-ci", triplet: "arm64-osx-dynamic-sysroot-vcrel"},
+              {os: "windows-2025", platform: "windows-x64", preset: "windows-x64-ci", triplet: "x64-windows-static-md-release"},
+            ];
+            const wanted = process.env.PLATFORMS.split(",").map(s => s.trim()).filter(Boolean);
+            const pick = wanted.includes("all") ? all : all.filter(m => wanted.includes(m.platform));
+            if (!pick.length) { console.error("No known platform in " + process.env.PLATFORMS); process.exit(1); }
+            console.log("matrix=" + JSON.stringify(pick));
+          ' >> "$GITHUB_OUTPUT"
+
   build:
     name: Build (${{ matrix.platform }})
-    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'engine-v')
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-24.04
-            platform: linux-x64
-            preset: linux-x64-ci
-            triplet: x64-linux-dynamic-vcrel   # release-only dependencies: half the build time
-          - os: macos-15
-            platform: macos-arm64
-            preset: macos-arm64-ci
-            triplet: arm64-osx-dynamic-sysroot-vcrel
-          - os: windows-2025
-            platform: windows-x64
-            preset: windows-x64-ci
-            triplet: x64-windows-static-md-release
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 360
     defaults:
@@ -208,14 +225,11 @@ jobs:
   verify:
     # A fresh machine without the build tree: what a user gets.
     name: Verify (${{ matrix.platform }})
-    needs: build
+    needs: [plan, build]
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {os: ubuntu-24.04, platform: linux-x64}
-          - {os: macos-15, platform: macos-arm64}
-          - {os: windows-2025, platform: windows-x64}
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:

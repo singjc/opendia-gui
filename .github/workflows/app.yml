@@ -17,6 +17,10 @@ on:
         description: Use the engine from this "OpenDIA engine" workflow run (run ID). Empty uses the engine release.
         required: false
         default: ''
+      platforms:
+        description: 'Platforms to build: all, or a comma list of linux-x64, macos-arm64, windows-x64'
+        required: false
+        default: all
 
 permissions:
   contents: read
@@ -32,22 +36,36 @@ env:
   GH_TOKEN: ${{ github.token }}
 
 jobs:
+  plan:
+    name: Plan
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - id: plan
+        env:
+          PLATFORMS: ${{ inputs.platforms || 'all' }}
+        run: |
+          node -e '
+            const all = [
+              {os: "ubuntu-24.04", platform: "linux-x64", bundles: "appimage,deb"},
+              {os: "macos-15", platform: "macos-arm64", bundles: "app,dmg"},
+              {os: "windows-2025", platform: "windows-x64", bundles: "nsis"},
+            ];
+            const wanted = process.env.PLATFORMS.split(",").map(s => s.trim()).filter(Boolean);
+            const pick = wanted.includes("all") ? all : all.filter(m => wanted.includes(m.platform));
+            if (!pick.length) { console.error("No known platform in " + process.env.PLATFORMS); process.exit(1); }
+            console.log("matrix=" + JSON.stringify(pick));
+          ' >> "$GITHUB_OUTPUT"
+
   build:
     name: Build (${{ matrix.platform }})
-    if: github.event_name != 'release' || (startsWith(github.event.release.tag_name, 'v'))
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-24.04
-            platform: linux-x64
-            bundles: appimage,deb
-          - os: macos-15
-            platform: macos-arm64
-            bundles: app,dmg
-          - os: windows-2025
-            platform: windows-x64
-            bundles: nsis
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     defaults:

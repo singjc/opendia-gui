@@ -1,0 +1,26 @@
+#!/bin/sh
+# OpenDIA launcher. Runs the OpenDIA in this folder with its bundled .NET runtime
+# (needed for Thermo .raw files). Works through symlinks, e.g. ~/.local/bin/OpenDIA.
+self=$0
+while [ -h "$self" ]; do
+  link=$(readlink "$self")
+  case $link in
+    /*) self=$link ;;
+    *) self=$(dirname "$self")/$link ;;
+  esac
+done
+here=$(cd "$(dirname "$self")" && pwd)
+if [ -d "$here/dotnet" ]; then
+  DOTNET_ROOT="$here/dotnet"
+  export DOTNET_ROOT
+  # .NET needs libicu on Linux unless globalization is off; the Thermo reader does not need it.
+  if [ "$(uname -s)" = Linux ] && [ -z "${DOTNET_SYSTEM_GLOBALIZATION_INVARIANT:-}" ]; then
+    DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+    export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT
+  fi
+fi
+if [ -d "$here/share/OpenMS/openms_thermo_bridge/managed" ]; then
+  OPENMS_THERMO_MANAGED_DIR="$here/share/OpenMS/openms_thermo_bridge/managed"
+  export OPENMS_THERMO_MANAGED_DIR
+fi
+exec "$here/bin/OpenDIA" "$@"

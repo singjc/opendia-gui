@@ -279,7 +279,8 @@ export async function createLocalWorker({engine,dataRoot,outputRoot,distRoot=joi
     if(current && ['running','preparing'].includes(current.status))throw wrong('Cannot change results during an active job.',409);
     const selected=browseEntries('output',path).path;
     if(selected===outputs)throw wrong('Select a completed analysis folder.',400);
-    const hasResults=readdirSync(selected).some(name=>/\.(results\.tsv|osw|oswpq)$/i.test(name)||/\.(protein|peptide)\.matrix\.tsv$/i.test(name));
+    const hasResults=readdirSync(selected).some(name=>/\.(results\.tsv|osw|oswpq|xipm)$/i.test(name)||/\.(protein|peptide)\.matrix\.tsv$/i.test(name)||
+      /^(precursors|precursor_matrix|peptide_matrix|protein_group_matrix)\.(tsv|parquet)$/i.test(name));
     if(!hasResults)throw wrong('Selected directory contains no recognised OpenDIA results.',400);
     current={id:`saved-${selected.split(sep).at(-1)}`,status:'completed',outputDir:selected,logs:[],logCount:0,exitCode:0,
       resultFile:findResult(selected),child:null,logStream:null,cancelled:false};

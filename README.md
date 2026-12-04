@@ -6,6 +6,10 @@ The GUI is **not** a replacement for OpenMS/OpenDIA. It launches an existing Ope
 
 **Current developer instructions:** [Building Tauri desktop, local native browser, static preview and experimental WASM](docs/BUILD_MODES.md). The older milestone notes below are historical and may contain superseded prerequisites or feature status.
 
+## Download and releases
+
+Releases on GitHub hold the desktop app with OpenDIA inside (Linux AppImage/`.deb`, macOS Apple silicon `.dmg`, Windows installer) and the stand-alone OpenDIA engine for each platform. The web version (`npm run web:local`) no longer needs `--engine`: it uses the OpenDIA on your PATH, or offers **Install OpenDIA**, which downloads the engine from the latest release and puts it on PATH. How releases are built and published: [RELEASING.md](RELEASING.md).
+
 ## OpenDIA compatibility (OpenMS develop, December 2026)
 
 The GUI targets the rewritten OpenDIA (`src/topp/OpenDIA`, merged to OpenMS `develop` in PRs #11014 to #11038):

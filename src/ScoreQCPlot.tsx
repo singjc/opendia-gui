@@ -38,7 +38,7 @@ export default function ScoreQCPlot({qc,fdr}:{qc:ScoreQc;fdr?:ScoredFdr|null}) {
       {Array.from({length:6},(_,i)=>{const v=qc.lower+(qc.upper-qc.lower)*i/5;return <text key={i} x={left+(right-left)*i/5} y="255" textAnchor="middle" className="score-axis">{v.toFixed(2)}</text>;})}
       <text x="408" y="277" textAnchor="middle" className="score-axis">Score (higher is more confident)</text>
     </svg>
-    <p className="muted small">Targets are real peptides; decoys are made-up sequences that show what a random match looks like. Good separation means confident identifications. {!fdr?'':fdr.scoreCutoff1pct!==null?'The red line marks the 1% FDR cutoff.':'The 1% FDR does not map to one score here, so no cutoff line is drawn.'}</p>
+    <p className="muted small">Targets are real peptides; decoys are made-up sequences that show what a random match looks like. Good separation means confident identifications. {!fdr?'':fdr.scoreCutoff1pct!==null?`Red dashed line: 1% FDR cutoff (score ${fdr.scoreCutoff1pct.toFixed(2)}). ${fdr.cutoffExplanation}`:fdr.cutoffExplanation}</p>
     {(qc.missingScore>0||qc.missingPrecursor>0)&&<p className="muted small">{fmt(qc.missingScore+qc.missingPrecursor)} candidates without a usable score were left out.</p>}
   </section>;
 }

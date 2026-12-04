@@ -458,10 +458,10 @@ pub async fn read_workflow_scores(path: String) -> Result<ScoreQc, String> {
 // The index holds exact IDs as decimal TEXT; React never receives IEEE-754 IDs.
 // ponytail: the first OSWPQ query builds a disk index once; subsequent filtering and
 // pagination use SQLite. Invalidate on source size/mtime change (same QC cache policy).
-const SCORE_INDEX_VERSION: i32 = 4;
+const SCORE_INDEX_VERSION: i32 = 6;
 const PAGE_LIMIT: usize = 200;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScoredFeature {
     pub feature_id: String,
@@ -480,6 +480,15 @@ pub struct ScoredFeature {
     pub im_apex: Option<f64>,
     pub im_left: Option<f64>,
     pub im_right: Option<f64>,
+    /// Same fields as the reported identifications table; unmodified sequence and protein fall back to the library labels.
+    #[serde(default)]
+    pub sequence: Option<String>,
+    #[serde(default)]
+    pub protein: Option<String>,
+    #[serde(default)]
+    pub intensity: Option<f64>,
+    #[serde(default)]
+    pub global_q: Option<f64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -584,7 +593,8 @@ fn create_index(conn: &Connection) -> Result<(), String> {
         feature_id TEXT NOT NULL, precursor_id TEXT NOT NULL, run TEXT NOT NULL, run_id TEXT NOT NULL,
         peptide TEXT, charge INTEGER, decoy INTEGER NOT NULL, rank INTEGER NOT NULL,
         score REAL, q_value REAL, rt REAL, rt_left REAL, rt_right REAL,
-        im_apex REAL, im_left REAL, im_right REAL
+        im_apex REAL, im_left REAL, im_right REAL,
+        sequence TEXT, protein TEXT, intensity REAL, global_q REAL
     );
     CREATE TABLE precursor_labels (
         precursor_id TEXT PRIMARY KEY, unmodified_sequence TEXT, modified_sequence TEXT
@@ -597,7 +607,7 @@ fn create_index(conn: &Connection) -> Result<(), String> {
 
 fn insert_index(conn: &Connection, row: &ScoredFeature) -> Result<(), String> {
     conn.execute(
-        "INSERT INTO scored VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)",
+        "INSERT INTO scored VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20)",
         rusqlite::params![
             row.feature_id,
             row.precursor_id,
@@ -614,7 +624,11 @@ fn insert_index(conn: &Connection, row: &ScoredFeature) -> Result<(), String> {
             row.rt_right,
             row.im_apex,
             row.im_left,
-            row.im_right
+            row.im_right,
+            row.sequence,
+            row.protein,
+            row.intensity,
+            row.global_q
         ],
     )
     .map_err(|e| e.to_string())?;
@@ -719,6 +733,7 @@ fn index_osw(path: &Path, out: &Connection) -> Result<(), String> {
             im_apex: finite(r.get(13).map_err(|e| e.to_string())?),
             im_left: finite(r.get(14).map_err(|e| e.to_string())?),
             im_right: finite(r.get(15).map_err(|e| e.to_string())?),
+            ..Default::default()
         };
         insert_index(out, &row)?;
         count += 1;
@@ -942,6 +957,7 @@ fn index_oswpq(path: &Path, out: &Connection) -> Result<(), String> {
                 im_apex: optional_field_num(cols, "exp_im"),
                 im_left: optional_field_num(cols, "exp_im_leftwidth"),
                 im_right: optional_field_num(cols, "exp_im_rightwidth"),
+                ..Default::default()
             };
             insert_index(out, &row)?;
             count += 1;
@@ -978,6 +994,7 @@ fn index_qpx(path: &Path, out: &Connection) -> Result<(), String> {
         "feature_id", "sequence", "peptidoform", "charge", "is_decoy", "run_file_name", "rt", "rt_start", "rt_stop",
         "ion_mobility", "ion_mobility_start", "ion_mobility_stop", "anchor_protein", "x_opendia_precursor_id",
         "x_opendia_score", "x_opendia_qvalue", "x_opendia_winner", "x_opendia_rt_apex", "x_opendia_rt_start", "x_opendia_rt_end",
+        "x_opendia_area", "global_qvalue",
     ];
     let schema = reader.metadata().file_metadata().schema();
     let fields: Vec<_> = schema.get_fields().iter().filter(|f| wanted.contains(&f.name())).cloned().collect();
@@ -1033,6 +1050,10 @@ fn index_qpx(path: &Path, out: &Connection) -> Result<(), String> {
             im_apex: optional_field_num(&cols, "ion_mobility"),
             im_left: optional_field_num(&cols, "ion_mobility_start"),
             im_right: optional_field_num(&cols, "ion_mobility_stop"),
+            sequence: optional_field_text(&cols, "sequence").filter(|v| !v.is_empty()),
+            protein: optional_field_text(&cols, "anchor_protein").filter(|v| !v.is_empty()),
+            intensity: text_number(&cols, "x_opendia_area"),
+            global_q: q_value(text_number(&cols, "global_qvalue")),
         };
         insert_index(out, &row)?;
         count += 1;
@@ -1131,6 +1152,10 @@ fn query_index(conn: &Connection, q: &ScoredQuery) -> Result<ScoredPage, String>
         "left_desc" => "rt_left IS NULL,rt_left DESC",
         "right_asc" => "rt_right IS NULL,rt_right ASC",
         "right_desc" => "rt_right IS NULL,rt_right DESC",
+        "intensity_asc" => "intensity IS NULL,intensity ASC",
+        "intensity_desc" => "intensity IS NULL,intensity DESC",
+        "global_q_asc" => "global_q IS NULL,global_q ASC",
+        "global_q_desc" => "global_q IS NULL,global_q DESC",
         _ => return Err("Unsupported scored sort order".into()),
     };
     for id in [q.feature_id.as_deref(), q.precursor_id.as_deref()]
@@ -1213,7 +1238,10 @@ fn query_index(conn: &Connection, q: &ScoredQuery) -> Result<ScoredPage, String>
             |r| r.get(0),
         )
         .map_err(|e| e.to_string())?;
-    let sql=format!("SELECT feature_id,precursor_id,run,run_id,peptide,charge,decoy,rank,score,q_value,rt,rt_left,rt_right,im_apex,im_left,im_right FROM scored WHERE {clauses} ORDER BY {order},run_id ASC,feature_id ASC LIMIT ?19 OFFSET ?20");
+    let sql=format!("SELECT feature_id,precursor_id,run,run_id,peptide,charge,decoy,rank,score,q_value,rt,rt_left,rt_right,im_apex,im_left,im_right,\
+        COALESCE(sequence,(SELECT l.unmodified_sequence FROM precursor_labels l WHERE l.precursor_id=scored.precursor_id)),\
+        COALESCE(protein,(SELECT group_concat(p.accession,';') FROM precursor_proteins p WHERE p.precursor_id=scored.precursor_id)),\
+        intensity,global_q FROM scored WHERE {clauses} ORDER BY {order},run_id ASC,feature_id ASC LIMIT ?19 OFFSET ?20");
     let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
     let rows = stmt
         .query_map(
@@ -1257,6 +1285,10 @@ fn query_index(conn: &Connection, q: &ScoredQuery) -> Result<ScoredPage, String>
                     im_apex: r.get(13)?,
                     im_left: r.get(14)?,
                     im_right: r.get(15)?,
+                    sequence: r.get(16)?,
+                    protein: r.get(17)?,
+                    intensity: r.get(18)?,
+                    global_q: r.get(19)?,
                 })
             },
         )
@@ -1348,11 +1380,12 @@ fn fdr_index(conn: &Connection) -> Result<ScoredFdr, String> {
         points[100].accepted,
         points[200].accepted,
     );
-    // No pooled threshold is implied across multiple runs/scoring contexts.
-    // A score boundary is defensible only if *all* scored target rows have a
-    // q-value, single-run, and the observed accepted/rejected scores separate.
+    // The 1% line is the lowest score among accepted targets. OpenDIA's q-values can
+    // reject a few high-scoring rows for other reasons, so allow a small overlap
+    // (at most 1% of accepted targets) and report it; a larger overlap means the
+    // score does not describe the FDR filter and no line is drawn.
     let mut cutoff = None;
-    let mut explanation="1% score cutoff unavailable: missing q-values/scores or multiple scoring runs; only stored q-value counts are shown.".to_string();
+    let mut explanation="1% score cutoff unavailable: some targets have no q-value or score.".to_string();
     let missing_score: i64 = conn
         .query_row(
             "SELECT count(*) FROM scored WHERE decoy=0 AND score IS NULL",
@@ -1360,32 +1393,35 @@ fn fdr_index(conn: &Connection) -> Result<ScoredFdr, String> {
             |r| r.get(0),
         )
         .map_err(|e| e.to_string())?;
-    if runs == 1 && missing_q == 0 && missing_score == 0 {
-        let accepted: Option<f64> = conn
+    if missing_q == 0 && missing_score == 0 {
+        let (accepted, accepted_count): (Option<f64>, i64) = conn
             .query_row(
-                "SELECT MIN(score) FROM scored WHERE decoy=0 AND q_value<=0.01",
+                "SELECT MIN(score), COUNT(*) FROM scored WHERE decoy=0 AND q_value<=0.01",
                 [],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .map_err(|e| e.to_string())?;
-        let rejected: Option<f64> = conn
-            .query_row(
-                "SELECT MAX(score) FROM scored WHERE decoy=0 AND q_value>0.01",
-                [],
-                |r| r.get(0),
-            )
-            .map_err(|e| e.to_string())?;
-        if let (Some(a), Some(b)) = (accepted, rejected) {
-            if a.is_finite() && b.is_finite() && a > b {
-                cutoff = Some(a);
-                explanation="Observed minimum discriminant score of accepted targets at stored q ≤ 0.01 (single run; higher scores better).".into();
-            } else {
-                explanation="No unique discriminant cutoff: stored q-values and score ordering overlap or have ties.".into();
+        match accepted.filter(|a| a.is_finite()) {
+            Some(a) => {
+                let above: i64 = conn
+                    .query_row(
+                        "SELECT COUNT(*) FROM scored WHERE decoy=0 AND q_value>0.01 AND score>=?1",
+                        [a],
+                        |r| r.get(0),
+                    )
+                    .map_err(|e| e.to_string())?;
+                if above <= accepted_count / 100 {
+                    cutoff = Some(a);
+                    explanation = if above == 0 {
+                        "Lowest score among targets that pass 1% FDR.".into()
+                    } else {
+                        format!("Lowest score among targets that pass 1% FDR. {above} target(s) score higher but did not pass.")
+                    };
+                } else {
+                    explanation = "No single score matches the 1% FDR filter: many targets above the lowest accepted score did not pass.".into();
+                }
             }
-        } else {
-            explanation =
-                "No score cutoff: accepted and rejected scored target groups are not both present."
-                    .into();
+            None => explanation = "No targets pass 1% FDR.".into(),
         }
     }
     Ok(ScoredFdr {
@@ -1635,7 +1671,7 @@ mod tests {
 
     #[test]
     fn index_version_and_target_decoy_sort_are_consistent() {
-        assert_eq!(SCORE_INDEX_VERSION, 4);
+        assert_eq!(SCORE_INDEX_VERSION, 6);
         assert_eq!(
             accession_labels(&Field::Str("P12345;Q9ABC1".into())),
             vec!["P12345", "Q9ABC1"]
@@ -1670,6 +1706,7 @@ mod tests {
                     im_apex: None,
                     im_left: None,
                     im_right: None,
+                    ..Default::default()
                 },
             )
             .unwrap();
@@ -1751,6 +1788,7 @@ mod tests {
                     im_apex: None,
                     im_left: None,
                     im_right: None,
+                    ..Default::default()
                 },
             )
             .unwrap();
@@ -1811,6 +1849,7 @@ mod tests {
                     im_apex: None,
                     im_left: None,
                     im_right: None,
+                    ..Default::default()
                 },
             )
             .unwrap();
@@ -1819,6 +1858,44 @@ mod tests {
         conn.execute("UPDATE scored SET score=5 WHERE q_value>0.01", [])
             .unwrap();
         assert_eq!(fdr_index(&conn).unwrap().score_cutoff_1pct, None);
+    }
+    #[test]
+    fn cutoff_tolerates_a_few_high_scoring_rejected_targets() {
+        let conn = Connection::open_in_memory().unwrap();
+        create_index(&conn).unwrap();
+        // 200 accepted targets scoring 10..=209 and one rejected target at 500.
+        let rows: Vec<(String, f64, f64)> = (0..200)
+            .map(|i| (format!("{}", 1000 + i), 10.0 + i as f64, 0.001))
+            .chain([("5000".to_string(), 500.0, 1.0), ("5001".to_string(), 1.0, 0.5)])
+            .collect();
+        for (id, score, q) in &rows {
+            insert_index(
+                &conn,
+                &ScoredFeature {
+                    feature_id: id.clone(),
+                    precursor_id: id.clone(),
+                    run: "single".into(),
+                    run_id: "5".into(),
+                    peptide: None,
+                    charge: None,
+                    decoy: false,
+                    rank: 1,
+                    score: Some(*score),
+                    q_value: Some(*q),
+                    rt: None,
+                    rt_left: None,
+                    rt_right: None,
+                    im_apex: None,
+                    im_left: None,
+                    im_right: None,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        }
+        let summary = fdr_index(&conn).unwrap();
+        assert_eq!(summary.score_cutoff_1pct, Some(10.0));
+        assert!(summary.cutoff_explanation.contains("1 target(s)"));
     }
     /// Real OpenDIA QPX output; skipped unless OPENDIA_GUI_TEST_QPX names an opendia.feature.parquet.
     #[test]

@@ -29,8 +29,9 @@ export type ScoredFeature = {
   decoy:boolean; rank:number; score:number|null; qValue:number|null;
   rt:number|null; rtLeft:number|null; rtRight:number|null;
   imApex:number|null; imLeft:number|null; imRight:number|null;
+  sequence?:string|null; protein?:string|null; intensity?:number|null; globalQ?:number|null;
 };
-export const SCORED_SORT_COLUMNS = ['run','feature_id','precursor_id','peptide','charge','decoy','score','q','rt','left','right'] as const;
+export const SCORED_SORT_COLUMNS = ['run','feature_id','precursor_id','peptide','charge','decoy','score','q','global_q','intensity','rt','left','right'] as const;
 export type ScoredSortColumn = typeof SCORED_SORT_COLUMNS[number];
 export type ScoredSort = `${ScoredSortColumn}_${'asc'|'desc'}`;
 /** 200-row native windows with 50-row scroll steps. Never bulk-fetch 129k rows. */

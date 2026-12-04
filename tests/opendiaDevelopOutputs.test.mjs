@@ -91,3 +91,23 @@ test('XIM, spectrum and RT x 1/K0 map derive from the same points',()=>{
   assert.equal(heat.values.flat().reduce((a,b)=>a+b,0),15);
   assert.equal(ximFromPeakMap({...map,channels:map.channels.map(c=>({...c,im:[]}))},null),null);
 });
+
+test('fragment evidence: share, co-elution, mass error and ion mobility offset inside the peak',async()=>{
+  const {fragmentEvidence}=await import('../src/peakMap.ts');
+  const shape=[1,4,9,4,1];
+  const rt=[10,11,12,13,14];
+  const good=(label,mz,scale,ppm)=>channel({label,targetMz:mz,rt,mz:rt.map(()=>mz*(1+ppm/1e6)),im:rt.map(()=>0.91),intensity:shape.map(v=>v*scale)});
+  const m={matchedRows:1,skippedRows:0,truncated:false,channels:[
+    good('MS2 500.0000',500,2,5),good('MS2 600.0000',600,1,5),good('MS2 700.0000',700,1,5),
+    channel({label:'MS2 800.0000',targetMz:800,rt,mz:rt.map(()=>800),im:rt.map(()=>0.95),intensity:[9,4,1,4,9]}),
+  ]};
+  const ev=fragmentEvidence(m,{left:10,right:14});
+  const byLabel=Object.fromEntries(ev.map(e=>[e.label,e]));
+  assert.ok(byLabel['MS2 500.0000'].coelution>0.95,'fragments with the same shape co-elute');
+  assert.ok(byLabel['MS2 800.0000'].coelution<0,'an inverted (interfered) fragment does not');
+  assert.ok(Math.abs(byLabel['MS2 600.0000'].ppm-5)<1e-6);
+  assert.ok(Math.abs(byLabel['MS2 800.0000'].imOffset-0.05)<1e-9);
+  assert.ok(Math.abs(ev.reduce((s,e)=>s+e.share,0)-1)<1e-9,'shares of MS2 signal sum to 1');
+  const cropped=rtImHeatmap(m,c=>c.msLevel===2,4,{left:11,right:12});
+  assert.deepEqual(cropped.rt,[11,12]);
+});

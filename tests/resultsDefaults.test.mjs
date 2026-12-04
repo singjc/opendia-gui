@@ -30,3 +30,11 @@ test('Results reads the fixed OpenDIA outputs without file dropdowns', () => {
   const server = readFileSync('scripts/web-analysis-server.mjs', 'utf8');
   assert.match(server, /cpuCount:availableParallelism\(\)/);
 });
+
+test('All candidates use the same columns and detail as reported identifications', () => {
+  const source = readFileSync('src/ScoredCandidateTable.tsx', 'utf8');
+  for (const kind of ['run','peptide','sequence','protein','q','globalQ','intensity','rt','charge','decoy','precursorId','featureId','rtLeft','rtRight','score'])
+    assert.match(source, new RegExp(`kind:'${kind}'`));
+  assert.match(source, /columnTitle\(/);
+  assert.match(source, /<dl>\{COLUMNS\.map/);
+});

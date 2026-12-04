@@ -11,7 +11,7 @@ import type {ScoredPage} from './scoring.ts';
 import {traceFileForRun,traceRequest,selectedFeaturePeak,selectedFeatureImPeak,comparableXicRuns,comparisonScoredPeak,runKey,type TraceArtifact} from './traceLink.ts';
 import {relativeXic,overlayXic} from './compareXic.ts';
 import PeakMapPanel from './PeakMapPanel.tsx';
-import {xicFromPeakMap,ximFromPeakMap,type PeakMapResponse} from './peakMap.ts';
+import {hasMobility,xicFromPeakMap,ximFromPeakMap,type PeakMapResponse} from './peakMap.ts';
 
 type Kind='xic'|'xim';
 type Slot={result:TraceResponse|null;message:string;loading:boolean};
@@ -312,8 +312,8 @@ export default function LinkedTraceDock({root,columns,cells,enabled,scienceAvail
           })}
         </div>
         {allTraces.length>0&&<div className="shared-trace-legend"><p className="muted small">Click a fragment to highlight it, or the eye to hide it.</p><TraceLegend traces={allTraces} controls={legend} counts={counts}/></div>}
-        {peakMap&&<details className="peak-map-details">
-          <summary>Spectrum and ion mobility map</summary>
+        {peakMap&&<details className="peak-map-details" open>
+          <summary>Fragment evidence{hasMobility(peakMap)?' and ion mobility map':''}</summary>
           <PeakMapPanel map={peakMap} peak={featurePeak?{left:featurePeak.left,right:featurePeak.right}:null} keys={keys} hidden={hiddenIons} title={plotTitle}/>
         </details>}
         </>}

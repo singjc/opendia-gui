@@ -572,6 +572,16 @@ button.qc-bar-row:hover,button.qc-bar-row.selected{background:#eaf4fc;border-rad
 .peak-map-panel { margin-top: 12px; }
 .peak-map-details { margin-top: 14px; border-top: 1px solid #e4ecf4; padding-top: 10px; }
 .peak-map-details > summary { cursor: pointer; font-size: 13px; font-weight: 700; color: #345671; }
+.peak-map-heading { margin: 4px 0 8px; font-size: 13px; color: #345671; }
+.evidence-scroll { max-height: none; margin-bottom: 6px; }
+.evidence-table td, .evidence-table th { white-space: nowrap; }
+.evidence-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 8px; vertical-align: middle; }
+.evidence-bar { display: inline-flex; align-items: center; gap: 8px; min-width: 160px; }
+.evidence-bar > span { display: inline-block; height: 8px; border-radius: 4px; min-width: 2px; max-width: 110px; }
+.evidence-bar em { font-style: normal; color: #4a647c; }
+.evidence-grade.good { color: #1f7a4d; font-weight: 600; }
+.evidence-grade.fair { color: #a15c07; font-weight: 600; }
+.evidence-grade.poor { color: #b42318; font-weight: 700; }
 .peak-map-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 6px 0; }
 .peak-map-scan { display: inline-flex; align-items: center; gap: 8px; }
 .peak-map-scan input[type="range"] { width: 220px; }

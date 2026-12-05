@@ -34,7 +34,7 @@ flowchart LR
 | Score QC and FDR | `ScoreQCPlot.tsx`, `FdrCurve.tsx`, `ScoredCandidateTable.tsx`, `scoring.ts` |
 | Evidence of one identification | `LinkedTraceDock.tsx`, `TracePlot.tsx`, `PeakMapPanel.tsx`, `peakMap.ts`, `traceLink.ts`, `traceMath.ts`, `compareXic.ts` |
 | Raw data | `ChromatogramViewer.tsx`, `RawDataExplorer.tsx`, `RawPlot.tsx`, `AcquisitionScheme.tsx`, `spectrumAxis.ts` |
-| Assistant | `AssistantWorkspace.tsx`, `assistant*.ts`, `OllamaSetup.tsx`, `ollamaInstall.ts`, `webAssistant.ts` |
+| Assistant | `AssistantWorkspace.tsx`, `assistant.ts` (preferences, live answer state), `AssistantMarkdown.tsx`, `OllamaSetup.tsx`, `ollamaInstall.ts`, `webAssistant.ts` |
 | Guided tour, logs | `GuidedTour.tsx`, `guidedTour.ts`, `logs.ts` |
 | Calls into the native readers (Tauri or worker) | `scienceService.ts` |
 
@@ -48,9 +48,12 @@ Pure logic lives in `.ts` files so the tests can import it; `.tsx` files hold th
 | `src/runner.rs` | Runs OpenDIA (no shell): validates inputs, unpacks compressed ones, builds the arguments, streams the log; finds the bundled or installed engine and sets its .NET/Thermo environment; settings files and manifests |
 | `src/scoring.rs` | Score QC, FDR curve and the all-candidates table from OpenDIA's QPX feature Parquet (indexed once into SQLite); older OSW/OSWPQ files |
 | `src/traces.rs`, `src/numpress.rs` | Chromatograms, mobilograms and spectra from `*.xipm` peak maps and older `.xic`/`.xim` files |
-| `src/assistant.rs`, `src/biology.rs`, `src/ollama_setup.rs` | Assistant chat transport, UniProt/STRING lookups, Ollama install help |
+| `src/assistant_agent.rs` | The assistant: tool-calling loop for Ollama, OpenAI-compatible APIs and Claude; keeps the prompt inside a local model's context window, continues cut-off answers |
+| `src/assistant_tools.rs` | The assistant's read-only tools over one results folder (summary, counts, proteins, peptides, settings, log, calibration) and the bundled documentation |
+| `src/mcp.rs` | `--mcp`: the same tools as a Model Context Protocol server on stdin/stdout |
+| `src/assistant.rs`, `src/biology.rs`, `src/ollama_setup.rs` | Ollama model list and download, UniProt/STRING lookups, Ollama install help |
 | `src/uniprot.rs`, `src/contaminants.txt` | **Download from UniProt**: taxonomy search, protein counts, streamed FASTA download with contaminants (accession list) and iRT peptides |
-| `src/bin/opendia-science.rs` | The scoring and trace readers as a command-line program, used by the web version; `--uniprot` runs the UniProt download for it |
+| `src/bin/opendia-science.rs` | The scoring and trace readers as a command-line program, used by the web version; `--uniprot` runs the UniProt download, `--assistant` the assistant and `--mcp` the MCP server |
 | `tauri.conf.json`, `capabilities/` | App settings and the permissions of the WebView |
 | `tauri.engine.conf.json` | Added for release builds: bundles the engine as the `opendia/` resource |
 
@@ -58,7 +61,7 @@ Pure logic lives in `.ts` files so the tests can import it; `.tsx` files hold th
 
 | File | Role |
 |---|---|
-| `web-analysis-server.mjs` | The local worker: listens on 127.0.0.1 only, session cookie, file dialogs, runs OpenDIA, job history, result indexing, raw-data preview, assistant proxy to the local Ollama |
+| `web-analysis-server.mjs` | The local worker: listens on 127.0.0.1 only, session cookie, file dialogs, runs OpenDIA, job history, result indexing, raw-data preview, the assistant (streamed from `opendia-science --assistant`) |
 | `start-web-analysis.mjs` | Command line of `npm run web:local` |
 | `engine-install.mjs` | Finds an installed engine; downloads, checks and installs the latest one from GitHub releases |
 | `worker-results-index.mjs` | Pages through large result tables with SQLite instead of loading them whole |
@@ -85,7 +88,8 @@ assemblies), a private .NET runtime, `OpenDIA`/`OpenDIA.cmd` launchers and `inst
 ## Rules the code keeps
 
 - OpenDIA is always started with an argument list, never through a shell, and model output from
-  the assistant is never executed.
+  the assistant is never executed. Its tools only read fixed OpenDIA output files inside the
+  results folder being discussed.
 - The web worker only listens on `127.0.0.1`, needs its session cookie, and refuses cross-site
   requests.
 - The app does not recompute scores, q-values or quantities; it shows what OpenDIA stored.

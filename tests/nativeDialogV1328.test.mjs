@@ -101,7 +101,7 @@ test('only one privileged native chooser can be open at a time',async()=>{
   }finally{if(worker)await worker.close();rmSync(root,{recursive:true,force:true});}
 });
 
-test('browser Save state retains chosen paths, load validates them, and protocol is 33',()=>{
+test('browser Save state retains chosen paths, load validates them, and protocol is 34',()=>{
   const app=readFileSync('src/App.tsx','utf8'),control=readFileSync('src/webControl.ts','utf8');
   const protocol=readFileSync('src/webAnalysis.ts','utf8');
   assert.match(app,/JSON\.stringify\(config,null,2\)/);
@@ -110,5 +110,5 @@ test('browser Save state retains chosen paths, load validates them, and protocol
   assert.match(app,/if \(isDesktop\) await chooseFiles\(kind\)/);
   assert.match(app,/else await selectWithNativeDialog\(kind\)/);
   assert.match(control,/\/api\/local\/dialog/);
-  assert.match(protocol,/LOCAL_WORKER_PROTOCOL = 33/);
+  assert.match(protocol,/LOCAL_WORKER_PROTOCOL = 34/);
 });

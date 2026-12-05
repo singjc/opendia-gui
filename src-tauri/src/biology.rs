@@ -189,7 +189,7 @@ fn string_evidence(
     }
 }
 
-#[tauri::command]
+/// UniProt or STRING evidence for the assistant's `protein_info` tool.
 pub async fn assistant_biology_lookup(
     mode: String,
     identifiers: String,

@@ -1,261 +1,318 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import { Bot, Check, ChevronDown, ClipboardCopy, Download, LoaderCircle, RefreshCcw, Send, Trash2, TriangleAlert } from 'lucide-react';
+import { ArrowUp, Bot, Check, ClipboardCopy, Cloud, Cpu, Download, ExternalLink, FolderOpen, Info, KeyRound, LoaderCircle, MessageSquarePlus, RefreshCcw, Search, Settings2, Sparkles, Square, TriangleAlert } from 'lucide-react';
 import type { AnalysisConfig } from './command.ts';
-import type { ResultData } from './results.ts';
-import { buildAssistantContext, validateAssistantMessages, type AssistantContextOptions, type AssistantMessage, type AssistantProvider } from './assistant.ts';
-import { assistantRequestContext, proteinFeatureEvidence, type EvidencePolicy } from './assistantEvidence.ts';
+import {
+  applyEvent, DEFAULT_PREFS, draftSettingsText, EMPTY_LIVE, folderName, loadPrefs, MEMORY_CHOICES, mcpConfig, memoryLevel, memoryText,
+  parentFolder, pickCloudModel, PREFS_KEY, PROVIDERS, RECOMMENDED_OLLAMA, requestMessages, suggestions, validateQuestion,
+  type AgentEvent, type AgentReply, type AgentRequest, type AnswerLength, type AssistantMessage, type AssistantPrefs, type AssistantProvider, type LiveAnswer, type MemoryUse,
+} from './assistant.ts';
 import AssistantMarkdown from './AssistantMarkdown.tsx';
 import OllamaSetup from './OllamaSetup.tsx';
-import { planBiologyLookup } from './assistantBiologyPlan.ts';
-import {browserOllamaModels,browserOllamaPull,browserAssistantChat} from './webAssistant.ts';
+import { browserAgentChat, browserCloudModels, browserMcpCommand, browserOllamaModels, browserOllamaPull } from './webAssistant.ts';
 
-type Props = {config:AnalysisConfig; status:string; result:ResultData|null; logs:string[]};
-type BiologyEvidence = {text:string; sourceUrls:string[]};
+type Props = {config:AnalysisConfig; status:string; logs:string[]; analysisDir:string|null};
+type OllamaState = 'checking'|'ready'|'empty'|'offline';
+const desktop = isTauri();
+const PROVIDER_ICONS:Record<AssistantProvider,typeof Cpu> = {ollama:Cpu, openai:Cloud, anthropic:Sparkles};
+const LENGTHS:{value:AnswerLength; label:string}[] = [{value:'short',label:'Short'},{value:'normal',label:'Normal'},{value:'long',label:'Detailed'}];
 
+function savedPrefs():AssistantPrefs {
+  try{return loadPrefs(localStorage.getItem(PREFS_KEY));}catch{return DEFAULT_PREFS;}
+}
 
-export default function AssistantWorkspace({config,status,result,logs}:Props) {
-  const [provider,setProvider] = useState<AssistantProvider>('ollama');
-  const [model,setModel] = useState('');
+export default function AssistantWorkspace({config,status,logs,analysisDir}:Props) {
+  const [prefs,setPrefs] = useState<AssistantPrefs>(savedPrefs);
+  const [apiKeys,setApiKeys] = useState<Partial<Record<AssistantProvider,string>>>({}); // never saved
   const [installed,setInstalled] = useState<string[]>([]);
-  const [customModel,setCustomModel] = useState(false);
-  const [modelNotice,setModelNotice] = useState('');
-  const [maxOutputTokens,setMaxOutputTokens] = useState<512|1024|2048>(1024);
-  const [pulling,setPulling] = useState(false);
-  const [endpoint,setEndpoint] = useState('https://api.openai.com/v1/chat/completions');
-  const [apiKey,setApiKey] = useState(''); // Never persist credentials.
-  const [options,setOptions] = useState<AssistantContextOptions>({analysis:false,results:false,logs:false});
-  const [evidencePolicy,setEvidencePolicy] = useState<EvidencePolicy>('off');
-  const [permissionOpen,setPermissionOpen] = useState(false);
+  const [ollama,setOllama] = useState<OllamaState>('checking');
+  const [cloudModels,setCloudModels] = useState<Partial<Record<AssistantProvider,string[]>>>({});
+  const [cloudNote,setCloudNote] = useState('');
+  const [pulling,setPulling] = useState('');
+  const [customModel,setCustomModel] = useState('');
   const [messages,setMessages] = useState<AssistantMessage[]>([]);
   const [draft,setDraft] = useState('');
   const [pending,setPending] = useState(false);
-  const [streamed,setStreamed] = useState('');
-  const [biologyTaxon,setBiologyTaxon] = useState('9606');
-  const [biologyBusy,setBiologyBusy] = useState(false);
-  const [autoBiology,setAutoBiology] = useState(isTauri());
-  const [lookupStatus,setLookupStatus] = useState('');
-  const [answerSources,setAnswerSources] = useState<Record<number,string[]>>({});
+  const [live,setLive] = useState<LiveAnswer>(EMPTY_LIVE);
+  const [memory,setMemory] = useState<MemoryUse|null>(null);
   const [error,setError] = useState('');
-  const [copied,setCopied] = useState(false);
+  const [settingsOpen,setSettingsOpen] = useState(false);
+  const [copied,setCopied] = useState('');
+  const [mcp,setMcp] = useState<{command:string; folder:string}|null>(null);
+  const abortRef = useRef<AbortController|null>(null);
   const endRef = useRef<HTMLDivElement>(null);
-  const permissionCancelRef = useRef<HTMLButtonElement>(null);
-  const basicContext = useMemo(()=>buildAssistantContext(config,status,result,logs,options),[config,status,result,logs,options]);
-  const evidence = useMemo(()=>proteinFeatureEvidence(result),[result]);
-  // Context preview includes only selected TSV evidence, never stale biological annotations.
-  const scientificEvidence = evidencePolicy==='off'||!result?'':evidence;
-  const sharedContext = assistantRequestContext(basicContext,scientificEvidence);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  useEffect(()=>{endRef.current?.scrollIntoView({behavior:'smooth',block:'nearest'});},[messages,pending]);
-  useEffect(()=>{if(permissionOpen)permissionCancelRef.current?.focus();},[permissionOpen]);
+  const provider = prefs.provider;
+  const info = PROVIDERS[provider];
+  const model = prefs.models[provider] ?? '';
+  const apiKey = apiKeys[provider] ?? '';
+  const readAnalysis = info.cloud ? prefs.readAnalysis.cloud : prefs.readAnalysis.local;
+  const analysisName = analysisDir ? folderName(analysisDir) : '';
+  const busy = pending || !!pulling;
+  const needsKey = info.cloud && !apiKey.trim();
+  const modelChoices = provider==='ollama' ? installed : (cloudModels[provider] ?? []);
+  const ready = !!model.trim() && !needsKey && (provider!=='ollama' || ollama==='ready');
+  const prompts = useMemo(()=>suggestions(readAnalysis&&!!analysisDir),[readAnalysis,analysisDir]);
+
+  useEffect(()=>{try{localStorage.setItem(PREFS_KEY,JSON.stringify(prefs));}catch{/* private mode */}},[prefs]);
+  useEffect(()=>{endRef.current?.scrollIntoView({behavior:'smooth',block:'nearest'});},[messages,live.text,live.steps.length]);
+  useEffect(()=>{if(provider==='ollama')void refreshOllama();},[provider]);
   useEffect(()=>{
-    if(provider!=='ollama')return;
-    let live=true;
-    (isTauri()?invoke<string[]>('assistant_ollama_models'):browserOllamaModels()).then(names=>{
-      if(!live)return;
-      setInstalled(names);
-      setModel(previous=>names.includes(previous)?previous:(names[0]??previous));
-      setCustomModel(previous=>previous && !names.length);
-      setModelNotice(names.length?`${names.length} installed model(s) found.`:'Ollama is running, but no downloaded models were found. Enter a model name to download.');
-    }).catch(e=>{if(live){setInstalled([]);setCustomModel(true);setModelNotice(String(e));}});
-    return ()=>{live=false;};
-  },[provider]);
+    // Load the provider's model list once a key is typed.
+    if(!info.cloud||!apiKey.trim())return;
+    const timer=setTimeout(()=>void refreshCloud(),700);
+    return ()=>clearTimeout(timer);
+  },[provider,apiKey,prefs.endpoint]);
+  useEffect(()=>{
+    if(!settingsOpen||mcp)return;
+    (desktop?invoke<string>('assistant_mcp_command').then(command=>({command,folder:analysisDir?parentFolder(analysisDir):''})):browserMcpCommand())
+      .then(setMcp).catch(()=>setMcp({command:'',folder:''}));
+  },[settingsOpen]);
 
-  async function refreshModels(prefer?:string){
-    try {
-      const names=await (isTauri()?invoke<string[]>('assistant_ollama_models'):browserOllamaModels());
+  function update(patch:Partial<AssistantPrefs>){setPrefs(previous=>({...previous,...patch}));}
+  function setModel(name:string){setPrefs(previous=>({...previous,models:{...previous.models,[previous.provider]:name}}));}
+
+  async function refreshOllama(prefer?:string){
+    setOllama(current=>current==='ready'?current:'checking');
+    try{
+      const names=await (desktop?invoke<string[]>('assistant_ollama_models'):browserOllamaModels());
       setInstalled(names);
-      if(prefer&&names.includes(prefer)){setModel(prefer);setCustomModel(false);}
-      else if(names.length&&!model){setModel(names[0]);setCustomModel(false);}
-      setModelNotice(names.length?`${names.length} installed model(s) found.`:'No installed models found.');
-    }catch(e){setModelNotice(String(e));}
+      setOllama(names.length?'ready':'empty');
+      setPrefs(previous=>{
+        const current=previous.models.ollama;
+        const next=prefer&&names.includes(prefer)?prefer:current&&names.includes(current)?current:names[0];
+        return next===current?previous:{...previous,models:{...previous.models,ollama:next}};
+      });
+    }catch{setInstalled([]);setOllama('offline');}
   }
-  function selectProvider(next: AssistantProvider) {
-    setProvider(next);setMessages([]);setAnswerSources({});setApiKey('');setModel(next==='ollama'?'':'gpt-4.1-mini');
-    setCustomModel(false);setError('');setPermissionOpen(false);
+
+  async function refreshCloud(){
+    setCloudNote('Loading models…');
+    try{
+      const ids=await (desktop
+        ?invoke<string[]>('assistant_cloud_models',{provider,endpoint:provider==='openai'?prefs.endpoint||null:null,apiKey})
+        :browserCloudModels(provider,apiKey));
+      setCloudModels(previous=>({...previous,[provider]:ids}));
+      setPrefs(previous=>({...previous,models:{...previous.models,[provider]:pickCloudModel(provider,ids,previous.models[provider])}}));
+      setCloudNote(ids.length?'':'No chat models were found for this key.');
+    }catch(e){setCloudNote(String(e).replace(/^Error: /,''));}
   }
-  async function pullModel(){
-    if(pulling||pending||!model.trim())return;
-    const choice=model.trim();
-    if(!window.confirm(`Download ${choice} using local Ollama? This can use several gigabytes of disk space and network traffic.`))return;
-    setPulling(true);setModelNotice(`Downloading ${choice} with Ollama. This can take several minutes; progress is not streamed yet.`);setError('');
-    try {
-      if(isTauri())await invoke('assistant_ollama_pull',{model:choice});
+
+  async function pull(name:string){
+    const choice=name.trim();
+    if(!choice||busy)return;
+    setPulling(choice);setError('');
+    try{
+      if(desktop)await invoke('assistant_ollama_pull',{model:choice});
       else await browserOllamaPull(choice);
-      await refreshModels(choice);
-      setModelNotice(`Downloaded ${choice}. Ready to chat.`);
-    } catch(e){setModelNotice(`Download failed: ${String(e)}`);}
-    finally{setPulling(false);}
+      setCustomModel('');
+      await refreshOllama(choice);
+    }catch(e){setError(`Could not download ${choice}: ${String(e).replace(/^Error: /,'')}`);}
+    finally{setPulling('');}
   }
-  async function transmit(withEvidence:boolean){
-    const question=draft.trim();
-    const potentialPlan=planBiologyLookup(question,messages,withEvidence?evidence:'');
-    const plan=autoBiology?potentialPlan:null;
-    if(!autoBiology&&potentialPlan){
-      setPermissionOpen(false);setError('Biological identity or function requires sourced evidence. Enable automatic biological research to request a read-only UniProt/STRING lookup.');return;
-    }
-    if(plan?.kind==='unresolved'){
-      setPermissionOpen(false);
-      setError(plan.reason);
-      return;
-    }
-    let fetched:BiologyEvidence|null=null;
-    if(plan?.kind==='lookup'){
-      const ids=plan.identifiers.join(', ');
-      const taxon=Number(biologyTaxon);
-      if(plan.mode==='string'&&(!Number.isSafeInteger(taxon)||taxon<1||taxon>100_000_000)){
-        setError('Choose a valid NCBI taxonomy ID before a STRING lookup.');setPermissionOpen(false);return;
-      }
-      const service=plan.mode==='uniprot'?'UniProt':'STRING';
-      const consent=`Retrieve authoritative ${service} evidence for ${ids}?\n\n${plan.selectionNotice}\n\nOnly these identifier(s)${plan.mode==='string'?` and NCBI taxonomy ${taxon} (verify species)`:''} will be sent to ${service}. No spectra, feature rows, filenames or chat history will be uploaded to the database.\n\nThe retrieved annotation and this question will then be sent to ${provider==='openai_compatible'?'your selected cloud AI model':'local Ollama'}${withEvidence?' along with the authorised TSV evidence':''}.\n\nAllow this read-only internet lookup?`;
-      if(!window.confirm(consent)){
-        setPermissionOpen(false);
-        setError('Biological lookup was not authorised. No biological answer was generated without a verifiable source.');
-        return;
-      }
-    }
-    setPermissionOpen(false);setPending(true);setError('');setStreamed('');setLookupStatus('');
+
+  async function send(text=draft){
+    const problem=validateQuestion(text);
+    if(problem||!ready||busy){if(problem&&text)setError(problem);return;}
+    const question=text.trim();
+    const transcript:AssistantMessage[]=[...messages,{role:'user',content:question}];
+    setMessages(transcript);setDraft('');setError('');setPending(true);setLive(EMPTY_LIVE);
+    const request:AgentRequest={
+      provider, model:model.trim(), endpoint:provider==='openai'&&desktop&&prefs.endpoint.trim()?prefs.endpoint.trim():null,
+      apiKey:info.cloud?apiKey.trim():null, messages:requestMessages(transcript),
+      readAnalysis, onlineLookups:prefs.onlineLookups, answerLength:prefs.answerLength, memory:prefs.memory,
+      analysisDir:readAnalysis?analysisDir:null, sessionLog:readAnalysis?logs.slice(-2000):[],
+      draftSettings:readAnalysis?draftSettingsText(config):'',
+    };
+    const onEvent=(event:AgentEvent)=>{
+      setLive(previous=>applyEvent(previous,event));
+      if(event.kind==='memory')setMemory({used:event.used,limit:event.limit});
+    };
     let unlisten:UnlistenFn|undefined;
-    try {
-      if(plan?.kind==='lookup'){
-        setBiologyBusy(true);
-        setLookupStatus(`Retrieving ${plan.mode==='uniprot'?'UniProt':'STRING'} annotations for ${plan.identifiers.join(', ')}…`);
-        const lookups=plan.mode==='string'?[plan.identifiers.join(', ')]:plan.identifiers;
-        const replies=await Promise.all(lookups.map(identifiers=>invoke<BiologyEvidence>('assistant_biology_lookup',{
-          mode:plan.mode,identifiers,species:plan.mode==='string'?Number(biologyTaxon):null,
-        })));
-        fetched={text:[`AUTO-RETRIEVED SOURCE EVIDENCE. Selection: ${plan.selectionNotice}`,...replies.map(r=>r.text)].join('\n\n'),
-          sourceUrls:[...new Set(replies.flatMap(r=>r.sourceUrls))]};
-        setLookupStatus('');setBiologyBusy(false);
+    try{
+      let reply:AgentReply;
+      if(desktop){
+        const requestId=crypto.randomUUID();
+        unlisten=await listen<{requestId:string; event:AgentEvent}>('assistant-agent-event',e=>{if(e.payload.requestId===requestId)onEvent(e.payload.event);});
+        reply=await invoke<AgentReply>('assistant_agent_chat',{request,requestId});
+      }else{
+        abortRef.current=new AbortController();
+        reply=await browserAgentChat(request,onEvent,abortRef.current.signal);
       }
-      // Use only evidence retrieved for this question; no carryover to a different protein.
-      const selectedEvidence=[withEvidence&&result?evidence:'',fetched?.text??''].filter(Boolean).join('\n\n');
-      const content=assistantRequestContext(basicContext,selectedEvidence);
-      if(content.length>6000)throw new Error('Verified evidence exceeds the 6,000-character request limit. Select fewer proteins.');
-      const transcript:AssistantMessage[]=[...messages,{role:'user',content:question}];
-      // Avoid letting earlier hallucinated assistant messages override newly verified annotation.
-      const requestMessages:AssistantMessage[]=fetched?[{role:'user',content:question}]:transcript.slice(-10);
-      const validation=validateAssistantMessages(requestMessages);
-      if(validation)throw new Error(validation);
-      setMessages(transcript);setDraft('');
-      const requestId=crypto.randomUUID();
-      if(provider==='ollama'&&isTauri()){
-        unlisten=await listen<{requestId:string;text:string}>('opendia-assistant-token',event=>{
-          if(event.payload.requestId===requestId)setStreamed(previous=>previous+event.payload.text);
-        });
-      }
-      const chatRequest={provider,model:model.trim(),endpoint:provider==='openai_compatible'?endpoint.trim():null,
-        apiKey:provider==='openai_compatible'?apiKey:null,messages:requestMessages,context:content,
-        maxOutputTokens:provider==='ollama'?maxOutputTokens:null};
-      const answer= isTauri()?await invoke<string>('assistant_chat',{request:chatRequest,requestId})
-        :await browserAssistantChat(chatRequest);
-      // Capture the source array before entering the state callback (TS null narrowing).
-      const sourceUrls=fetched?.sourceUrls;
-      if(sourceUrls)setAnswerSources(previous=>({...previous,[transcript.length]:sourceUrls}));
-      setMessages(previous=>[...previous,{role:'assistant',content:answer}]);setStreamed('');
-    }catch(e){setError(`${String(e)}${provider==='ollama'&&streamed?' Partial text above is unfinished.':''}`);}
-    finally{unlisten?.();setLookupStatus('');setBiologyBusy(false);setPending(false);}
-  }
-  function send(){
-    if(pending||biologyBusy||pulling||permissionOpen||!draft.trim())return;
-    if(provider==='ollama'&&installed.length&&!installed.includes(model.trim())){
-      setError('The selected Ollama model is not installed. Use Download model first.');return;
+      if(reply.memory)setMemory(reply.memory);
+      setMessages(previous=>[...previous,{role:'assistant',content:reply.answer,steps:reply.steps,sources:reply.sources,notices:reply.notices}]);
+    }catch(e){
+      const message=String(e).replace(/^(Error|AbortError): /,'');
+      setError(/Stopped|aborted/i.test(message)?'Stopped.':message);
+    }finally{
+      unlisten?.();abortRef.current=null;setPending(false);setLive(EMPTY_LIVE);
+      setTimeout(()=>inputRef.current?.focus(),0);
     }
-    const groundedWithoutRows=planBiologyLookup(draft,messages,'');
-    if(evidencePolicy==='ask'&&result&&(!groundedWithoutRows||groundedWithoutRows.kind==='unresolved')){setPermissionOpen(true);return;}
-    void transmit(evidencePolicy==='allow_read_only');
   }
-  async function copyConversation(){
-    try{await navigator.clipboard.writeText(messages.map((m,i)=>`${m.role.toUpperCase()}: ${m.content}${answerSources[i]?.length?'\nSources: '+answerSources[i].join(', '):''}`).join('\n\n'));setCopied(true);}
-    catch(e){setError(String(e));}
+
+  function stop(){
+    if(desktop)void invoke('assistant_agent_cancel');
+    else abortRef.current?.abort();
   }
-  const unavailable=provider==='ollama'&&model.trim()&&!installed.includes(model.trim());
+
+  function newChat(){
+    if(pending)return;
+    setMessages([]);setError('');setMemory(null);setCopied('');
+    inputRef.current?.focus();
+  }
+
+  async function copy(text:string, what:string){
+    try{await navigator.clipboard.writeText(text);setCopied(what);setTimeout(()=>setCopied(''),1800);}
+    catch{setError('Copying to the clipboard is not allowed here.');}
+  }
+  const transcriptText=()=>messages.map(m=>`${m.role==='user'?'You':'Assistant'}: ${m.content}${m.sources?.length?`\nSources: ${m.sources.join(', ')}`:''}`).join('\n\n');
+
+  const setupNeeded = provider==='ollama' && ollama!=='ready';
+  const placeholder = !ready
+    ? (provider==='ollama'?'Set up a model above to start…':needsKey?`Enter your ${info.name} API key to start…`:'Choose a model to start…')
+    : 'Ask about OpenDIA, your results, settings or log…';
+
   return <div className="content assistant-workspace">
-    <div className="page-head"><div><p className="eyebrow">OPTIONAL AI ASSISTANT</p><h1>Scientific assistant</h1>
-      <p>Ask about OpenDIA settings, logs and result summaries. Your local scientific engine remains the source of truth.</p></div></div>
-    <section className="work-card assistant-config">
-      <div className="assistant-config-head"><Bot size={19}/><strong>Model connection</strong><span className="muted small">Connects to Ollama for discovery, and to your model when you send</span></div>
-      <div className="assistant-model-fields" data-tour="assistant-model">
-        <label>Provider<select aria-label="AI provider" value={provider} disabled={pending||pulling} onChange={e=>selectProvider(e.target.value as AssistantProvider)}>
-          <option value="ollama">Ollama (local device)</option><option value="openai_compatible">OpenAI HTTPS API (cloud)</option>
-        </select></label>
-        {provider==='ollama'?<div className="assistant-model-picker"><label>Installed Ollama models
-          <select aria-label="Installed Ollama models" value={customModel||!installed.includes(model)?'__custom__':model} disabled={pending||pulling} onChange={e=>{
-            if(e.target.value==='__custom__'){setCustomModel(true);setModel('');}else{setCustomModel(false);setModel(e.target.value);}
-          }}>
-            {!installed.length&&<option value="__custom__">No installed models / enter manually</option>}
-            {installed.map(name=><option key={name} value={name}>{name}</option>)}
-            {installed.length>0&&<option value="__custom__">Other model (download)…</option>}
-          </select></label>
-          <button type="button" className="button secondary small-btn" disabled={pending||pulling} onClick={()=>void refreshModels()} aria-label="Refresh Ollama models"><RefreshCcw size={14}/> Refresh</button>
-          {(customModel||!installed.includes(model))&&<label className="assistant-custom-model">Model name<input aria-label="New Ollama model name" value={model} disabled={pending||pulling} placeholder="e.g. llama3.2" onChange={e=>setModel(e.target.value)}/></label>}
-          {unavailable&&<button type="button" className="button secondary small-btn" disabled={pending||pulling} onClick={()=>void pullModel()}><Download size={14}/> {pulling?'Downloading…':'Download model'}</button>}
-          {pulling&&<span role="status"><LoaderCircle className="spin" size={14}/> Downloading with Ollama…</span>}
-        </div>:<label>Model<input aria-label="AI model" value={model} disabled={pending} spellCheck={false} onChange={e=>setModel(e.target.value)} placeholder="Provider model name"/></label>}
-        {provider==='openai_compatible'&&<>
-          <label className="assistant-endpoint">HTTPS chat completions URL<input aria-label="AI HTTPS endpoint" type="url" spellCheck={false} value={endpoint} disabled={pending||!isTauri()} onChange={e=>setEndpoint(e.target.value)}/></label>
-          <label className="assistant-key">API key (this session only)<input aria-label="AI API key" type="password" autoComplete="off" spellCheck={false} value={apiKey} disabled={pending} onChange={e=>setApiKey(e.target.value)} placeholder="Bearer token"/></label>
+    <div className="page-head"><div><p className="eyebrow">ASSISTANT</p><h1>Ask about your analysis</h1>
+      <p>Questions about OpenDIA, your results, the settings used and the log. The assistant reads, it never changes or runs anything.</p></div></div>
+
+    <section className="work-card assistant-panel" data-tour="assistant-chat">
+      <header className="assistant-bar" data-tour="assistant-model">
+        <div className="assistant-providers" role="radiogroup" aria-label="Where the AI model runs">
+          {(Object.keys(PROVIDERS) as AssistantProvider[]).map(key=>{const Icon=PROVIDER_ICONS[key];return <button key={key} type="button" role="radio" aria-checked={provider===key} className={provider===key?'active':''} disabled={busy} onClick={()=>{update({provider:key});setError('');setCloudNote('');}}>
+            <Icon size={14}/> {PROVIDERS[key].label}</button>;})}
+        </div>
+        <label className="assistant-model">
+          <span className="sr-only">Model</span>
+          {modelChoices.length
+            ? <select aria-label="Model" value={modelChoices.includes(model)?model:''} disabled={busy} onChange={e=>setModel(e.target.value)}>
+                {!modelChoices.includes(model)&&<option value="">Choose a model</option>}
+                {modelChoices.map(name=><option key={name} value={name}>{name}</option>)}
+              </select>
+            : <input aria-label="Model" value={model} disabled={busy||provider==='ollama'} spellCheck={false} placeholder={provider==='ollama'?'No model yet':needsKey?'Enter the API key first':'Model name'} onChange={e=>setModel(e.target.value)}/>}
+        </label>
+        {provider==='ollama'&&<button type="button" className="icon-button" title="Check for models again" aria-label="Check for models again" disabled={busy} onClick={()=>void refreshOllama()}><RefreshCcw size={15}/></button>}
+        <div className="assistant-bar-actions">
+          <button type="button" className={`button secondary small-btn ${settingsOpen?'pressed':''}`} aria-expanded={settingsOpen} onClick={()=>setSettingsOpen(open=>!open)}><Settings2 size={14}/> Settings</button>
+          <button type="button" className="button secondary small-btn" disabled={pending||!messages.length} onClick={newChat}><MessageSquarePlus size={14}/> New chat</button>
+        </div>
+      </header>
+
+      {info.cloud&&<div className="assistant-key">
+        <KeyRound size={15}/>
+        <input aria-label={`${info.name} API key`} type="password" autoComplete="off" spellCheck={false} value={apiKey} disabled={busy}
+          placeholder={`${info.name} API key (${info.keyHint})`} onChange={e=>setApiKeys(keys=>({...keys,[provider]:e.target.value}))}/>
+        <a href={info.keyUrl} target="_blank" rel="noopener noreferrer">Get a key <ExternalLink size={12}/></a>
+        <span className="muted small">{cloudNote||'Kept only while the app is open.'}</span>
+      </div>}
+
+      {setupNeeded&&<div className="assistant-setup" role="status">
+        {ollama==='checking'&&<p><LoaderCircle className="spin" size={15}/> Looking for Ollama on this computer…</p>}
+        {ollama==='offline'&&<>
+          <p><strong>Ollama is not running.</strong> It runs AI models privately on this computer. Install or start it, then press <RefreshCcw size={12}/>.</p>
+          {desktop?<OllamaSetup onReady={()=>void refreshOllama()}/>:<p><a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">Download Ollama <ExternalLink size={12}/></a></p>}
         </>}
+        {ollama==='empty'&&<>
+          <p><strong>Download a model to start.</strong> Models that can look things up in your results work best:</p>
+          <div className="assistant-recommended">
+            {RECOMMENDED_OLLAMA.map(m=><button key={m.name} type="button" disabled={busy} onClick={()=>void pull(m.name)}>
+              {pulling===m.name?<LoaderCircle className="spin" size={15}/>:<Download size={15}/>}
+              <span><strong>{m.name}</strong><small>{m.size} · {m.note}</small></span></button>)}
+          </div>
+          <form className="assistant-custom-model" onSubmit={e=>{e.preventDefault();void pull(customModel);}}>
+            <input aria-label="Other Ollama model" value={customModel} disabled={busy} placeholder="Other model, e.g. mistral-small" onChange={e=>setCustomModel(e.target.value)}/>
+            <button type="submit" className="button secondary small-btn" disabled={busy||!customModel.trim()}>Download</button>
+          </form>
+          {pulling&&<p className="muted small"><LoaderCircle className="spin" size={13}/> Downloading {pulling}. This can take several minutes.</p>}
+        </>}
+      </div>}
+
+      {settingsOpen&&<div className="assistant-settings" data-tour="assistant-settings">
+        <div className="assistant-setting">
+          <span>Answer length</span>
+          <div className="segmented small">{LENGTHS.map(l=><button key={l.value} type="button" className={prefs.answerLength===l.value?'active':''} onClick={()=>update({answerLength:l.value})}>{l.label}</button>)}</div>
+        </div>
+        {provider==='ollama'&&<div className="assistant-setting">
+          <span>Model memory</span>
+          <select aria-label="Model memory" value={String(prefs.memory)} onChange={e=>update({memory:e.target.value==='null'?null:Number(e.target.value)})}>
+            {MEMORY_CHOICES.map(c=><option key={String(c.value)} value={String(c.value)}>{c.label}</option>)}
+          </select>
+          <small>How much of the conversation the model can keep in mind. More uses more of your computer's memory.</small>
+        </div>}
+        {provider==='ollama'&&<div className="assistant-setting">
+          <span>Other model</span>
+          <form className="assistant-custom-model" onSubmit={e=>{e.preventDefault();void pull(customModel);}}>
+            <input aria-label="Download another Ollama model" value={customModel} disabled={busy} placeholder="e.g. qwen3:8b" onChange={e=>setCustomModel(e.target.value)}/>
+            <button type="submit" className="button secondary small-btn" disabled={busy||!customModel.trim()}>{pulling?<LoaderCircle className="spin" size={13}/>:<Download size={13}/>} Download</button>
+          </form>
+        </div>}
+        {provider==='openai'&&desktop&&<div className="assistant-setting">
+          <span>API address</span>
+          <input aria-label="OpenAI-compatible API address" type="url" spellCheck={false} value={prefs.endpoint} placeholder="https://api.openai.com/v1/chat/completions" onChange={e=>update({endpoint:e.target.value})}/>
+          <small>Leave empty for OpenAI. Any OpenAI-compatible service works, for example LM Studio on this computer.</small>
+        </div>}
+        <label className="assistant-toggle">
+          <input type="checkbox" checked={readAnalysis} onChange={e=>update({readAnalysis:{...prefs.readAnalysis,[info.cloud?'cloud':'local']:e.target.checked}})}/>
+          <span><strong>Let the assistant read my analysis</strong><small>{info.cloud?`Results, settings and log excerpts are sent to ${info.name} when needed.`:'Results, settings and log stay on this computer.'}</small></span>
+        </label>
+        <label className="assistant-toggle">
+          <input type="checkbox" checked={prefs.onlineLookups} onChange={e=>update({onlineLookups:e.target.checked})}/>
+          <span><strong>Look up proteins online</strong><small>Sends protein accessions (nothing else) to UniProt and STRING.</small></span>
+        </label>
+        <details className="assistant-mcp">
+          <summary><Info size={14}/> Use OpenDIA in other AI apps (MCP)</summary>
+          <p>Apps such as Claude Desktop, Cursor or jcode can use the same read-only tools. Add this to the app's MCP settings{mcp?.folder?'; it points to your results folder':''}:</p>
+          {mcp?.command?<><pre>{mcpConfig(mcp.command,mcp.folder)}</pre>
+            <button type="button" className="button secondary small-btn" onClick={()=>void copy(mcpConfig(mcp.command,mcp.folder),'mcp')}>{copied==='mcp'?<Check size={13}/>:<ClipboardCopy size={13}/>} {copied==='mcp'?'Copied':'Copy'}</button></>
+            :<p className="muted small">{mcp?'Build the OpenDIA reader (opendia-science) to use this.':'Loading…'}</p>}
+        </details>
+      </div>}
+
+      <div className={`assistant-context ${readAnalysis&&analysisDir?'on':''}`} data-tour="assistant-context">
+        {readAnalysis
+          ? analysisDir
+            ? <><FolderOpen size={14}/> Reading <strong title={analysisDir}>{analysisName}</strong>{status==='running'||status==='preparing'?' (still running)':''}</>
+            : <><Info size={14}/> No finished analysis yet. Answers cover OpenDIA and the settings on screen.</>
+          : <><Info size={14}/> Not reading your analysis. Turn it on in Settings.</>}
+        {memory&&provider==='ollama'&&<span className={`assistant-memory ${memoryLevel(memory)}`} title="How full the model's memory is. Start a new chat when it gets full.">
+          <span className="assistant-memory-bar"><span style={{width:`${Math.min(100,100*memory.used/memory.limit)}%`}}/></span> Memory {memoryText(memory)}</span>}
       </div>
-      {provider==='ollama'&&<OllamaSetup onReady={()=>{void refreshModels();}}/>}
-      {!isTauri()&&provider==='openai_compatible'&&<p className="muted small">Cloud chat uses only the official OpenAI HTTPS endpoint via this localhost service. Your chat and explicitly selected context leave your computer; the API key is used for this request and is never stored. Other arbitrary compatible endpoints remain desktop-only.</p>}
-      {!isTauri()&&provider==='ollama'&&<p className="muted small">Browser chat uses Ollama running on the same machine as the OpenDIA service. <a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">Download Ollama</a> and start its local service before refreshing models. No model output is sent to an external AI service.</p>}
-      {provider==='ollama'&&<div className="assistant-output-setting" data-tour="assistant-output"><label>Response length
-        <select aria-label="Ollama response length" value={maxOutputTokens} disabled={pending||pulling} onChange={e=>setMaxOutputTokens(Number(e.target.value) as 512|1024|2048)}>
-          <option value={512}>Brief (512 tokens)</option>
-          <option value={1024}>Standard (1,024 tokens)</option>
-          <option value={2048}>Detailed (2,048 tokens)</option>
-        </select></label><span className="muted small">Longer answers take more time; local Ollama still has a five-minute request timeout.</span></div>}
-      {provider==='ollama'&&<p className="muted small" role="status">{modelNotice||'Checking installed models on local Ollama…'}</p>}
-      <p className="muted small">{provider==='ollama'?'Ollama uses 127.0.0.1:11434. Download requires explicit confirmation; no cloud chat provider is contacted.':'Cloud mode sends your conversation and explicitly authorised context to the configured HTTPS endpoint.'}</p>
-      <div className="assistant-context-header"><strong>Optional context</strong><span className="muted small">Preview exactly what is attached to each request</span></div>
-      <div className="assistant-context-switches" data-tour="assistant-context">
-        <label><input type="checkbox" checked={options.analysis} disabled={pending} onChange={e=>setOptions(o=>({...o,analysis:e.target.checked}))}/> Current analysis settings (no paths)</label>
-        <label><input type="checkbox" checked={options.results} disabled={pending||!result} onChange={e=>setOptions(o=>({...o,results:e.target.checked}))}/> Exported result summary{!result?' (not loaded)':''}</label>
-        <label><input type="checkbox" checked={options.logs} disabled={pending||!logs.length} onChange={e=>setOptions(o=>({...o,logs:e.target.checked}))}/> Recent session logs (may contain paths)</label>
-      </div>
-      <div className="assistant-evidence-policy" data-tour="assistant-permission"><label>Record-level results access
-        <select aria-label="Results evidence permission" value={evidencePolicy} disabled={pending} onChange={e=>setEvidencePolicy(e.target.value as EvidencePolicy)}>
-          <option value="off">Strict — no feature records</option>
-          <option value="ask">Ask permission for each message</option>
-          <option value="allow_read_only">Allow read-only TSV evidence (this session)</option>
-        </select></label><span className="muted small">Loaded Results TSV only; top protein-associated feature q-values. No arbitrary file access, command execution or protein-level FDR claims.</span></div>
-      <div className="assistant-biology" data-tour="assistant-biology">
-        <div className="assistant-context-header"><strong>Automatic biological research</strong><span className="muted small">Fixed UniProt / STRING APIs · read-only · explicit consent per lookup</span></div>
-        <label className="assistant-auto-lookup"><input type="checkbox" checked={autoBiology} disabled={pending||!isTauri()} onChange={event=>setAutoBiology(event.target.checked)}/> Automatically resolve proteins from my question or authorised Results evidence, then ask permission to retrieve sourced annotations.</label>
-        <p className="muted small">{!isTauri()&&"Automatic UniProt/STRING retrieval is not yet connected to the browser; source-dependent questions fail closed. "}The Assistant never treats alphabetical tied feature q-values as a unique protein ranking. Database evidence is retrieved before inference, and previous unsourced model claims are excluded from the new request.</p>
-        <label className="assistant-taxon">STRING taxonomy (NCBI): <input aria-label="Automatic STRING species taxon" value={biologyTaxon} disabled={pending||biologyBusy} onChange={e=>setBiologyTaxon(e.target.value)} inputMode="numeric"/> <span className="muted small">Default 9606 (human); verify for your dataset before approval.</span></label>
-        {lookupStatus&&<p className="muted small" role="status">{lookupStatus}</p>}
-      </div>
-      <details className="assistant-context-preview"><summary>Context preview <ChevronDown size={14}/></summary><pre>{sharedContext||'No application context selected. Only your messages will be sent.'}{evidencePolicy==='ask'&&result?'\n\nRecord-level evidence requires explicit approval before each send.':''}</pre></details>
-    </section>
-    <section className="work-card assistant-chat" data-tour="assistant-chat">
-      <div className="assistant-chat-heading"><div><h2>Conversation</h2><span className="muted small">Session only · read-only · AI suggestions never run commands</span></div>
-        <div className="assistant-actions"><button type="button" className="button secondary small-btn" disabled={!messages.length} onClick={()=>void copyConversation()}>{copied?<Check size={14}/>:<ClipboardCopy size={14}/>} {copied?'Copied':'Copy'}</button>
-        <button type="button" className="button secondary small-btn" disabled={pending||!messages.length} onClick={()=>{setMessages([]);setAnswerSources({});setError('');setCopied(false);}}><Trash2 size={14}/> Clear</button></div></div>
+
       <div className="assistant-conversation" role="log" aria-live="polite">
-        {!messages.length&&<div className="assistant-welcome"><Bot size={30}/><h3>What would you like to explore?</h3><p>Optional context is sent only as permitted.</p>
-          <div className="assistant-suggestions">{['Explain m-score, d-score and rank-1 q-values','Which protein labels have the lowest associated feature q-values in my loaded results?','What should I check before trusting an FDR curve?'].map(q=><button type="button" key={q} disabled={pending} onClick={()=>setDraft(q)}>{q}</button>)}</div></div>}
-        {messages.map((m,i)=><div className={`assistant-message assistant-${m.role}`} key={i}><div className="assistant-role">{m.role==='user'?'You':'AI assistant'}</div>{m.role==='assistant'?<><AssistantMarkdown text={m.content}/>{(answerSources[i]?.length??0)>0&&<div className="assistant-answer-sources"><strong>Sources consulted (model interpretation unverified):</strong> {answerSources[i].map(url=><a key={url} href={url} target="_blank" rel="noopener noreferrer">{url}</a>)}</div>}</>:<div>{m.content}</div>}</div>)}
-        {(pending||streamed)&&<div className="assistant-message assistant-assistant assistant-partial" aria-live="off">
-          <div className="assistant-role">{pending?'AI assistant · generating':'AI assistant · incomplete response'}</div>
-          {streamed?<AssistantMarkdown text={streamed}/>:<div className="assistant-thinking"><LoaderCircle className="spin" size={16}/> {lookupStatus||`Waiting for ${provider==='ollama'?(isTauri()?'first local token':'local Ollama response'):'cloud model'}…`}</div>}
+        {!messages.length&&!pending&&<div className="assistant-welcome">
+          <Bot size={30}/><h3>{readAnalysis&&analysisDir?'What would you like to know about this analysis?':'What would you like to know?'}</h3>
+          <div className="assistant-suggestions">{prompts.map(q=><button type="button" key={q} disabled={!ready||busy} onClick={()=>void send(q)}>{q}</button>)}</div>
+        </div>}
+        {messages.map((m,i)=><div className={`assistant-message assistant-${m.role}`} key={i}>
+          {m.role==='assistant'?<>
+            {!!m.steps?.length&&<div className="assistant-steps" aria-label="What the assistant checked">{m.steps.map((s,j)=><span key={j}><Search size={11}/> {s}</span>)}</div>}
+            <AssistantMarkdown text={m.content}/>
+            {!!m.sources?.length&&<div className="assistant-answer-sources"><strong>Sources:</strong> {m.sources.map(url=><a key={url} href={url} target="_blank" rel="noopener noreferrer">{url.replace(/^https?:\/\/(www\.)?/,'').split(/[/?]/)[0]}</a>)}</div>}
+            {m.notices?.map((n,j)=><p key={j} className="assistant-notice"><Info size={13}/> {n}</p>)}
+            <button type="button" className="assistant-copy" title="Copy answer" aria-label="Copy answer" onClick={()=>void copy(m.content,`m${i}`)}>{copied===`m${i}`?<Check size={13}/>:<ClipboardCopy size={13}/>}</button>
+          </>:<div>{m.content}</div>}
+        </div>)}
+        {pending&&<div className="assistant-message assistant-assistant assistant-live">
+          {!!live.steps.length&&<div className="assistant-steps">{live.steps.map((s,j)=><span key={j}>{j===live.steps.length-1&&!live.text?<LoaderCircle className="spin" size={11}/>:<Search size={11}/>} {s}</span>)}</div>}
+          {live.text?<AssistantMarkdown text={live.text}/>:<div className="assistant-thinking"><LoaderCircle className="spin" size={15}/> {live.status||'Thinking…'}</div>}
         </div>}
         <div ref={endRef}/>
       </div>
+
       {error&&<p className="inline-error assistant-error" role="alert"><TriangleAlert size={15}/> {error}</p>}
-      <div className="assistant-compose"><textarea aria-label="Ask the scientific assistant" rows={3} maxLength={4000} value={draft} disabled={pending||permissionOpen} placeholder="Ask about OpenDIA or your explicitly authorised results…" onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}}}/>
-        <button type="button" className="button primary" disabled={!draft.trim()||pending||pulling||permissionOpen||!model.trim()} onClick={send}><Send size={15}/> Send</button></div>
-      <p className="muted small assistant-disclaimer">Feature q-values are not protein-level FDR. Record evidence is limited to retained loaded TSV rows and does not provide unrestricted filesystem access.</p>
+      <div className="assistant-compose">
+        <textarea ref={inputRef} aria-label="Ask the assistant" rows={2} maxLength={8000} value={draft} disabled={!ready&&!draft} placeholder={placeholder}
+          onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();void send();}}}/>
+        {pending
+          ? <button type="button" className="button secondary assistant-send" onClick={stop} aria-label="Stop"><Square size={14} fill="currentColor"/> Stop</button>
+          : <button type="button" className="button primary assistant-send" disabled={!ready||busy||!draft.trim()} onClick={()=>void send()} aria-label="Send"><ArrowUp size={16}/> Send</button>}
+      </div>
+      <footer className="assistant-footer">
+        <span>{info.cloud?`Questions${readAnalysis?' and the parts of your analysis the assistant reads':''} are sent to ${info.name}.`:'Everything stays on this computer.'} Answers can be wrong; check important numbers in Results.</span>
+        {!!messages.length&&<button type="button" className="link-button" onClick={()=>void copy(transcriptText(),'all')}>{copied==='all'?'Copied':'Copy conversation'}</button>}
+      </footer>
     </section>
-    {permissionOpen&&<div className="assistant-permission-backdrop" role="presentation"><div className="assistant-permission-dialog" role="dialog" aria-modal="true" aria-labelledby="assistant-permission-title" onKeyDown={e=>{if(e.key==='Escape')setPermissionOpen(false);}}>
-      <h2 id="assistant-permission-title">Allow read-only results lookup?</h2>
-      <p>The Assistant will receive the following record-level evidence from the Results TSV you opened. {provider==='openai_compatible'?'It will be sent to your configured cloud model.':'It will be sent to your local Ollama model.'} No other files are opened.</p>
-      <pre>{evidence}</pre>
-      <div className="assistant-actions"><button ref={permissionCancelRef} type="button" className="button secondary" onClick={()=>setPermissionOpen(false)}>Cancel</button>
-        <button type="button" className="button secondary" onClick={()=>void transmit(false)}>Deny access and send without evidence</button>
-        <button type="button" className="button primary" onClick={()=>void transmit(true)}>Allow this request</button></div>
-    </div></div>}
   </div>;
 }

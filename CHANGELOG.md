@@ -17,6 +17,10 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 - Analysis: **Download from UniProt** builds the protein database for one or more organisms
   (common ones listed, others by name or taxonomy ID), reviewed proteins only or all, optional
   isoforms, 379 common contaminants and the iRT peptides, with protein counts before downloading.
+- Assistant: answers questions by looking things up in your analysis (summary, identifications,
+  proteins, peptides, settings, log, calibration) and the OpenDIA documentation, with local Ollama
+  models, OpenAI-compatible APIs or Claude. Small local models no longer fail when their memory
+  fills up. The same read-only tools are available to other AI apps through MCP (`--mcp`).
 - Results: target/decoy score plot with the 1 % FDR cutoff, all scored candidates, and the
   evidence of each identification (chromatograms, mobilograms, spectra, fragment evidence table,
   RT by ion mobility map).
@@ -27,5 +31,7 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 - Works with the rewritten OpenDIA in OpenMS `develop` (December 2026): its command line, result
   tables, QPX feature files and `.xipm` peak maps.
 - Plain-language labels throughout; inputs can be picked and results saved anywhere.
+- Assistant page simplified: one chat card with the model choice on top and options under
+  **Settings**, instead of separate context, evidence and lookup panels.
 
 ### Fixed

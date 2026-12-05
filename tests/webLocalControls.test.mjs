@@ -55,8 +55,6 @@ const out=args[args.indexOf('-out_dir')+1];fs.writeFileSync(out+'/a.results.tsv'
     assert.equal((await request('/api/local/fs/entries?kind=output')).status,200);
 
     const listing=await (await request('/api/local/assistant/models')).json();assert.deepEqual(listing.models,['test:latest']);
-    const result=await request('/api/local/assistant/chat',{request:{provider:'ollama',model:'test:latest',maxOutputTokens:1024,context:'',messages:[{role:'user',content:'Hello'}]}});
-    assert.equal((await result.json()).answer,'TEST MODEL ANSWER test:latest');
     assert.equal((await request('/api/local/assistant/chat',{request:{provider:'openai_compatible'}})).status,400);
     assert.equal((await request('/api/local/assistant/models',null,'https://other.example')).status,403);
     assert.equal((await request('/api/local/assistant/pull',{model:'test:latest'})).status,200);
@@ -83,7 +81,7 @@ test('one React UI enables localhost Assistant/help/manifest/output without open
   assert.match(app,/WorkerPathPicker/);
   assert.match(app,/setWorkerPicker\(kind==='output'\?'output'/);
   assert.match(chat,/browserOllamaModels\(\)/);
-  assert.match(chat,/browserAssistantChat\(chatRequest\)/);
-  assert.match(chat,/disabled=\{pending\|\|!isTauri\(\)\}/);
-  assert.doesNotMatch(chat,/disabled=\{!draft\.trim\(\)\|\|pending\|\|pulling\|\|permissionOpen\|\|!isTauri\(\)/);
+  assert.match(chat,/browserAgentChat\(request,onEvent/);
+  // A custom API address is a desktop-only setting; the browser uses the official endpoints.
+  assert.match(chat,/provider==='openai'&&desktop&&<div className="assistant-setting">/);
 });

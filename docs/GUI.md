@@ -91,10 +91,28 @@ the result files after a separate confirmation.
 
 ## Assistant (optional)
 
-A chat about the current analysis, using a local model through [Ollama](https://ollama.com)
-(the app helps install it and download models) or, on the desktop, a cloud model with your own
-API key. You decide what context it sees. Protein questions are answered from UniProt and STRING
-with links to the sources. The assistant cannot run commands or read files.
+Ask questions about OpenDIA and your latest analysis in plain words. Choose where the AI model
+runs: **This computer** uses [Ollama](https://ollama.com) (the app helps install it and offers
+models to download with one click), **OpenAI** (or any OpenAI-compatible service on the desktop)
+and **Claude** use your own API key, which is kept only while the app is open.
+
+The assistant looks things up instead of guessing. It can read the analysis summary, count
+identifications per run at a q-value cutoff, look up a protein or peptide, list the most abundant
+proteins, read the settings used, search the log and read the calibration report, and it can
+search the OpenDIA documentation. With **Look up proteins online** on, it also asks UniProt and
+STRING about a protein. Each answer lists what it looked at. It only reads: it cannot run, change
+or delete anything.
+
+**Settings** controls the answer length, whether the assistant may read your analysis (on for
+local models, off for cloud models until you allow it) and online lookups. For local models,
+**Model memory** sets how much of the conversation the model keeps in mind; the memory bar shows
+how full it is. When a small model runs out, the app leaves out older parts of the conversation
+and shortens earlier lookups, and it continues answers that stop at the length limit.
+
+**Use OpenDIA in other AI apps (MCP)** in Settings shows the configuration that lets Claude
+Desktop, Cursor, jcode and other MCP clients use the same read-only tools. The desktop app serves
+them with `opendia-gui --mcp --dir <results folder>`; the web version with
+`opendia-science --mcp --dir <results folder>`. Add `--online` to allow UniProt lookups.
 
 ## Libraries
 

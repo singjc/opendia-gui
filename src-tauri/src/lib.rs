@@ -1,5 +1,8 @@
 mod assistant;
+mod assistant_agent;
+mod assistant_tools;
 mod biology;
+pub mod mcp;
 mod numpress;
 mod ollama_setup;
 mod runner;
@@ -7,8 +10,11 @@ mod scoring;
 mod traces;
 mod uniprot;
 
-use assistant::{assistant_chat, assistant_ollama_models, assistant_ollama_pull};
-use biology::assistant_biology_lookup;
+use assistant::{assistant_ollama_models, assistant_ollama_pull};
+use assistant_agent::{
+    assistant_agent_cancel, assistant_agent_chat, assistant_cloud_models, assistant_mcp_command,
+    AgentState,
+};
 use ollama_setup::{
     ollama_setup_open_official, ollama_setup_open_selected_installer, ollama_setup_status,
 };
@@ -58,6 +64,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
+        .manage(AgentState::default())
         .manage(FastaDownloadState::default())
         .setup(|app| {
             use tauri::Manager;
@@ -86,10 +93,12 @@ pub fn run() {
             read_peak_map,
             discover_saved_traces,
             save_plot_file,
-            assistant_chat,
+            assistant_agent_chat,
+            assistant_agent_cancel,
+            assistant_cloud_models,
+            assistant_mcp_command,
             assistant_ollama_models,
             assistant_ollama_pull,
-            assistant_biology_lookup,
             ollama_setup_status,
             ollama_setup_open_official,
             ollama_setup_open_selected_installer,

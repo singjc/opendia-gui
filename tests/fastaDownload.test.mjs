@@ -78,7 +78,10 @@ process.stdin.on('data',chunk=>{
   else if(command==='fasta_download'){
     console.log(JSON.stringify({progress:{phase:'proteins',label:'Downloading '+args.options.organisms[0].name,done:50,total:100}}));
     if(args.options.organisms[0].name==='Slow'){
-      process.stdin.on('data',more=>{if(String(more).includes('cancel')){console.log(JSON.stringify({ok:false,error:'Download cancelled.'}));process.exit(0);}});
+      // "cancel" may already be in the buffer when the machine is busy.
+      const cancelled=()=>{console.log(JSON.stringify({ok:false,error:'Download cancelled.'}));process.exit(0);};
+      if(buffer.includes('cancel'))return cancelled();
+      process.stdin.on('data',more=>{if(String(more).includes('cancel'))cancelled();});
       return;
     }
     const path=args.folder+'/uniprot_test.fasta';fs.mkdirSync(args.folder,{recursive:true});fs.writeFileSync(path,'>sp|P1|X\\nPEPTIDEK\\n');

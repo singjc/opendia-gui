@@ -1,9 +1,14 @@
+#![allow(dead_code)] // The shared modules also carry desktop-only commands.
 //! Read-only OpenDIA science bridge. No web server or arbitrary command execution.
 //! The localhost Node worker authorizes paths before invoking this executable.
 #[path = "../scoring.rs"] mod scoring;
 #[path = "../traces.rs"] mod traces;
 #[path = "../numpress.rs"] mod numpress;
 #[path = "../uniprot.rs"] mod uniprot;
+#[path = "../biology.rs"] mod biology;
+#[path = "../assistant_tools.rs"] mod assistant_tools;
+#[path = "../assistant_agent.rs"] mod assistant_agent;
+#[path = "../mcp.rs"] mod mcp;
 
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
@@ -136,8 +141,69 @@ async fn uniprot_main() -> Value {
     match result { Ok(value) => json!({"ok":true,"result":value}), Err(error) => json!({"ok":false,"error":error}) }
 }
 
-#[tokio::main]
-async fn main() {
+/// `opendia-science --assistant`: the assistant chat for the localhost worker.
+/// stdin: one JSON request line (`{"command":"chat","args":{"request":…}}` or `cloud_models`),
+/// then optionally `cancel`; closing stdin also stops a chat.
+/// stdout: `{"event":…}` lines, then one `{"ok":…}` line.
+async fn assistant_main() -> Value {
+    use std::io::BufRead;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    let mut first = String::new();
+    let mut stdin = std::io::stdin().lock();
+    if stdin.by_ref().take(2 * 1024 * 1024).read_line(&mut first).is_err() {
+        return json!({"ok":false,"error":"Invalid request"});
+    }
+    drop(stdin);
+    let request: Value = match serde_json::from_str(&first) {
+        Ok(v) => v,
+        Err(_) => return json!({"ok":false,"error":"Invalid JSON"}),
+    };
+    let args = request.get("args").cloned().unwrap_or(Value::Null);
+    let text = |k: &str| args.get(k).and_then(Value::as_str).map(str::to_string);
+    let result: Result<Value, String> = match request.get("command").and_then(Value::as_str).unwrap_or("") {
+        "cloud_models" => assistant_agent::cloud_models(&text("provider").unwrap_or_default(), text("endpoint").as_deref(), text("apiKey").as_deref())
+            .await
+            .map(|v| json!(v)),
+        "chat" => match parse::<assistant_agent::AgentRequest>(args.get("request").cloned().unwrap_or(Value::Null)) {
+            Ok(chat) => {
+                let cancel = Arc::new(AtomicBool::new(false));
+                let watcher = cancel.clone();
+                std::thread::spawn(move || {
+                    for line in std::io::stdin().lock().lines() {
+                        match line {
+                            Ok(l) if l.trim() == "cancel" => break,
+                            Ok(_) => continue,
+                            Err(_) => break,
+                        }
+                    }
+                    watcher.store(true, Ordering::SeqCst);
+                });
+                let mut emit = |event: assistant_agent::AgentEvent| println!("{}", json!({"event":event}));
+                assistant_agent::run_agent(chat, &cancel, &mut emit).await.map(|v| json!(v))
+            }
+            Err(e) => Err(e),
+        },
+        _ => Err("Unknown assistant operation".into()),
+    };
+    match result { Ok(value) => json!({"ok":true,"result":value}), Err(error) => json!({"ok":false,"error":error}) }
+}
+
+fn main() {
+    // `--mcp` runs its own single-threaded loop on stdin.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("--mcp") {
+        std::process::exit(mcp::serve(&args));
+    }
+    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("async runtime");
+    runtime.block_on(async_main());
+}
+
+async fn async_main() {
+    if std::env::args().nth(1).as_deref() == Some("--assistant") {
+        println!("{}", assistant_main().await);
+        return;
+    }
     if std::env::args().nth(1).as_deref() == Some("--uniprot") {
         println!("{}", uniprot_main().await);
         return;

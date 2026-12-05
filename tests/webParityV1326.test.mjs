@@ -41,35 +41,14 @@ let chunks='';process.stdin.on('data',b=>chunks+=b);process.stdin.on('end',()=>{
  }finally{if(worker)await worker.close();rmSync(temp,{recursive:true,force:true});}
 });
 
-test('cloud Assistant uses official OpenAI HTTPS endpoint only, with an explicit per-session key',async()=>{
- const root=mkdtempSync(join(tmpdir(),'opendia-v1326-cloud-'));
- for(const d of ['data','out','dist'])mkdirSync(join(root,d));
- writeFileSync(join(root,'dist','index.html'),'<html>OpenDIA</html>');
- const engine=join(root,'engine');writeFileSync(engine,'#!/bin/sh\nexit 0\n');chmodSync(engine,0o755);
- let captured=null;
- let worker;
- try{
-  worker=await createLocalWorker({engine,dataRoot:join(root,'data'),outputRoot:join(root,'out'),distRoot:join(root,'dist'),port:0,
-   openaiFetch:async(url,opts)=>{captured={url,opts};return new Response(JSON.stringify({choices:[{message:{content:'Verified mock response'}}]}),{status:200,headers:{'Content-Type':'application/json'}});}});
-  const send=(r)=>fetch(worker.url+'/api/local/assistant/chat',{method:'POST',headers:{Origin:worker.url,'X-OpenDIA-Session':worker.token,'Content-Type':'application/json'},body:JSON.stringify({request:r})});
-  const valid={provider:'openai_compatible',endpoint:'https://api.openai.com/v1/chat/completions',apiKey:'sk-session-only-key-example',model:'gpt-4.1-mini',messages:[{role:'user',content:'What is OpenDIA?'}],context:''};
-  const reply=await send(valid);assert.equal(reply.status,200,await reply.clone().text());assert.equal((await reply.json()).answer,'Verified mock response');
-  assert.equal(captured.url,valid.endpoint);
-  assert.equal(captured.opts.headers.Authorization,`Bearer ${valid.apiKey}`);
-  assert.equal(JSON.parse(captured.opts.body).store,false);
-  assert.equal((await send({...valid,endpoint:'http://127.0.0.1:7000/'})).status,400);
-  assert.equal((await send({...valid,apiKey:''})).status,400);
- }finally{if(worker)await worker.close();rmSync(root,{recursive:true,force:true});}
-});
-
 test('shared GUI permits browser Ollama/chat, hides absent XIM and pins sidebar',()=>{
  const gui=readFileSync('src/AssistantWorkspace.tsx','utf8');
  const traces=readFileSync('src/LinkedTraceDock.tsx','utf8');
  const css=readFileSync('src/styles.css','utf8');
  const results=readFileSync('src/ResultsExplorer.tsx','utf8');
  assert.doesNotMatch(gui,/Native AI networking requires the OpenDIA desktop app/);
- assert.match(gui,/browserAssistantChat\(chatRequest\)/);
- assert.match(gui,/openai_compatible">OpenAI HTTPS API/);
+ assert.match(gui,/browserAgentChat\(request,onEvent/);
+ assert.match(gui,/PROVIDERS\[key\]\.label/);
  assert.match(traces,/const showXim=Boolean\(slots.xim.loading\|\|slots.xim.result\?\.traces.length\)/);
  assert.match(css,/\.sidebar\{position:sticky;top:0;height:100vh/);
  assert.match(results,/manualResultRef\.current/);

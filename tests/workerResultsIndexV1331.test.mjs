@@ -78,6 +78,6 @@ test('authenticated worker indexes an authorised saved TSV and serves bounded pa
   assert.equal((await auth('/api/local/results/page',{name:'OpenDIA.results.tsv',limit:2,offset:0},'https://attacker.invalid')).status,403);
   assert.equal((await auth('/api/local/results/index?name=../../data/escape.tsv')).status,404);
   assert.equal((await auth('/api/local/results/page',{name:'OpenDIA.results.tsv',limit:201,offset:0})).status,400);
-  const status=await (await auth('/api/local/status')).json();assert.equal(status.protocolVersion,33);
+  const status=await (await auth('/api/local/status')).json();assert.equal(status.protocolVersion,34);
  }finally{if(worker)await worker.close();rmSync(root,{recursive:true,force:true});}
 });

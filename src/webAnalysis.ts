@@ -1,7 +1,7 @@
 /** Browser-to-localhost worker calls: same-origin session cookie, no manually entered token. */
 // Bump when the browser/worker upload contract changes; a stale worker must never
 // appear "connected" while silently rejecting newer input formats.
-export const LOCAL_WORKER_PROTOCOL = 33;
+export const LOCAL_WORKER_PROTOCOL = 34;
 /** Progress of downloading OpenDIA from the latest release (worker side: scripts/engine-install.mjs). */
 export type EngineInstallState = {state:'idle'|'working'|'done'|'failed'; phase?:'checking'|'downloading'|'unpacking'|'installing'; received?:number; total?:number; version?:string; folder?:string; message?:string};
 export type LocalWorkerStatus = {connected:boolean; mode:string; engine:string|null; engineInstalled?:boolean; engineVersion?:string|null; enginePlatform?:string|null; engineInstall?:EngineInstallState; dataRoot:string; outputRoot:string; cpuCount?:number; scienceAvailable?:boolean; protocolVersion:number};

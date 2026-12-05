@@ -72,7 +72,9 @@ Opens automatically when an analysis finishes; **Open results folder** opens an 
   window and the measured 1/K0 of each anchor, the ion mobility error of all calibration peptides
   (targets against decoys; both timsTOF runs only), the peak width curve with the point
   where peaks end, and how many calibration peptides were found, accepted as anchors and kept.
-  Below the plots a searchable table lists the anchor peptides, furthest from the map first.
+  Each model sits next to the errors it was fitted to (retention time, mass and peak width, ion
+  mobility, one row each). Below the plots a searchable table lists the anchor peptides, furthest
+  from the map first.
   Pick a run with the tabs, or the list when there are more than six runs. With several runs a
   table compares the anchors and windows of all runs; click a row to show its plots. Older
   `.calibration.json` reports store only the fitted models, so the anchor plots and table are

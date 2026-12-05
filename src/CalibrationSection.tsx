@@ -227,21 +227,22 @@ function MobilityPlot({run}:{run:RunCalibration}) {
 function PanelCard({run}:{run:RunCalibration}) {
   const e=run.evidence;
   if(!e)return null;
-  const rows:[string,number,number|null][]= [
-    ['In the calibration panel',e.panelTargets,e.panelDecoys],
-    ['With a peak near the map',e.presentTargets,e.presentDecoys],
-    ['Accepted as anchors',e.anchors,null],
-    ['Used for the final map',e.anchorsUsed,null],
+  const steps:[string,number,number|null,string][]= [
+    ['In the calibration panel',e.panelTargets,e.panelDecoys,'Library peptides OpenDIA calibrates on'],
+    ['With a peak near the map',e.presentTargets,e.presentDecoys,'A candidate peak was found'],
+    ['Accepted as anchors',e.anchors,null,'Target peaks it trusts'],
+    ['Used for the final map',e.anchorsUsed,null,e.anchors>e.anchorsUsed?`${fmt(e.anchors-e.anchorsUsed)} rejected as outliers (orange)`:'No outliers rejected'],
   ];
   const max=Math.max(1,e.panelTargets);
-  return <PlotCard title="Calibration peptides" subtitle="OpenDIA calibrates on a panel of library peptides and their decoys. Anchors are the target peaks it trusts; a few are dropped as outliers before the final map.">
-    <div className="cal-funnel">{rows.map(([name,t,d])=><div key={name}>
+  return <section className="work-card results-plot cal-card">
+    <div className="cal-card-head"><h3>Calibration peptides</h3><p>OpenDIA calibrates on a panel of library peptides and their decoys. Anchors are the target peaks it trusts; a few are dropped as outliers before the final map.</p></div>
+    <div className="cal-steps">{steps.map(([name,t,d,note])=><div key={name}>
       <span>{name}</span>
+      <strong>{fmt(t)}{d!==null&&<em>{fmt(d)} decoys</em>}</strong>
       <div className="cal-funnel-bar"><i style={{width:`${100*t/max}%`}}/></div>
-      <strong>{fmt(t)}</strong><em>{d===null?'':`${fmt(d)} decoys`}</em>
+      <small>{note}</small>
     </div>)}</div>
-    <p className="cal-foot">{e.anchors>e.anchorsUsed?`${fmt(e.anchors-e.anchorsUsed)} anchors were rejected as outliers (orange in the retention time plot).`:'No anchors were rejected.'}</p>
-  </PlotCard>;
+  </section>;
 }
 
 function AnchorTable({run}:{run:RunCalibration}) {
@@ -326,10 +327,20 @@ export default function CalibrationSection({runs,busy,error}:{runs:RunCalibratio
       {runs.length>1&&<p className="cal-current"><Gauge size={15}/><strong title={current.run}>{current.run}</strong></p>}
       {current.error&&!current.rt&&!current.ms2&&!current.boundary
         ?<div className="alert amber" role="alert" title={current.error}><TriangleAlert size={16}/><span>The calibration report for this run could not be read. The file may be incomplete or damaged; run the analysis again to recreate it.</span></div>
+        :current.evidence
+        // One row per topic: each model next to the errors it was fitted to.
+        ?<div className="cal-rows">
+          <div className="cal-grid"><RtPlot run={current}/><RtErrorPlot run={current}/></div>
+          <div className="cal-grid"><MassPlot run={current}/><BoundaryPlot run={current}/></div>
+          {current.im
+            ?<div className="cal-grid"><MobilityPlot run={current}/><MobilityErrorPlot run={current}/></div>
+            :<p className="cal-note">{current.imAvailable?'No ion mobility model in this report.':'Ion mobility: not measured. Only timsTOF data (.d folders) measures it.'}</p>}
+          <PanelCard run={current}/>
+          {!current.error&&<AnchorTable key={current.run} run={current}/>}
+        </div>
         :<div className="cal-grid">
-          <RtPlot run={current}/><RtErrorPlot run={current}/><MassPlot run={current}/><MobilityPlot run={current}/><MobilityErrorPlot run={current}/><BoundaryPlot run={current}/><PanelCard run={current}/>
+          <RtPlot run={current}/><MassPlot run={current}/><MobilityPlot run={current}/><BoundaryPlot run={current}/>
         </div>}
-      {!current.error&&<AnchorTable key={current.run} run={current}/>}
       {runs.length>1&&<><h3 className="cal-table-title">All runs <span>Click a run to show its plots</span></h3><RunTable runs={runs} labels={labels} index={Math.min(index,runs.length-1)} onChange={setIndex}/></>}
       <p className="muted small">{current.evidence
         ?'From each run’s calibration report (<run>.calibration.parquet): the fitted models and the peptides they were fitted to. Hover a plot to read values.'

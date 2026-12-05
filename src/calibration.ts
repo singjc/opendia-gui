@@ -1,7 +1,21 @@
-// Calibration reports (`<run>.calibration.json`) written by OpenDIA for every run.
-// The reports store fitted models, not individual points, so the plots draw the models.
+// Calibration reports written by OpenDIA for every run. `<run>.calibration.parquet` holds the fitted models plus the
+// peptides they were fitted to (summarised by the native reader into `evidence`); older `<run>.calibration.json`
+// reports hold the models only.
 
-export type CalibrationReportFile = {run:string; file:string; report:unknown; error:string|null};
+export type PairHistogram = {lower:number; upper:number; target:number[]; decoy:number[]};
+export type CountHistogram = {lower:number; upper:number; counts:number[]; total:number};
+export type CalibrationEvidence = {
+  panelTargets:number; panelDecoys:number; presentTargets:number; presentDecoys:number;
+  anchors:number; anchorsUsed:number;
+  libraryRtRange:[number,number]|null; libraryImRange:[number,number]|null;
+  anchor:{
+    precursorId:string[]; sequence:(string|null)[]; charge:(number|null)[];
+    libraryRt:number[]; runRt:number[]; residual:number[]; q:(number|null)[]; correlation:(number|null)[]; used:boolean[];
+  };
+  rtResidual:PairHistogram|null;
+  ms2Ppm:CountHistogram|null;
+};
+export type CalibrationReportFile = {run:string; file:string; report:unknown; error:string|null; evidence?:CalibrationEvidence|null};
 
 export type RtCalibration = {
   library:number[]; run:number[];
@@ -20,6 +34,10 @@ export type RunCalibration = {
   /** `false` when the run has no ion mobility; `im` is then null. */
   imAvailable:boolean; im:ImCalibration|null;
   boundary:BoundaryCalibration|null;
+  /** Only for Parquet reports. */
+  evidence:CalibrationEvidence|null;
+  /** Report format version (1: models only; 2: with evidence). */
+  version:number|null;
 };
 
 type Obj = Record<string,unknown>;
@@ -34,7 +52,7 @@ function pairs(a:unknown,b:unknown):{x:number[];y:number[]}|null {
 /** Parse one report defensively: missing or odd parts become null instead of failing the whole run. */
 export function parseCalibration(file:CalibrationReportFile):RunCalibration {
   const r=obj(file.report);
-  const empty:RunCalibration={run:file.run,error:file.error??(r?null:'The report is empty.'),rt:null,ms2:null,imAvailable:false,im:null,boundary:null};
+  const empty:RunCalibration={run:file.run,error:file.error??(r?null:'The report is empty.'),rt:null,ms2:null,imAvailable:false,im:null,boundary:null,evidence:file.evidence??null,version:null};
   if(!r)return empty;
   const options=obj(r.options);
   const rtRaw=obj(r.rt),stage1=obj(r.stage1),ms2Raw=obj(r.ms2_mz),imRaw=obj(r.im),pb=obj(r.peak_boundary);
@@ -70,7 +88,7 @@ export function parseCalibration(file:CalibrationReportFile):RunCalibration {
   const curve=pairs(pb?.distance,pb?.signal_share);
   const boundary=pb&&curve?{distance:curve.x,share:curve.y,cap:num(pb.half_widths),peaks:num(pb.peaks)}:null;
 
-  return {...empty,error:file.error,rt,ms2,imAvailable,im,boundary};
+  return {...empty,error:file.error,rt,ms2,imAvailable,im,boundary,version:num(r.version)};
 }
 
 const SQRT_2PI=Math.sqrt(2*Math.PI);
@@ -143,4 +161,26 @@ export function distinctRunLabels(names:string[]):string[] {
     labels=parts.map(p=>p.slice(start,p.length-end).join('_'));
   }
   return labels.every(Boolean)&&new Set(labels).size===labels.length?labels:names;
+}
+
+/** Anchor peptides ordered by distance from the map, largest first (outliers first). */
+export function anchorRows(e:CalibrationEvidence):{id:string;sequence:string|null;charge:number|null;libraryRt:number;runRt:number;residual:number;q:number|null;used:boolean}[] {
+  const a=e.anchor;
+  return a.precursorId.map((id,i)=>({id,sequence:a.sequence[i]??null,charge:a.charge[i]??null,libraryRt:a.libraryRt[i],runRt:a.runRt[i],
+    residual:a.residual[i],q:a.q[i]??null,used:a.used[i]}))
+    .sort((x,y)=>Math.abs(y.residual)-Math.abs(x.residual));
+}
+
+/** Histogram counts as a density per unit of x, so it can be drawn under a fitted density. */
+export function densities(h:CountHistogram):{x0:number;x1:number;density:number}[] {
+  const width=(h.upper-h.lower)/h.counts.length;
+  return h.counts.map((c,i)=>({x0:h.lower+i*width,x1:h.lower+(i+1)*width,density:h.total?c/(h.total*width):0}));
+}
+
+/** Evenly thinned indices, at most @p max, so large point clouds stay quick to draw. */
+export function thin(count:number,max:number):number[] {
+  const step=Math.max(1,Math.ceil(count/max));
+  const out:number[]=[];
+  for(let i=0;i<count;i+=step)out.push(i);
+  return out;
 }

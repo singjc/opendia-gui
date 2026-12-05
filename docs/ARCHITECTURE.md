@@ -48,7 +48,7 @@ Pure logic lives in `.ts` files so the tests can import it; `.tsx` files hold th
 | `src/lib.rs` | Tauri setup and the list of commands the frontend may call |
 | `src/runner.rs` | Runs OpenDIA (no shell): validates inputs, unpacks compressed ones, builds the arguments, streams the log; finds the bundled or installed engine and sets its .NET/Thermo environment; settings files and manifests |
 | `src/scoring.rs` | Score QC, FDR curve and the all-candidates table from OpenDIA's QPX feature Parquet (indexed once into SQLite); older OSW/OSWPQ files |
-| `src/calibration.rs` | Reads every `<run>.calibration.json` in a results folder (`discover_calibration`) |
+| `src/calibration.rs` | Reads the calibration report of every run in a results folder (`discover_calibration`): the models from the `<run>.calibration.parquet` footer (or an older `<run>.calibration.json`) and a summary of the panel rows (anchor points, residual and ppm histograms), with peptide names from `precursors.tsv` |
 | `src/traces.rs`, `src/numpress.rs` | Chromatograms, mobilograms and spectra from `*.xipm` peak maps and older `.xic`/`.xim` files |
 | `src/assistant_agent.rs` | The assistant: tool-calling loop for Ollama, OpenAI-compatible APIs and Claude; keeps the prompt inside a local model's context window, continues cut-off answers |
 | `src/assistant_tools.rs` | The assistant's read-only tools over one results folder (summary, counts, proteins, peptides, settings, log, calibration) and the bundled documentation |

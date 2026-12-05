@@ -682,3 +682,15 @@ button.qc-bar-row:hover,button.qc-bar-row.selected{background:#eaf4fc;border-rad
 .cal-table-wrap{max-height:300px;overflow:auto;border:1px solid #e0e7ef;border-radius:11px;background:#fff}
 .cal-row-warn{color:#b7791f;margin-left:6px;vertical-align:-2px}
 @media(max-width:1050px){.cal-grid{grid-template-columns:1fr}}
+.cal-legend i.dot{width:9px;height:9px;border-radius:50%}
+.cal-funnel{display:flex;flex-direction:column;gap:14px;margin:14px 0 6px}
+.cal-funnel>div{display:grid;grid-template-columns:minmax(150px,1.2fr) 2fr auto 90px;align-items:center;gap:12px;font-size:12px;color:#3c536b}
+.cal-funnel strong{font-size:13px;color:#1d2c40;text-align:right}
+.cal-funnel em{font-style:normal;font-size:11px;color:#8a6a33}
+.cal-funnel-bar{height:12px;background:#edf3f8;border-radius:6px;overflow:hidden}
+.cal-funnel-bar i{display:block;height:100%;background:#5b8fc0;border-radius:6px}
+.cal-anchor-card{display:flex;flex-direction:column;gap:10px;padding:18px}
+.cal-anchor-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}
+.cal-anchor-head h3{font-size:14px;margin:0;color:#1d2c40}
+.cal-anchor-head p{font-size:11px;color:#718297;margin:4px 0 0}
+.cal-table tr.cal-rejected td{color:#b45309}

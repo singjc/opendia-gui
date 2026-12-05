@@ -1,15 +1,17 @@
 import {useId, useMemo, useState} from 'react';
 import type {ReactNode} from 'react';
-import {ChevronLeft, ChevronRight, Gauge, TriangleAlert} from 'lucide-react';
-import {distinctRunLabels, IM_RANGE, interpolate, ms2Model, niceTicks, rtUnit, signed, type RunCalibration} from './calibration.ts';
+import {ChevronLeft, ChevronRight, Gauge, Search, TriangleAlert} from 'lucide-react';
+import {anchorRows, densities, distinctRunLabels, IM_RANGE, interpolate, ms2Model, niceTicks, rtUnit, signed, thin, type RunCalibration} from './calibration.ts';
 import {tooltipAtPoint} from './scoring.ts';
 
 type Pt = [number, number];
 type Series =
   | {kind:'line'; points:Pt[]; color:string; dash?:string; width?:number}
-  | {kind:'band'; lower:Pt[]; upper:Pt[]; color:string; opacity?:number};
+  | {kind:'band'; lower:Pt[]; upper:Pt[]; color:string; opacity?:number}
+  | {kind:'dots'; points:Pt[]; color:string; size?:number; opacity?:number}
+  | {kind:'bars'; bars:{x0:number; x1:number; y:number}[]; color:string; opacity?:number};
 type Marker = {axis:'x'|'y'; value:number; color:string; dash?:string; width?:number};
-type LegendItem = {label:string; color:string; dash?:boolean; band?:boolean};
+type LegendItem = {label:string; color:string; dash?:boolean; band?:boolean; dot?:boolean};
 
 const fmt = (n:number) => n.toLocaleString();
 const W=520, H=254, LEFT=56, RIGHT=508, TOP=12, BOTTOM=216;
@@ -40,6 +42,11 @@ function ModelPlot({label,xDomain,yDomain,xLabel,yLabel,series,markers=[],readou
     <g clipPath={`url(#${clip})`}>
       {series.map((s,i)=>s.kind==='band'
         ?<path key={i} d={`${path(s.lower)}${s.upper.slice().reverse().map(p=>`L${sx(p[0]).toFixed(1)} ${sy(p[1]).toFixed(1)}`).join('')}Z`} fill={s.color} opacity={s.opacity??0.25}/>
+        :s.kind==='dots'
+        // One path of zero-length round-capped segments: thousands of dots, one DOM node.
+        ?<path key={i} d={s.points.map(p=>`M${sx(p[0]).toFixed(1)} ${sy(p[1]).toFixed(1)}h0`).join('')} stroke={s.color} strokeWidth={s.size??3} strokeLinecap="round" opacity={s.opacity??0.5} fill="none"/>
+        :s.kind==='bars'
+        ?<path key={i} d={s.bars.filter(b=>b.y>0).map(b=>`M${sx(b.x0).toFixed(1)} ${sy(0).toFixed(1)}H${(sx(b.x1)-0.6).toFixed(1)}V${sy(b.y).toFixed(1)}H${sx(b.x0).toFixed(1)}Z`).join('')} fill={s.color} opacity={s.opacity??0.55}/>
         :<path key={i} d={path(s.points)} fill="none" stroke={s.color} strokeWidth={s.width??2.2} strokeDasharray={s.dash} strokeLinejoin="round"/>)}
       {markers.map((m,i)=>m.axis==='x'
         ?<line key={i} x1={sx(m.value)} x2={sx(m.value)} y1={TOP} y2={BOTTOM} stroke={m.color} strokeDasharray={m.dash} strokeWidth={m.width??1.8}/>
@@ -62,7 +69,7 @@ function ModelPlot({label,xDomain,yDomain,xLabel,yLabel,series,markers=[],readou
 
 function Legend({items}:{items:LegendItem[]}) {
   return <div className="cal-legend">{items.map(item=><span key={item.label}>
-    <i className={item.band?'band':item.dash?'dash':'line'} style={item.band?{background:item.color}:{borderColor:item.color}}/>{item.label}
+    <i className={item.band?'band':item.dot?'dot':item.dash?'dash':'line'} style={item.band||item.dot?{background:item.color}:{borderColor:item.color}}/>{item.label}
   </span>)}</div>;
 }
 
@@ -80,21 +87,52 @@ function RtPlot({run}:{run:RunCalibration}) {
   if(!rt)return <PlotCard title="Retention time" subtitle="No retention time model in this report."><p className="cal-missing">Not available</p></PlotCard>;
   const {divisor,label}=rtUnit(rt);
   const tol=rt.toleranceS??0;
+  const a=run.evidence?.anchor;
   const final:Pt[]=rt.library.map((x,i)=>[x,rt.run[i]/divisor]);
-  const all=rt.run.concat(rt.stage1?.run??[]);
   const series:Series[]=[];
-  if(tol)series.push({kind:'band',lower:rt.library.map((x,i)=>[x,(rt.run[i]-tol)/divisor]),upper:rt.library.map((x,i)=>[x,(rt.run[i]+tol)/divisor]),color:'#277fb7',opacity:0.16});
+  if(tol)series.push({kind:'band',lower:rt.library.map((x,i)=>[x,(rt.run[i]-tol)/divisor]),upper:rt.library.map((x,i)=>[x,(rt.run[i]+tol)/divisor]),color:'#277fb7',opacity:0.14});
+  const legend:LegendItem[]=[];
+  if(a&&a.libraryRt.length){
+    const pick=thin(a.libraryRt.length,6000);
+    const used=pick.filter(i=>a.used[i]),rejected=pick.filter(i=>!a.used[i]);
+    series.push({kind:'dots',points:used.map(i=>[a.libraryRt[i],a.runRt[i]/divisor]),color:'#5b8fc0',size:2.6,opacity:0.45});
+    if(rejected.length)series.push({kind:'dots',points:rejected.map(i=>[a.libraryRt[i],a.runRt[i]/divisor]),color:'#e07b24',size:3.4,opacity:0.85});
+    legend.push({label:'Anchor peptides',color:'#5b8fc0',dot:true});
+    if(rejected.length)legend.push({label:'Rejected as outliers',color:'#e07b24',dot:true});
+  }
   if(rt.stage1)series.push({kind:'line',points:rt.stage1.library.map((x,i)=>[x,rt.stage1!.run[i]/divisor]),color:'#475569',dash:'5 4',width:1.6});
-  series.push({kind:'line',points:final,color:'#1d6fa5',width:2.4});
-  const xs=rt.library.concat(rt.stage1?.library??[]);
-  const legend:LegendItem[]=[{label:'Final map',color:'#1d6fa5'}];
+  series.push({kind:'line',points:final,color:'#1d4f80',width:2.4});
+  legend.unshift({label:'Final map',color:'#1d4f80'});
   if(rt.stage1)legend.push({label:'First estimate',color:'#475569',dash:true});
   if(tol)legend.push({label:`Search window ±${tol.toFixed(1)} s`,color:'#277fb733',band:true});
+  const xs=rt.library.concat(rt.stage1?.library??[],a?.libraryRt??[]);
+  const ys=rt.run.concat(rt.stage1?.run??[],a?.runRt??[]);
   const foot=[rt.anchors!==null?`${fmt(rt.anchors)} anchor peptides`:'',rt.sigmaS!==null?`typical error ${rt.sigmaS.toFixed(1)} s`:'',rt.p95S!==null?`95% within ${rt.p95S.toFixed(1)} s`:''].filter(Boolean).join(' · ');
-  return <PlotCard title="Retention time" subtitle="Where each peptide is expected to elute in this run, based on its library retention time." legend={legend} foot={foot}>
-    <ModelPlot label={`Retention time calibration for ${run.run}`} xDomain={[Math.min(...xs),Math.max(...xs)]} yDomain={[(Math.min(...all)-tol)/divisor,(Math.max(...all)+tol)/divisor]}
+  return <PlotCard title="Retention time" subtitle={a?'The anchor peptides OpenDIA found in this run, and the map it fitted through them.':'Where each peptide is expected to elute in this run, based on its library retention time.'} legend={legend} foot={foot}>
+    <ModelPlot label={`Retention time calibration for ${run.run}`} xDomain={[Math.min(...xs),Math.max(...xs)]} yDomain={[(Math.min(...ys)-tol)/divisor,(Math.max(...ys)+tol)/divisor]}
       xLabel="Library retention time" yLabel={`Run retention time (${label})`} yDigits={divisor===1?0:1} series={series}
       readout={x=>{const y=interpolate(rt.library,rt.run,x);return {y:y/divisor,lines:[`Library RT ${x.toFixed(1)}`,`Expected at ${(y/divisor).toFixed(divisor===1?1:2)} ${label}`,...(tol?[`Window ${((y-tol)/divisor).toFixed(divisor===1?0:1)} to ${((y+tol)/divisor).toFixed(divisor===1?0:1)} ${label}`]:[])]};}}/>
+  </PlotCard>;
+}
+
+/** Candidate peaks of all calibration peptides against the map: targets pile up at 0, decoys show chance. */
+function RtErrorPlot({run}:{run:RunCalibration}) {
+  const h=run.evidence?.rtResidual, tol=run.rt?.toleranceS??null;
+  if(!h)return null;
+  const width=(h.upper-h.lower)/h.target.length;
+  const bars=(counts:number[])=>counts.map((y,i)=>({x0:h.lower+i*width,x1:h.lower+(i+1)*width,y}));
+  const top=Math.max(1,...h.target,...h.decoy)*1.1;
+  const inside=(counts:number[])=>tol===null?0:counts.reduce((sum,c,i)=>{const mid=h.lower+(i+0.5)*width;return sum+(Math.abs(mid)<=tol?c:0);},0);
+  const targets=h.target.reduce((x,y)=>x+y,0), decoys=h.decoy.reduce((x,y)=>x+y,0);
+  const foot=[`${fmt(targets)} target and ${fmt(decoys)} decoy peaks`,tol!==null?`${fmt(inside(h.target))} targets and ${fmt(inside(h.decoy))} decoys inside the window`:''].filter(Boolean).join(' · ');
+  return <PlotCard title="Retention time error" subtitle="How far the best peak of each calibration peptide is from the map. Real peptides (targets) gather at 0; decoys show what chance looks like." foot={foot}
+    legend={[{label:'Targets',color:'#277fb7',band:true},{label:'Decoys',color:'#e29a38',band:true},...(tol!==null?[{label:`Search window ±${tol.toFixed(1)} s`,color:'#b42318',dash:true}]:[])]}>
+    <ModelPlot label={`Retention time error of calibration peptides for ${run.run}`} xDomain={[h.lower,h.upper]} yDomain={[0,top]}
+      xLabel="Distance from the map (s)" yLabel="Peptides"
+      series={[{kind:'bars',bars:bars(h.target),color:'#277fb7',opacity:0.7},{kind:'bars',bars:bars(h.decoy),color:'#e29a38',opacity:0.65}]}
+      markers={tol!==null?[{axis:'x',value:-tol,color:'#b42318',dash:'6 4'},{axis:'x',value:tol,color:'#b42318',dash:'6 4'}]:[]}
+      readout={x=>{const i=Math.min(h.target.length-1,Math.max(0,Math.floor((x-h.lower)/width)));
+        return {y:Math.max(h.target[i],h.decoy[i]),lines:[`${signed(h.lower+i*width,1)} to ${signed(h.lower+(i+1)*width,1)} s`,`Targets ${fmt(h.target[i])} · decoys ${fmt(h.decoy[i])}`]};}}/>
   </PlotCard>;
 }
 
@@ -102,22 +140,29 @@ function MassPlot({run}:{run:RunCalibration}) {
   const m=run.ms2;
   if(!m||!m.weights.length)return <PlotCard title="Fragment mass accuracy" subtitle="No fragment mass model in this report."><p className="cal-missing">Not available</p></PlotCard>;
   const model=ms2Model(m);
-  const top=Math.max(...model.map(p=>p.signal+p.background))*1.08;
+  const measured=run.evidence?.ms2Ppm?densities(run.evidence.ms2Ppm):null;
+  const top=Math.max(...model.map(p=>p.signal+p.background),...(measured??[]).map(b=>b.density))*1.08;
   const tol=m.tolerancePpm;
   const markers:Marker[]=[{axis:'x',value:m.offsetPpm,color:'#13263d',width:1.6}];
   if(tol!==null)markers.push({axis:'x',value:m.offsetPpm-tol,color:'#b42318',dash:'6 4'},{axis:'x',value:m.offsetPpm+tol,color:'#b42318',dash:'6 4'});
   const foot=[`Offset ${signed(m.offsetPpm,2)} ppm`,tol!==null?`window ±${tol.toFixed(2)} ppm`:'',m.points!==null?`from ${fmt(m.points)} fragment peaks`:''].filter(Boolean).join(' · ');
-  return <PlotCard title="Fragment mass accuracy" subtitle="How far measured fragment masses fall from their expected mass. Only peaks inside the red lines are used." foot={foot}
-    legend={[{label:'Real signal',color:'#277fb7aa',band:true},{label:'Background',color:'#94a3b866',band:true},{label:'Accepted window',color:'#b42318',dash:true}]}>
+  const series:Series[]=measured
+    ?[{kind:'bars',bars:measured.map(b=>({x0:b.x0,x1:b.x1,y:b.density})),color:'#9db8d2',opacity:0.75},
+      {kind:'line',points:model.map(p=>[p.x,p.background]),color:'#64748b',dash:'4 3',width:1.5},
+      {kind:'line',points:model.map(p=>[p.x,p.background+p.signal]),color:'#1d4f80',width:2.2}]
+    :[{kind:'band',lower:model.map(p=>[p.x,0]),upper:model.map(p=>[p.x,p.background]),color:'#94a3b8',opacity:0.4},
+      {kind:'band',lower:model.map(p=>[p.x,p.background]),upper:model.map(p=>[p.x,p.background+p.signal]),color:'#277fb7',opacity:0.45},
+      {kind:'line',points:model.map(p=>[p.x,p.background+p.signal]),color:'#1d6fa5',width:1.8}];
+  const legend:LegendItem[]=measured
+    ?[{label:'Measured',color:'#9db8d2',band:true},{label:'Fitted model',color:'#1d4f80'},{label:'Background part',color:'#64748b',dash:true},{label:'Accepted window',color:'#b42318',dash:true}]
+    :[{label:'Real signal',color:'#277fb7aa',band:true},{label:'Background',color:'#94a3b866',band:true},{label:'Accepted window',color:'#b42318',dash:true}];
+  return <PlotCard title="Fragment mass accuracy" subtitle={measured?'Mass errors of the anchor fragments, with the model fitted to them. Only peaks inside the red lines are used.':'How far measured fragment masses fall from their expected mass. Only peaks inside the red lines are used.'} foot={foot} legend={legend}>
     <ModelPlot label={`Fragment mass error model for ${run.run}`} xDomain={[-m.searchPpm,m.searchPpm]} yDomain={[0,top]} showYTicks={false}
-      xLabel="Mass error (ppm)" yLabel="Share of fragment peaks" markers={markers}
-      series={[
-        {kind:'band',lower:model.map(p=>[p.x,0]),upper:model.map(p=>[p.x,p.background]),color:'#94a3b8',opacity:0.4},
-        {kind:'band',lower:model.map(p=>[p.x,p.background]),upper:model.map(p=>[p.x,p.background+p.signal]),color:'#277fb7',opacity:0.45},
-        {kind:'line',points:model.map(p=>[p.x,p.background+p.signal]),color:'#1d6fa5',width:1.8},
-      ]}
+      xLabel="Mass error (ppm)" yLabel="Share of fragment peaks" markers={markers} series={series}
       readout={x=>{const p=model.reduce((best,q)=>Math.abs(q.x-x)<Math.abs(best.x-x)?q:best,model[0]);const total=p.signal+p.background;
-        return {y:total,lines:[`Error ${signed(p.x,1)} ppm`,`${total?Math.round(100*p.signal/total):0}% real signal`,tol!==null&&Math.abs(p.x-m.offsetPpm)<=tol?'Inside the window':'Outside the window']};}}/>
+        const bin=measured?.find(b=>x>=b.x0&&x<b.x1);
+        const count=bin&&run.evidence?.ms2Ppm?Math.round(bin.density*(bin.x1-bin.x0)*run.evidence.ms2Ppm.total):null;
+        return {y:total,lines:[`Error ${signed(p.x,1)} ppm`,`${total?Math.round(100*p.signal/total):0}% real signal (model)`,...(count!==null?[`${fmt(count)} fragment peaks measured`]:[]),tol!==null&&Math.abs(p.x-m.offsetPpm)<=tol?'Inside the window':'Outside the window']};}}/>
   </PlotCard>;
 }
 
@@ -125,19 +170,66 @@ function MobilityPlot({run}:{run:RunCalibration}) {
   const im=run.im;
   if(!im)return <PlotCard title="Ion mobility" subtitle={run.imAvailable?'No ion mobility model in this report.':'This run has no ion mobility. Only timsTOF data (.d folders) measures it.'}><p className="cal-missing">Not measured</p></PlotCard>;
   const tol=im.tolerance??0;
-  const xs=Array.from({length:41},(_,i)=>IM_RANGE[0]+(IM_RANGE[1]-IM_RANGE[0])*i/40);
+  const range:[number,number]=run.evidence?.libraryImRange??IM_RANGE;
+  const xs=Array.from({length:41},(_,i)=>range[0]+(range[1]-range[0])*i/40);
   const shift=(x:number)=>im.intercept+(im.slope-1)*x;
   const reach=Math.max(...xs.map(x=>Math.abs(shift(x))+tol))*1.2||0.05;
   const series:Series[]=[];
   if(tol)series.push({kind:'band',lower:xs.map(x=>[x,shift(x)-tol]),upper:xs.map(x=>[x,shift(x)+tol]),color:'#2f9e6b',opacity:0.18});
   series.push({kind:'line',points:xs.map(x=>[x,shift(x)]),color:'#22875a',width:2.4});
-  const foot=[`Measured = ${im.intercept.toFixed(3)} + ${im.slope.toFixed(3)} × library`,im.points!==null?`${fmt(im.points)} anchor peptides`:'',`drawn over the usual range ${IM_RANGE[0]} to ${IM_RANGE[1]}`].filter(Boolean).join(' · ');
+  const foot=[`Measured = ${im.intercept.toFixed(3)} + ${im.slope.toFixed(3)} × library`,im.points!==null?`${fmt(im.points)} anchor peptides`:'',
+    run.evidence?.libraryImRange?'drawn over the library range of the calibration peptides':`drawn over the usual range ${IM_RANGE[0]} to ${IM_RANGE[1]}`].filter(Boolean).join(' · ');
   return <PlotCard title="Ion mobility" subtitle="How much measured ion mobility (1/K0) differs from the library value." foot={foot}
     legend={[{label:'Fitted shift',color:'#22875a'},...(tol?[{label:`Accepted window ±${tol.toFixed(3)}`,color:'#2f9e6b40',band:true}]:[]),{label:'No shift',color:'#94a3b8',dash:true}]}>
-    <ModelPlot label={`Ion mobility calibration for ${run.run}`} xDomain={IM_RANGE} yDomain={[-reach,reach]} xDigits={1} yDigits={reach<0.1?3:2}
+    <ModelPlot label={`Ion mobility calibration for ${run.run}`} xDomain={range} yDomain={[-reach,reach]} xDigits={1} yDigits={reach<0.1?3:2}
       xLabel="Library 1/K0 (Vs/cm²)" yLabel="Measured − library" series={series} markers={[{axis:'y',value:0,color:'#94a3b8',dash:'4 4',width:1.2}]}
       readout={x=>({y:shift(x),lines:[`Library 1/K0 ${x.toFixed(2)}`,`Measured ${(im.intercept+im.slope*x).toFixed(3)}`,`Shift ${signed(shift(x),3)}`]})}/>
   </PlotCard>;
+}
+
+/** Where the calibration peptides went: in the panel, with a peak, accepted as anchors, kept for the map. */
+function PanelCard({run}:{run:RunCalibration}) {
+  const e=run.evidence;
+  if(!e)return null;
+  const rows:[string,number,number|null][]= [
+    ['In the calibration panel',e.panelTargets,e.panelDecoys],
+    ['With a peak near the map',e.presentTargets,e.presentDecoys],
+    ['Accepted as anchors',e.anchors,null],
+    ['Used for the final map',e.anchorsUsed,null],
+  ];
+  const max=Math.max(1,e.panelTargets);
+  return <PlotCard title="Calibration peptides" subtitle="OpenDIA calibrates on a panel of library peptides and their decoys. Anchors are the target peaks it trusts; a few are dropped as outliers before the final map.">
+    <div className="cal-funnel">{rows.map(([name,t,d])=><div key={name}>
+      <span>{name}</span>
+      <div className="cal-funnel-bar"><i style={{width:`${100*t/max}%`}}/></div>
+      <strong>{fmt(t)}</strong><em>{d===null?'':`${fmt(d)} decoys`}</em>
+    </div>)}</div>
+    <p className="cal-foot">{e.anchors>e.anchorsUsed?`${fmt(e.anchors-e.anchorsUsed)} anchors were rejected as outliers (orange in the retention time plot).`:'No anchors were rejected.'}</p>
+  </PlotCard>;
+}
+
+function AnchorTable({run}:{run:RunCalibration}) {
+  const [query,setQuery]=useState('');
+  const [limit,setLimit]=useState(50);
+  const rows=useMemo(()=>run.evidence?anchorRows(run.evidence):[],[run.evidence]);
+  if(!run.evidence||!rows.length)return null;
+  const q=query.trim().toLowerCase();
+  const shown=q?rows.filter(r=>(r.sequence??'').toLowerCase().includes(q)||r.id.toLowerCase().includes(q)):rows;
+  const named=rows.filter(r=>r.sequence).length;
+  return <section className="work-card cal-anchor-card">
+    <div className="cal-anchor-head"><div><h3>Anchor peptides</h3><p>{fmt(rows.length)} anchors, furthest from the map first. {named<rows.length?`${fmt(rows.length-named)} were not reported as identifications, so only their ID is shown.`:''}</p></div>
+      <label className="results-search"><Search size={15}/><input type="search" value={query} onChange={e=>{setQuery(e.target.value);setLimit(50);}} placeholder="Find a peptide…" aria-label="Find an anchor peptide"/></label></div>
+    <div className="cal-table-wrap"><table className="results-table cal-table">
+      <thead><tr><th>Peptide</th><th>Charge</th><th>Library RT</th><th>Run RT (s)</th><th>Distance from map (s)</th><th>q-value</th><th>Kept</th></tr></thead>
+      <tbody>{shown.slice(0,limit).map(r=><tr key={r.id} className={r.used?'':'cal-rejected'}>
+        <td title={`Precursor ${r.id}`}>{r.sequence??<span className="muted">ID {r.id}</span>}</td>
+        <td>{r.charge??'—'}</td><td>{r.libraryRt.toFixed(1)}</td><td>{r.runRt.toFixed(1)}</td><td>{signed(r.residual,1)}</td>
+        <td>{r.q===null?'—':r.q<0.001?r.q.toExponential(1):r.q.toFixed(3)}</td><td>{r.used?'Yes':'Outlier'}</td>
+      </tr>)}</tbody>
+    </table></div>
+    {shown.length>limit&&<button type="button" className="text-button" onClick={()=>setLimit(l=>l+200)}>Show more ({fmt(shown.length-limit)} left)</button>}
+    {!shown.length&&<p className="muted small">No anchor matches “{query}”.</p>}
+  </section>;
 }
 
 function BoundaryPlot({run}:{run:RunCalibration}) {
@@ -193,16 +285,19 @@ export default function CalibrationSection({runs,busy,error}:{runs:RunCalibratio
       {current&&<RunPicker runs={runs} labels={labels} index={Math.min(index,runs.length-1)} onChange={setIndex}/>}</div>
     {busy&&<div className="alert info" role="status">Loading calibration…</div>}
     {error&&<div className="alert amber" role="alert"><TriangleAlert size={16}/><span>Could not read the calibration reports: {error}</span></div>}
-    {!busy&&!error&&!runs.length&&<p className="results-scoring-note">No calibration reports in this folder. OpenDIA saves one per run as &lt;run&gt;.calibration.json.</p>}
+    {!busy&&!error&&!runs.length&&<p className="results-scoring-note">No calibration reports in this folder. OpenDIA saves one per run as &lt;run&gt;.calibration.parquet.</p>}
     {current&&<>
       {runs.length>1&&<p className="cal-current"><Gauge size={15}/><strong title={current.run}>{current.run}</strong></p>}
       {current.error&&!current.rt&&!current.ms2&&!current.boundary
         ?<div className="alert amber" role="alert" title={current.error}><TriangleAlert size={16}/><span>The calibration report for this run could not be read. The file may be incomplete or damaged; run the analysis again to recreate it.</span></div>
         :<div className="cal-grid">
-          <RtPlot run={current}/><MassPlot run={current}/><MobilityPlot run={current}/><BoundaryPlot run={current}/>
+          <RtPlot run={current}/><RtErrorPlot run={current}/><MassPlot run={current}/><MobilityPlot run={current}/><BoundaryPlot run={current}/><PanelCard run={current}/>
         </div>}
+      {!current.error&&<AnchorTable key={current.run} run={current}/>}
       {runs.length>1&&<><h3 className="cal-table-title">All runs <span>Click a run to show its plots</span></h3><RunTable runs={runs} labels={labels} index={Math.min(index,runs.length-1)} onChange={setIndex}/></>}
-      <p className="muted small">The plots draw the fitted models saved in each run's calibration report (one file per run, &lt;run&gt;.calibration.json). Hover a plot to read values.</p>
+      <p className="muted small">{current.evidence
+        ?'From each run’s calibration report (<run>.calibration.parquet): the fitted models and the peptides they were fitted to. Hover a plot to read values.'
+        :'From each run’s calibration report (<run>.calibration.json). This older report stores only the fitted models; analyses from newer OpenDIA versions also show the peptides behind them. Hover a plot to read values.'}</p>
     </>}
   </div>;
 }

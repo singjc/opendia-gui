@@ -40,8 +40,10 @@ jobs:
             echo "COMPARE=https://github.com/$GITHUB_REPOSITORY/compare/$previous...$TAG" >> "$GITHUB_ENV"
           fi
           if [[ $TAG == engine-v* ]]; then
-            ref=$(git show "$TAG:engine/engine.json" | node -pe "JSON.parse(require('fs').readFileSync(0)).openmsRef")
-            echo "INTRO=Built from OpenMS [${ref:0:10}](https://github.com/OpenMS/OpenMS/commit/$ref)." >> "$GITHUB_ENV"
+            pin=$(git show "$TAG:engine/engine.json")
+            ref=$(node -pe "JSON.parse(process.argv[1]).openmsRef" "$pin")
+            repo=$(node -pe "JSON.parse(process.argv[1]).openmsRepository || 'OpenMS/OpenMS'" "$pin")
+            echo "INTRO=Built from OpenMS [${ref:0:10}](https://github.com/$repo/commit/$ref)." >> "$GITHUB_ENV"
           fi
 
       - name: Update CHANGELOG.md

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {distinctRunLabels, interpolate, ms2Model, niceTicks, parseCalibration, rtUnit, signed} from '../src/calibration.ts';
+import {anchorRows, densities, distinctRunLabels, interpolate, ms2Model, niceTicks, parseCalibration, rtUnit, signed, thin} from '../src/calibration.ts';
 
 // Shape of a real OpenDIA <run>.calibration.json (values shortened).
 const report = {
@@ -67,4 +67,20 @@ test('run labels keep only the parts that differ', ()=>{
   assert.deepEqual(distinctRunLabels(['exp_ctrl_1','exp_treated_long_1']),['ctrl','treated_long']);
   assert.deepEqual(distinctRunLabels(['only']),['only']);
   assert.deepEqual(distinctRunLabels(['a_b','a.b']),['a_b','a.b']);
+});
+
+test('Parquet evidence passes through, and its helpers order and scale it', ()=>{
+  const evidence={panelTargets:4,panelDecoys:4,presentTargets:3,presentDecoys:2,anchors:3,anchorsUsed:2,libraryRtRange:[0,90],libraryImRange:null,
+    anchor:{precursorId:['1','2','3'],sequence:['PEPTIDE',null,'AAA'],charge:[2,null,3],libraryRt:[10,20,30],runRt:[100,150,400],residual:[1,-3,90],q:[0.001,0.01,0.02],correlation:[0.9,0.8,0.7],used:[true,true,false]},
+    rtResidual:{lower:-10,upper:10,target:[1,2],decoy:[0,1]},ms2Ppm:{lower:-15,upper:15,counts:[1,3,0],total:4}};
+  const run=parseCalibration({run:'A',file:'A.calibration.parquet',report:{...report,version:2},error:null,evidence});
+  assert.equal(run.version,2);
+  assert.equal(run.evidence,evidence);
+  assert.equal(parseCalibration({run:'B',file:'B.calibration.json',report,error:null}).evidence,null);
+  assert.deepEqual(anchorRows(evidence).map(r=>[r.id,r.used]),[['3',false],['2',true],['1',true]]);
+  const d=densities(evidence.ms2Ppm);
+  assert.deepEqual(d.map(b=>[b.x0,b.x1]),[[-15,-5],[-5,5],[5,15]]);
+  assert.ok(Math.abs(d.reduce((sum,b)=>sum+b.density*(b.x1-b.x0),0)-1)<1e-12,'densities integrate to 1');
+  assert.deepEqual(thin(5,10),[0,1,2,3,4]);
+  assert.deepEqual(thin(10,3),[0,4,8]);
 });

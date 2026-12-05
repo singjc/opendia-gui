@@ -350,7 +350,7 @@ fn overview(dir: &Path, session: &[String]) -> Result<String, String> {
     let present: Vec<&str> = known.iter().copied().filter(|n| dir.join(n).is_file()).collect();
     let extras = std::fs::read_dir(dir).map(|rd| rd.filter_map(Result::ok).filter_map(|e| {
         let n = e.file_name().to_string_lossy().into_owned();
-        (n.ends_with(".calibration.json") || n.ends_with(".xipm")).then_some(n)
+        (crate::calibration::is_report_file(&n) || n.ends_with(".xipm")).then_some(n)
     }).count()).unwrap_or(0);
     out.push(format!("Files: {}{}{}", present.join(", "),
         if dir.join("qpx").is_dir() { ", qpx/ (Parquet)" } else { "" },
@@ -767,9 +767,12 @@ fn calibration(dir: &Path, run: Option<&str>) -> Result<String, String> {
         .map_err(|_| "Cannot list the results folder.")?
         .filter_map(Result::ok)
         .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| n.ends_with(".calibration.json"))
+        .filter(|n| crate::calibration::is_report_file(n))
         .collect();
     files.sort();
+    // A run re-analysed with a newer OpenDIA can have both formats; keep the Parquet report.
+    let parquet: HashSet<String> = files.iter().filter_map(|f| f.strip_suffix(".calibration.parquet")).map(str::to_string).collect();
+    files.retain(|f| f.strip_suffix(".calibration.json").is_none_or(|run| !parquet.contains(run)));
     if files.is_empty() {
         return Err("No calibration report in this results folder.".into());
     }
@@ -777,8 +780,7 @@ fn calibration(dir: &Path, run: Option<&str>) -> Result<String, String> {
         Some(r) => files.iter().find(|f| f.to_lowercase().contains(&r.to_lowercase())).ok_or(format!("No calibration report matches “{r}”."))?,
         None => &files[0],
     };
-    let text = std::fs::read_to_string(dir.join(chosen)).map_err(|_| "Cannot read the calibration report.")?;
-    let value: Value = serde_json::from_str(&text).map_err(|_| "The calibration report is not valid JSON.")?;
+    let value = crate::calibration::read_report_models(&dir.join(chosen)).map_err(|e| format!("Cannot read the calibration report: {e}"))?;
     let mut out = format!("Calibration report {chosen}");
     if files.len() > 1 {
         out.push_str(&format!(" ({} runs have reports; pass run=… for another)", files.len()));

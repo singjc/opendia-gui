@@ -23,7 +23,10 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
   fills up. The same read-only tools are available to other AI apps through MCP (`--mcp`).
 - Results: **Calibration** section before the identifications, with the retention time, fragment
   mass, ion mobility and peak width calibration of each run (tabs or a run list) and a table that
-  compares all runs.
+  compares all runs. With the new `<run>.calibration.parquet` reports it also shows the anchor
+  peptides on the retention time map, the retention time error of targets against decoys, the
+  measured fragment mass errors under the model and a searchable anchor peptide table.
+- Engine: built from OpenMS pull request #11053 (calibration Parquet reports) until it is merged.
 - Results: target/decoy score plot with the 1 % FDR cutoff, all scored candidates, and the
   evidence of each identification (chromatograms, mobilograms, spectra, fragment evidence table,
   RT by ion mobility map).

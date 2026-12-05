@@ -63,14 +63,19 @@ of the installed OpenDIA, read from the program itself.
 
 Opens automatically when an analysis finishes; **Open results folder** opens an earlier one.
 
-- **Calibration**: what OpenDIA learned from each run before searching, drawn from the
-  `<run>.calibration.json` reports. Four plots per run: the retention time map from library to run
-  time with its search window, the fragment mass error model (signal against background, with the
-  offset and the accepted window), the ion mobility shift with its window (timsTOF runs only, drawn
-  over the usual 1/K0 range 0.6 to 1.6) and the peak width curve with the point where peaks end.
+- **Calibration**: what OpenDIA learned from each run before searching, read from the per-run
+  calibration report (`<run>.calibration.parquet`; older analyses wrote `<run>.calibration.json`).
+  Per run: the retention time map from library to run time with its search window and the anchor
+  peptides it was fitted to (outliers it rejected in orange), the retention time error of all
+  calibration peptides (targets against decoys, with the window), the fragment mass errors of the
+  anchors under the fitted model (offset and accepted window), the ion mobility shift with its
+  window (timsTOF runs only, drawn over the library range), the peak width curve with the point
+  where peaks end, and how many calibration peptides were found, accepted as anchors and kept.
+  Below the plots a searchable table lists the anchor peptides, furthest from the map first.
   Pick a run with the tabs, or the list when there are more than six runs. With several runs a
-  table compares the anchors and windows of all runs; click a row to show its plots. The plots
-  show the fitted models; the reports do not store the individual anchor peptides.
+  table compares the anchors and windows of all runs; click a row to show its plots. Older
+  `.calibration.json` reports store only the fitted models, so the anchor plots and table are
+  missing for them.
 - **Identification confidence**: the score distribution of targets and decoys with the 1 % FDR
   cutoff, and the number of precursors kept at each FDR. These show how well real peptides
   separate from decoys before any filter.

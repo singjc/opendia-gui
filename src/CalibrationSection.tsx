@@ -92,16 +92,19 @@ function RtPlot({run}:{run:RunCalibration}) {
   const series:Series[]=[];
   if(tol)series.push({kind:'band',lower:rt.library.map((x,i)=>[x,(rt.run[i]-tol)/divisor]),upper:rt.library.map((x,i)=>[x,(rt.run[i]+tol)/divisor]),color:'#277fb7',opacity:0.14});
   const legend:LegendItem[]=[];
+  let rejectedDots:Series|null=null;
   if(a&&a.libraryRt.length){
     const pick=thin(a.libraryRt.length,6000);
     const used=pick.filter(i=>a.used[i]),rejected=pick.filter(i=>!a.used[i]);
     series.push({kind:'dots',points:used.map(i=>[a.libraryRt[i],a.runRt[i]/divisor]),color:'#5b8fc0',size:2.6,opacity:0.45});
-    if(rejected.length)series.push({kind:'dots',points:rejected.map(i=>[a.libraryRt[i],a.runRt[i]/divisor]),color:'#e07b24',size:3.4,opacity:0.85});
+    // Rejected anchors go on top of the map line (below), so they stay visible.
+    if(rejected.length)rejectedDots={kind:'dots',points:rejected.map(i=>[a.libraryRt[i],a.runRt[i]/divisor]),color:'#e07b24',size:4,opacity:0.9};
     legend.push({label:'Anchor peptides',color:'#5b8fc0',dot:true});
     if(rejected.length)legend.push({label:'Rejected as outliers',color:'#e07b24',dot:true});
   }
   if(rt.stage1)series.push({kind:'line',points:rt.stage1.library.map((x,i)=>[x,rt.stage1!.run[i]/divisor]),color:'#475569',dash:'5 4',width:1.6});
   series.push({kind:'line',points:final,color:'#1d4f80',width:2.4});
+  if(rejectedDots)series.push(rejectedDots);
   legend.unshift({label:'Final map',color:'#1d4f80'});
   if(rt.stage1)legend.push({label:'First estimate',color:'#475569',dash:true});
   if(tol)legend.push({label:`Search window ±${tol.toFixed(1)} s`,color:'#277fb733',band:true});

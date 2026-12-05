@@ -311,7 +311,7 @@ export default function App() {
         if(job.status==='completed'){publishedCompletedWorkerJob.current=job.id;setCompletedOutput({jobId:job.id,outputDir:job.outputDir});}
       }catch{/* Empty worker history is normal. */}
       setWorkspace(current=>current==='Results'?'Analysis':current);
-    }).catch(()=>{if(active){setWorkerInfo(null);setWorkerConnected(false);}});
+    }).catch(error=>{if(active){setWorkerInfo(null);setWorkerConnected(false);setError(error instanceof Error?error.message:String(error));}});
     return ()=>{active=false;};
   },[onWorkerOrigin]);
   async function uploadChosenFiles(kind:'raw'|'reference', files:FileList|null){

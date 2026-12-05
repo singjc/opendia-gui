@@ -29,6 +29,7 @@ flowchart LR
 | App shell, navigation, Analysis form, History | `App.tsx`, `main.tsx`, `styles.css` |
 | OpenDIA command line: options, validation, preview | `command.ts`, `formats.ts` (from `resources/formats.json`), `help.ts` |
 | Web version: worker calls, uploads, engine install | `webAnalysis.ts`, `webControl.ts`, `WorkerPathPicker.tsx`, `EngineInstall.tsx`, `browserPreview.ts` |
+| Protein database from UniProt | `FastaDownload.tsx`, `fastaDownload.ts` (Tauri commands on the desktop, the worker's `/api/local/fasta/*` in the browser) |
 | Results tables and plots | `ResultsExplorer.tsx`, `results.ts`, `matrix.ts`, `virtualPage.ts` |
 | Score QC and FDR | `ScoreQCPlot.tsx`, `FdrCurve.tsx`, `ScoredCandidateTable.tsx`, `scoring.ts` |
 | Evidence of one identification | `LinkedTraceDock.tsx`, `TracePlot.tsx`, `PeakMapPanel.tsx`, `peakMap.ts`, `traceLink.ts`, `traceMath.ts`, `compareXic.ts` |
@@ -48,7 +49,8 @@ Pure logic lives in `.ts` files so the tests can import it; `.tsx` files hold th
 | `src/scoring.rs` | Score QC, FDR curve and the all-candidates table from OpenDIA's QPX feature Parquet (indexed once into SQLite); older OSW/OSWPQ files |
 | `src/traces.rs`, `src/numpress.rs` | Chromatograms, mobilograms and spectra from `*.xipm` peak maps and older `.xic`/`.xim` files |
 | `src/assistant.rs`, `src/biology.rs`, `src/ollama_setup.rs` | Assistant chat transport, UniProt/STRING lookups, Ollama install help |
-| `src/bin/opendia-science.rs` | The scoring and trace readers as a command-line program, used by the web version |
+| `src/uniprot.rs`, `src/contaminants.txt` | **Download from UniProt**: taxonomy search, protein counts, streamed FASTA download with contaminants (accession list) and iRT peptides |
+| `src/bin/opendia-science.rs` | The scoring and trace readers as a command-line program, used by the web version; `--uniprot` runs the UniProt download for it |
 | `tauri.conf.json`, `capabilities/` | App settings and the permissions of the WebView |
 | `tauri.engine.conf.json` | Added for release builds: bundles the engine as the `opendia/` resource |
 

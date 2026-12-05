@@ -17,7 +17,9 @@ test('Analysis uses desktop-identical file buttons with zero-copy local browser 
   const reference=app.split('<div data-tour="analysis-reference">')[1].split('</Field>')[0];
   const output=app.split('<Field label="Save results to">')[1].split('</Field>')[0];
   assert.equal((raw.match(/<button\b/g)||[]).length,3); // File choices stay in the input card; selected inputs are in a separate table.
-  assert.equal((reference.match(/<button\b/g)||[]).length,1);
+  assert.equal((reference.match(/<button\b/g)||[]).length,3); // Use a file / Download from UniProt, then Browse.
+  assert.match(reference,/role="tablist" aria-label="Where the protein database comes from"/);
+  assert.match(reference,/<FastaDownloadPanel /);
   assert.equal((output.match(/<button\b/g)||[]).length,1);
   for(const [section,kind] of [[raw,'raw'],[raw,'rawFolder'],[reference,'reference'],[output,'output']]){
     assert.ok(section.includes(`onClick={()=>void chooseAnalysisPath('${kind}')}`));

@@ -25,6 +25,25 @@ The page where an analysis is set up and started.
    the library itself, so the first run takes longer. Files are used where they are; nothing is
    copied, except compressed inputs, which are unpacked next to the results for the duration of
    the run.
+
+   **Download from UniProt** builds the protein database instead. Choose one or more organisms:
+   the common ones are listed, any other can be found by name or by its taxonomy ID (9606 for
+   human), and each shows how many proteins it adds. Options:
+   - **Reviewed proteins only** (on): Swiss-Prot, one canonical sequence per protein. Off adds the
+     unreviewed (TrEMBL) entries, which makes the database many times larger.
+   - **Include isoforms** (off): the alternative sequences of reviewed proteins.
+   - **Add common contaminants** (on): 379 proteins often found in samples (keratins, trypsin,
+     albumin, ...), from the universal contaminant library of
+     [Frankenfield et al. 2022](https://doi.org/10.1021/acs.jproteome.2c00145). Their accessions
+     start with `Cont_`. A contaminant that is also a protein of the chosen organisms (human
+     keratins in a human database) is kept once, as the organism's protein.
+   - **Add iRT peptides** (on): the 11 Biognosys iRT peptides as one protein, `Biognosys_iRT`.
+
+   The file goes to `OpenDIA-databases` in your home folder unless you choose another folder. Its
+   name says what is in it, for example
+   `uniprot_human_reviewed_contaminants_irt_2026_04.fasta` (2026_04 is the UniProt release), and
+   a `.fasta.json` file next to it records the queries, release and counts for your methods
+   section. When the download finishes the file becomes the protein database of the analysis.
 2. **Analysis settings.** Where to save the results (each analysis gets its own subfolder), how
    many CPU cores to use (default: all but two), the result table format, and whether to save the
    chromatograms and spectra needed to inspect each identification afterwards.

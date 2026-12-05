@@ -92,14 +92,42 @@ impl Default for AnalysisConfig {
 
 /// Options written by the GUI. Advanced arguments may add others but never override these.
 const RESERVED: &[&str] = &[
-    "in", "lib", "fasta", "out_dir", "ini", "write_ini", "help", "helphelp", "version", "threads", "debug",
-    "library:scoring_lib", "library:decoys", "report:q", "report:peptide_q", "report:protein_q",
-    "report:inference_context", "report:output_format", "report:peakmaps_out", "report:peakmaps_q",
-    "report:peakmaps_rt_padding", "report:peakmaps_decoys", "report:features_out", "calibration:no_rt_refine",
-    "calibration:im_array_as_vssc", "fasta_library:prefilter_pairs", "fasta_library:survey_runs",
-    "fasta_library:missed_cleavages", "fasta_library:min_length", "fasta_library:max_length",
-    "fasta_library:min_charge", "fasta_library:max_charge", "fasta_library:fragments",
-    "fasta_library:instrument", "fasta_library:nce", "fasta_library:library_im",
+    "in",
+    "lib",
+    "fasta",
+    "out_dir",
+    "ini",
+    "write_ini",
+    "help",
+    "helphelp",
+    "version",
+    "threads",
+    "debug",
+    "library:scoring_lib",
+    "library:decoys",
+    "report:q",
+    "report:peptide_q",
+    "report:protein_q",
+    "report:inference_context",
+    "report:output_format",
+    "report:peakmaps_out",
+    "report:peakmaps_q",
+    "report:peakmaps_rt_padding",
+    "report:peakmaps_decoys",
+    "report:features_out",
+    "calibration:no_rt_refine",
+    "calibration:im_array_as_vssc",
+    "fasta_library:prefilter_pairs",
+    "fasta_library:survey_runs",
+    "fasta_library:missed_cleavages",
+    "fasta_library:min_length",
+    "fasta_library:max_length",
+    "fasta_library:min_charge",
+    "fasta_library:max_charge",
+    "fasta_library:fragments",
+    "fasta_library:instrument",
+    "fasta_library:nce",
+    "fasta_library:library_im",
 ];
 
 fn is_fasta(path: &Path) -> bool {
@@ -115,11 +143,29 @@ fn number_rules(c: &AnalysisConfig) -> [(&'static str, Option<f64>, f64, f64, bo
         ("report:peptide_q", c.peptide_q, 0.0, 1.0, false),
         ("report:protein_q", c.protein_q, 0.0, 1.0, false),
         ("report:peakmaps_q", c.peakmaps_q, 0.0, 1.0, false),
-        ("report:peakmaps_rt_padding", c.peakmaps_rt_padding, 0.0, 3600.0, false),
+        (
+            "report:peakmaps_rt_padding",
+            c.peakmaps_rt_padding,
+            0.0,
+            3600.0,
+            false,
+        ),
         ("debug", c.debug_level, 0.0, 10.0, true),
-        ("fasta_library:prefilter_pairs", c.prefilter_pairs, 0.0, 1e9, true),
+        (
+            "fasta_library:prefilter_pairs",
+            c.prefilter_pairs,
+            0.0,
+            1e9,
+            true,
+        ),
         ("fasta_library:survey_runs", c.survey_runs, 0.0, 1e6, true),
-        ("fasta_library:missed_cleavages", c.missed_cleavages, 0.0, 10.0, true),
+        (
+            "fasta_library:missed_cleavages",
+            c.missed_cleavages,
+            0.0,
+            10.0,
+            true,
+        ),
         ("fasta_library:min_length", c.min_length, 4.0, 100.0, true),
         ("fasta_library:max_length", c.max_length, 4.0, 100.0, true),
         ("fasta_library:min_charge", c.min_charge, 1.0, 10.0, true),
@@ -176,7 +222,11 @@ fn known_format<'a>(
 /// Folder of the app's bundled resources, set once at start-up (see `lib.rs`).
 pub static RESOURCE_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
-const ENGINE_BINARY: &str = if cfg!(windows) { "OpenDIA.exe" } else { "OpenDIA" };
+const ENGINE_BINARY: &str = if cfg!(windows) {
+    "OpenDIA.exe"
+} else {
+    "OpenDIA"
+};
 
 /// OpenDIA inside a portable engine folder (`<root>/bin/OpenDIA`), as packaged by `engine/package.sh`.
 fn engine_in(root: &Path) -> Option<PathBuf> {
@@ -186,7 +236,9 @@ fn engine_in(root: &Path) -> Option<PathBuf> {
 
 // The engine shipped with the app. A manually selected executable always takes precedence.
 fn bundled_engine() -> Option<PathBuf> {
-    RESOURCE_DIR.get().and_then(|dir| engine_in(&dir.join("opendia")))
+    RESOURCE_DIR
+        .get()
+        .and_then(|dir| engine_in(&dir.join("opendia")))
 }
 
 #[tauri::command]
@@ -199,8 +251,13 @@ pub fn get_bundled_opendia() -> Option<String> {
 /// An engine put on PATH by its install script: PATH holds a launcher (or a link to it) in the
 /// engine folder; run the real binary next to it so the environment below applies.
 fn installed_engine() -> Option<PathBuf> {
-    let names: &[&str] = if cfg!(windows) { &["OpenDIA.cmd", "OpenDIA.exe"] } else { &["OpenDIA"] };
-    let mut dirs: Vec<PathBuf> = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect();
+    let names: &[&str] = if cfg!(windows) {
+        &["OpenDIA.cmd", "OpenDIA.exe"]
+    } else {
+        &["OpenDIA"]
+    };
+    let mut dirs: Vec<PathBuf> =
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect();
     // Apps started from the Finder or a desktop menu do not see the shell PATH: also look where
     // install.sh links it, and in the folder install.ps1 records.
     if let Some(home) = std::env::var_os("HOME") {
@@ -221,7 +278,11 @@ fn installed_engine() -> Option<PathBuf> {
 /// Environment for an OpenDIA from a portable engine folder: its private .NET runtime and Thermo
 /// assemblies (needed for Thermo .raw). Libraries and OpenMS data are found next to the binary.
 fn engine_env(executable: &Path) -> Vec<(&'static str, PathBuf)> {
-    let Some(root) = executable.parent().filter(|bin| bin.ends_with("bin")).and_then(Path::parent) else {
+    let Some(root) = executable
+        .parent()
+        .filter(|bin| bin.ends_with("bin"))
+        .and_then(Path::parent)
+    else {
         return Vec::new();
     };
     let mut env = Vec::new();
@@ -229,7 +290,9 @@ fn engine_env(executable: &Path) -> Vec<(&'static str, PathBuf)> {
     if dotnet.is_dir() {
         env.push(("DOTNET_ROOT", dotnet));
         // .NET needs libicu on Linux unless globalization is off; the Thermo reader does not need it.
-        if cfg!(target_os = "linux") && std::env::var_os("DOTNET_SYSTEM_GLOBALIZATION_INVARIANT").is_none() {
+        if cfg!(target_os = "linux")
+            && std::env::var_os("DOTNET_SYSTEM_GLOBALIZATION_INVARIANT").is_none()
+        {
             env.push(("DOTNET_SYSTEM_GLOBALIZATION_INVARIANT", PathBuf::from("1")));
         }
     }
@@ -254,14 +317,16 @@ fn registry() -> Result<FormatRegistry, String> {
 fn split_advanced(text: &str) -> Result<Vec<String>, String> {
     let args = shlex::split(text).ok_or("Advanced arguments contain an unmatched quote")?;
     for arg in &args {
-        if let Some(stripped) = arg.strip_prefix('-').filter(|v| !v.starts_with(|c: char| c.is_ascii_digit())) {
+        if let Some(stripped) = arg
+            .strip_prefix('-')
+            .filter(|v| !v.starts_with(|c: char| c.is_ascii_digit()))
+        {
             let key = stripped
                 .trim_start_matches('-')
                 .split('=')
                 .next()
                 .unwrap_or("");
-            if key.is_empty() || RESERVED.contains(&key)
-            {
+            if key.is_empty() || RESERVED.contains(&key) {
                 return Err(format!(
                     "Advanced parameter '{arg}' is invalid or owned by the GUI"
                 ));
@@ -286,7 +351,10 @@ fn validate(config: &AnalysisConfig, registry: &FormatRegistry) -> Result<Vec<St
         }
     }
     if !matches!(config.library_decoys.as_str(), "library" | "predict")
-        || !matches!(config.inference_context.as_str(), "run-specific" | "experiment-wide")
+        || !matches!(
+            config.inference_context.as_str(),
+            "run-specific" | "experiment-wide"
+        )
         || !matches!(config.output_format.as_str(), "tsv" | "parquet" | "both")
         || !matches!(
             config.fasta_instrument.as_str(),
@@ -302,9 +370,15 @@ fn validate(config: &AnalysisConfig, registry: &FormatRegistry) -> Result<Vec<St
     let scoring = config.scoring_library.trim();
     if !scoring.is_empty() {
         let path = Path::new(scoring);
-        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
         if !path.is_absolute() || !path.is_file() || !matches!(ext.as_str(), "pqp" | "parquet") {
-            return Err("Scoring library must be an existing absolute .pqp or .parquet file".into());
+            return Err(
+                "Scoring library must be an existing absolute .pqp or .parquet file".into(),
+            );
         }
     }
     if !Path::new(&config.executable).is_file() {
@@ -489,7 +563,11 @@ fn build_args(
     }
     for (flag, value, default) in [
         ("library:decoys", &config.library_decoys, "library"),
-        ("report:inference_context", &config.inference_context, "run-specific"),
+        (
+            "report:inference_context",
+            &config.inference_context,
+            "run-specific",
+        ),
         ("report:output_format", &config.output_format, "tsv"),
     ] {
         if value != default {
@@ -498,7 +576,10 @@ fn build_args(
     }
     for (flag, on) in [
         ("report:peakmaps_out", config.peakmaps_out),
-        ("report:peakmaps_decoys", config.peakmaps_out && config.peakmaps_decoys),
+        (
+            "report:peakmaps_decoys",
+            config.peakmaps_out && config.peakmaps_decoys,
+        ),
         ("report:features_out", config.features_out),
         ("calibration:no_rt_refine", config.no_rt_refine),
         ("calibration:im_array_as_vssc", config.im_array_as_vssc),
@@ -517,10 +598,16 @@ fn build_args(
         args.extend([format!("-{flag}"), v.to_string()]);
     }
     if fasta && config.fasta_instrument != "auto" {
-        args.extend(["-fasta_library:instrument".into(), config.fasta_instrument.clone()]);
+        args.extend([
+            "-fasta_library:instrument".into(),
+            config.fasta_instrument.clone(),
+        ]);
     }
     if fasta && config.library_im != "auto" {
-        args.extend(["-fasta_library:library_im".into(), config.library_im.clone()]);
+        args.extend([
+            "-fasta_library:library_im".into(),
+            config.library_im.clone(),
+        ]);
     }
     args.extend(extras);
     args
@@ -767,8 +854,12 @@ mod tests {
         assert!(args
             .windows(2)
             .any(|pair| pair[0] == "-threads" && pair[1] == "0"));
-        assert!(args.windows(2).any(|p| p[0] == "-lib" && p[1].ends_with("library.pqp")));
-        assert!(args.windows(2).any(|p| p[0] == "-report:q" && p[1] == "0.05"));
+        assert!(args
+            .windows(2)
+            .any(|p| p[0] == "-lib" && p[1].ends_with("library.pqp")));
+        assert!(args
+            .windows(2)
+            .any(|p| p[0] == "-report:q" && p[1] == "0.05"));
         assert!(args.iter().any(|a| a == "-report:peakmaps_out"));
         assert!(!args.iter().any(|a| a.starts_with("-fasta_library:")));
     }
@@ -1111,18 +1202,29 @@ fn filter_large_results(path: &Path, max_q: f64) -> Result<String, String> {
     let q_index = header
         .trim_start_matches('\u{feff}')
         .split('\t')
-        .position(|h| matches!(h.trim().to_ascii_lowercase().as_str(), "run_q_value" | "m_score" | "q_value"))
+        .position(|h| {
+            matches!(
+                h.trim().to_ascii_lowercase().as_str(),
+                "run_q_value" | "m_score" | "q_value"
+            )
+        })
         .ok_or("Results TSV exceeds 128 MiB and has no run q-value column to filter on")?;
     let mut text = header;
     text.push('\n');
     for line in lines {
         let line = line.map_err(|e| format!("Could not decode UTF-8 TSV artifact: {e}"))?;
-        let q = line.split('\t').nth(q_index).and_then(|v| v.trim().parse::<f64>().ok());
+        let q = line
+            .split('\t')
+            .nth(q_index)
+            .and_then(|v| v.trim().parse::<f64>().ok());
         if q.is_some_and(|q| q <= max_q) {
             text.push_str(&line);
             text.push('\n');
             if text.len() as u64 > MAX_RESULT_BYTES {
-                return Err("Results rows at q <= 0.05 exceed 128 MiB; use manual streaming TSV import".into());
+                return Err(
+                    "Results rows at q <= 0.05 exceed 128 MiB; use manual streaming TSV import"
+                        .into(),
+                );
             }
         }
     }
@@ -1180,7 +1282,11 @@ pub fn read_result_artifact(output_dir: String, path: String) -> Result<String, 
     if kind.is_none() {
         return Err("Unsupported output artifact type".into());
     }
-    if meta.is_file() && !meta.file_type().is_symlink() && meta.len() > MAX_RESULT_BYTES && kind == Some("results") {
+    if meta.is_file()
+        && !meta.file_type().is_symlink()
+        && meta.len() > MAX_RESULT_BYTES
+        && kind == Some("results")
+    {
         // OpenDIA's precursors table keeps every winner at 100 % FDR, including decoys. Keep the rows that
         // any identification summary can use instead of refusing the file.
         return filter_large_results(target, LARGE_RESULTS_MAX_Q);
@@ -1218,7 +1324,11 @@ mod result_artifact_tests {
     fn large_results_keep_rows_within_q_cut() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("precursors.tsv");
-        fs::write(&path, "feature_id\trun_q_value\n1\t0.001\n2\t0.5\n3\tNA\n4\t0.05\n").unwrap();
+        fs::write(
+            &path,
+            "feature_id\trun_q_value\n1\t0.001\n2\t0.5\n3\tNA\n4\t0.05\n",
+        )
+        .unwrap();
         let text = filter_large_results(&path, 0.05).unwrap();
         assert_eq!(text, "feature_id\trun_q_value\n1\t0.001\n4\t0.05\n");
     }

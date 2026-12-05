@@ -5,6 +5,7 @@ mod ollama_setup;
 mod runner;
 mod scoring;
 mod traces;
+mod uniprot;
 
 use assistant::{assistant_chat, assistant_ollama_models, assistant_ollama_pull};
 use biology::assistant_biology_lookup;
@@ -19,6 +20,10 @@ use scoring::{
     discover_scoring_workflows, query_scored_features, read_scored_fdr, read_workflow_scores,
 };
 use traces::{discover_saved_traces, read_linked_traces, read_peak_map, read_saved_traces};
+use uniprot::{
+    uniprot_default_folder, uniprot_fasta_cancel, uniprot_fasta_counts, uniprot_fasta_download,
+    uniprot_taxonomy_search, FastaDownloadState,
+};
 
 /// Write only an explicitly requested SVG/PNG export to a user-chosen absolute path.
 /// No filesystem plugin with broad frontend permissions is required.
@@ -53,6 +58,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
+        .manage(FastaDownloadState::default())
         .setup(|app| {
             use tauri::Manager;
             if let Ok(dir) = app.path().resource_dir() {
@@ -86,7 +92,12 @@ pub fn run() {
             assistant_biology_lookup,
             ollama_setup_status,
             ollama_setup_open_official,
-            ollama_setup_open_selected_installer
+            ollama_setup_open_selected_installer,
+            uniprot_taxonomy_search,
+            uniprot_fasta_counts,
+            uniprot_default_folder,
+            uniprot_fasta_download,
+            uniprot_fasta_cancel
         ])
         .run(tauri::generate_context!())
         .expect("Error starting OpenDIA GUI");

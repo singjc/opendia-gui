@@ -3,6 +3,7 @@
 #[path = "../scoring.rs"] mod scoring;
 #[path = "../traces.rs"] mod traces;
 #[path = "../numpress.rs"] mod numpress;
+#[path = "../uniprot.rs"] mod uniprot;
 
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
@@ -78,8 +79,69 @@ async fn execute(command: &str, args: Value) -> Result<Value, String> {
         _ => Err("Unknown science operation".into()),
     }
 }
+/// `opendia-science --uniprot`: UniProt FASTA download for the localhost worker.
+/// stdin: one JSON request line, then optionally `cancel`; closing stdin also cancels a download.
+/// stdout: `{"progress":...}` lines, then one `{"ok":...}` line.
+async fn uniprot_main() -> Value {
+    use std::io::BufRead;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    let mut first = String::new();
+    let mut stdin = std::io::stdin().lock();
+    if stdin.by_ref().take(65_536).read_line(&mut first).is_err() {
+        return json!({"ok":false,"error":"Invalid request"});
+    }
+    drop(stdin);
+    let request: Value = match serde_json::from_str(&first) {
+        Ok(v) => v,
+        Err(_) => return json!({"ok":false,"error":"Invalid JSON"}),
+    };
+    let command = request.get("command").and_then(Value::as_str).unwrap_or("").to_string();
+    let args = request.get("args").cloned().unwrap_or(Value::Null);
+    let result: Result<Value, String> = match command.as_str() {
+        "taxonomy_search" => match args.get("query").and_then(Value::as_str) {
+            Some(q) => uniprot::taxonomy_search(q.to_string()).await.map(|v| json!(v)),
+            None => Err("Missing query".into()),
+        },
+        "fasta_counts" => match parse::<uniprot::FastaOptions>(args.get("options").cloned().unwrap_or(Value::Null)) {
+            Ok(options) => uniprot::fasta_counts(options).await.map(|v| json!(v)),
+            Err(e) => Err(e),
+        },
+        "default_folder" => Ok(json!(uniprot::default_fasta_folder())),
+        "fasta_download" => {
+            let options = parse::<uniprot::FastaOptions>(args.get("options").cloned().unwrap_or(Value::Null));
+            let folder = args.get("folder").and_then(Value::as_str).map(str::to_string);
+            match (options, folder) {
+                (Ok(options), Some(folder)) => {
+                    let cancel = Arc::new(AtomicBool::new(false));
+                    let watcher = cancel.clone();
+                    std::thread::spawn(move || {
+                        for line in std::io::stdin().lock().lines() {
+                            match line {
+                                Ok(l) if l.trim() == "cancel" => break,
+                                Ok(_) => continue,
+                                Err(_) => break,
+                            }
+                        }
+                        watcher.store(true, Ordering::SeqCst);
+                    });
+                    let mut report = |p: uniprot::FastaProgress| println!("{}", json!({"progress":p}));
+                    uniprot::download_fasta(options, folder, &cancel, &mut report).await.map(|v| json!(v))
+                }
+                _ => Err("Invalid download request".into()),
+            }
+        }
+        _ => Err("Unknown UniProt operation".into()),
+    };
+    match result { Ok(value) => json!({"ok":true,"result":value}), Err(error) => json!({"ok":false,"error":error}) }
+}
+
 #[tokio::main]
 async fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--uniprot") {
+        println!("{}", uniprot_main().await);
+        return;
+    }
     let result: Result<Value, String> = async {
         let mut source = std::io::stdin().take(65_537);
         let mut bytes = Vec::new();

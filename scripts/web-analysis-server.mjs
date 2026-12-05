@@ -98,6 +98,74 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
     return {started:true};
   }
   let activeRaw=false,launchPending=false;
+  // UniProt FASTA downloads run in the Rust helper (`opendia-science --uniprot`), like the desktop app.
+  const fastaFolder=join(homedir(),'OpenDIA-databases');
+  let fastaDownload={state:'idle'},fastaChild=null;
+  function requireUniprotHelper(){
+    if(!scienceAvailable)throw wrong('Downloading from UniProt needs the OpenDIA helper program, which is missing from this installation.',503);
+  }
+  function uniprotCall(command,args){
+    requireUniprotHelper();
+    return new Promise((accept,reject)=>{
+      const child=spawn(scienceExe,['--uniprot'],{shell:false,windowsHide:true,stdio:['pipe','pipe','ignore']});
+      let output='';
+      const timer=setTimeout(()=>child.kill('SIGKILL'),60_000);
+      child.stdout.on('data',chunk=>{if(output.length<4*1024*1024)output+=chunk;});
+      child.stdin.on('error',()=>{});
+      child.on('error',()=>{clearTimeout(timer);reject(wrong('Cannot start the UniProt helper.',502));});
+      child.on('close',()=>{
+        clearTimeout(timer);
+        let reply;
+        try{reply=JSON.parse(output.trim().split('\n').at(-1));}catch{return reject(wrong('UniProt did not answer in time. Try again.',504));}
+        if(reply?.ok)accept(reply.result);else reject(wrong(String(reply?.error||'UniProt request failed.').slice(0,400),502));
+      });
+      child.stdin.end(JSON.stringify({command,args})+'\n');
+    });
+  }
+  function checkedFastaOptions(options){
+    const flags=['reviewedOnly','isoforms','contaminants','irt'];
+    if(!options||typeof options!=='object'||!Array.isArray(options.organisms)||options.organisms.length<1||options.organisms.length>20||
+       !options.organisms.every(o=>o&&Number.isInteger(o.taxonId)&&o.taxonId>0&&o.taxonId<2**32&&typeof o.name==='string'&&o.name.length<=200)||
+       !flags.every(flag=>typeof options[flag]==='boolean'))throw wrong('Invalid FASTA download options.');
+    return {organisms:options.organisms.map(({taxonId,name})=>({taxonId,name})),...Object.fromEntries(flags.map(flag=>[flag,options[flag]]))};
+  }
+  function startFastaDownload(body){
+    requireUniprotHelper();
+    if(fastaDownload.state==='working')throw wrong('A FASTA download is already running.',409);
+    const options=checkedFastaOptions(body?.options);
+    const folder=typeof body?.folder==='string'&&body.folder.trim()?body.folder.trim():fastaFolder;
+    if(folder.length>2048||!isAbsolute(folder))throw wrong('Choose a folder to save the FASTA file in.');
+    fastaDownload={state:'working'};
+    const child=spawn(scienceExe,['--uniprot'],{shell:false,windowsHide:true,stdio:['pipe','pipe','ignore']});
+    fastaChild=child;
+    let buffer='',final=null;
+    child.stdout.on('data',chunk=>{
+      buffer+=chunk;
+      for(let end=buffer.indexOf('\n');end>=0;end=buffer.indexOf('\n')){
+        const line=buffer.slice(0,end);buffer=buffer.slice(end+1);
+        try{const message=JSON.parse(line);if(message.progress)fastaDownload={...fastaDownload,progress:message.progress};else if('ok' in message)final=message;}catch{}
+      }
+      if(buffer.length>1024*1024)buffer='';
+    });
+    child.stdin.on('error',()=>{});
+    child.on('error',()=>{fastaChild=null;fastaDownload={state:'failed',message:'Cannot start the UniProt helper.'};});
+    child.on('close',()=>{
+      fastaChild=null;
+      if(fastaDownload.state!=='working')return;
+      if(final?.ok)fastaDownload={state:'done',result:final.result,progress:fastaDownload.progress};
+      else{
+        const message=String(final?.error||'The download stopped unexpectedly.').slice(0,400);
+        fastaDownload={state:message==='Download cancelled.'?'cancelled':'failed',message};
+      }
+    });
+    // stdin stays open: `cancel` (or the worker exiting) stops the download.
+    child.stdin.write(JSON.stringify({command:'fasta_download',args:{options,folder}})+'\n');
+    return {started:true};
+  }
+  function cancelFastaDownload(){
+    if(fastaChild)fastaChild.stdin.write('cancel\n');
+    return {cancelRequested:Boolean(fastaChild)};
+  }
   const mzMLCache=join(outputs,'.opendia-mzml-cache');
   const uploadRoot=join(outputs,'.browser-uploads',randomUUID());
   mkdirSync(uploadRoot,{recursive:true,mode:0o700});
@@ -790,6 +858,15 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
           return json(res,202,startEngineInstall());
         }
         if(req.method==='GET'&&pathname==='/api/local/help')return json(res,200,{text:await engineHelp(url.searchParams.get('detailed')==='1')});
+        if(req.method==='GET'&&pathname==='/api/local/fasta/taxonomy')
+          return json(res,200,{taxa:await uniprotCall('taxonomy_search',{query:String(url.searchParams.get('q')||'').slice(0,80)})});
+        if(req.method==='GET'&&pathname==='/api/local/fasta/download')return json(res,200,{download:fastaDownload,defaultFolder:fastaFolder});
+        if(req.method==='POST'&&pathname.startsWith('/api/local/fasta/')){
+          if(req.headers.origin!==base)throw wrong('Expected same-origin browser request.',403);
+          if(pathname==='/api/local/fasta/counts')return json(res,200,await uniprotCall('fasta_counts',{options:checkedFastaOptions((await readJson(req)).options)}));
+          if(pathname==='/api/local/fasta/download')return json(res,202,startFastaDownload(await readJson(req)));
+          if(pathname==='/api/local/fasta/cancel')return json(res,200,cancelFastaDownload());
+        }
         if(req.method==='GET'&&pathname==='/api/local/fs/entries')return json(res,200,browseEntries(url.searchParams.get('kind'),url.searchParams.get('path')));
         if(req.method==='GET'&&pathname==='/api/local/output/dirs')return json(res,200,{directories:outputFolders()});
         if(req.method==='POST'&&pathname==='/api/local/raw/preview'){

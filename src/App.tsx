@@ -5,7 +5,7 @@ import { listen } from '@tauri-apps/api/event';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import {
   Activity, ArrowRight, BookOpen, Bot, CheckCircle2, ChevronDown, CircleHelp,
-  ClipboardCopy, FileArchive, FilePlus2, Folder, FolderOpen, History,
+  ClipboardCopy, Download, FileArchive, FilePlus2, Folder, FolderOpen, History,
   Library, LoaderCircle, Play, Plus, Settings2, Square, Terminal,
   Trash2, TriangleAlert, X, ChartNoAxesCombined, Save, Search, FileText, Maximize2, Minimize2
 } from 'lucide-react';
@@ -24,6 +24,8 @@ import type {ResultData} from './results.ts';
 import {connectWorker, startWorkerJob, pollWorkerJob, cancelWorkerJob, isWorkerOrigin, uploadWorkerFile, uploadWorkerDirectory, collectDroppedBrukerDirectory, browserRunBlocker, listWorkerHistory, forgetWorkerHistory, deleteWorkerHistoryFiles, readWorkerHistoryLog, suggestedThreads} from './webAnalysis.ts';
 import type {BrukerMember, PersistedWorkerJob, LocalWorkerStatus} from './webAnalysis.ts';
 import {EngineInstallPanel} from './EngineInstall.tsx';
+import {FastaDownloadPanel} from './FastaDownload.tsx';
+import {resultText, type FastaResult} from './fastaDownload.ts';
 import { platformCapabilities } from './browserPreview.ts';
 import {browserHelp,browserManifest,browserSelectResults,browserNativeDialog,browserValidateSavedInputs} from './webControl.ts';
 
@@ -190,6 +192,15 @@ export default function App() {
   const defaultThreads = detectedCpus===null ? null : suggestedThreads(detectedCpus);
   useEffect(()=>{if(defaultThreads!==null)setConfig(c=>c.threads===null?{...c,threads:defaultThreads}:c);},[defaultThreads]);
   const [workerPicker,setWorkerPicker] = useState<'raw'|'reference'|'output'|null>(null);
+  const [referenceSource,setReferenceSource] = useState<'file'|'uniprot'>('file');
+  const [downloadedFasta,setDownloadedFasta] = useState<FastaResult|null>(null);
+  async function chooseFastaFolder():Promise<string|null> {
+    if (isDesktop) {
+      const folder = await open({directory:true, multiple:false, title:'Choose where to save the FASTA file'});
+      return typeof folder==='string' ? folder : null;
+    }
+    return (await browserNativeDialog('output'))[0] ?? null;
+  }
   const browserProfilePicker=useRef<HTMLInputElement>(null);
   const manifestPicker = useRef<HTMLInputElement>(null);
   const [uploading,setUploading] = useState<{name:string;percent:number}|null>(null);
@@ -668,9 +679,21 @@ export default function App() {
               {!isDesktop && <>{uploading && <div role="status" className="field-foot">Copying {uploading.name}: {uploading.percent}% {uploading.percent===100 && uploading.name.toLowerCase().endsWith('.d.zip')?'· unpacking…':''} <progress aria-label="Upload progress" max={100} value={uploading.percent}/></div>}</>}
               {!isDesktop&&!config.rawFiles.length&&<small className="field-foot" role="status">No runs added yet.</small>}
             </Field>
-            <div data-tour="analysis-reference"><Field label="Protein database or spectral library" hint="FASTA, PQP or Parquet"><div className="input-with-button"><input value={config.reference} onChange={e=>set('reference',e.target.value)} placeholder="proteome.fasta or library.pqp" aria-label="FASTA or spectral library path"/>
+            <div data-tour="analysis-reference"><Field label="Protein database or spectral library" hint="FASTA, PQP or Parquet">
+              <div className="source-switch" role="tablist" aria-label="Where the protein database comes from">
+                <button type="button" role="tab" aria-selected={referenceSource==='file'} className={referenceSource==='file'?'active':''} onClick={()=>setReferenceSource('file')}><FolderOpen size={14}/> Use a file</button>
+                <button type="button" role="tab" aria-selected={referenceSource==='uniprot'} className={referenceSource==='uniprot'?'active':''} onClick={()=>setReferenceSource('uniprot')}><Download size={14}/> Download from UniProt</button>
+              </div>
+              {referenceSource==='file'?<><div className="input-with-button"><input value={config.reference} onChange={e=>set('reference',e.target.value)} placeholder="proteome.fasta or library.pqp" aria-label="FASTA or spectral library path"/>
               <button type="button" className="button secondary icon-and-text" disabled={!isDesktop&&(!workerConnected||!!uploading||running)} onClick={()=>void chooseAnalysisPath('reference')}><FolderOpen size={16}/> Browse…</button></div>
-              {config.reference&&<small className="field-foot">{detectFormat(config.reference,'reference')?.description??'Unrecognised file type. Use a FASTA, PQP or Parquet library.'}</small>}
+              {config.reference&&(downloadedFasta?.path===config.reference
+                ?<small className="field-foot fasta-downloaded"><CheckCircle2 size={13}/> {resultText(downloadedFasta)}</small>
+                :<small className="field-foot">{detectFormat(config.reference,'reference')?.description??'Unrecognised file type. Use a FASTA, PQP or Parquet library.'}</small>)}</>
+              :null}
+              <div hidden={referenceSource!=='uniprot'}><FastaDownloadPanel disabled={running||(!isDesktop&&!!uploading)} available={isDesktop||(workerConnected&&workerInfo?.scienceAvailable!==false)}
+                unavailableReason={!isDesktop&&!workerConnected?'Start OpenDIA on this computer to download from UniProt.':'Downloading from UniProt needs the OpenDIA helper program, which is missing from this installation.'}
+                chooseFolder={chooseFastaFolder}
+                onDownloaded={result=>{set('reference',result.path);setDownloadedFasta(result);setReferenceSource('file');}}/></div>
             </Field></div>
           </div>
           <div className="work-card" data-tour="analysis-settings">

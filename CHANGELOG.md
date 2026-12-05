@@ -14,6 +14,9 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
   SCIEX `.wiff` input.
 - Portable OpenDIA engine package for each platform, with installers that put `OpenDIA` on PATH.
 - Web version: **Install OpenDIA** downloads the engine from the latest release.
+- Analysis: **Download from UniProt** builds the protein database for one or more organisms
+  (common ones listed, others by name or taxonomy ID), reviewed proteins only or all, optional
+  isoforms, 379 common contaminants and the iRT peptides, with protein counts before downloading.
 - Results: target/decoy score plot with the 1 % FDR cutoff, all scored candidates, and the
   evidence of each identification (chromatograms, mobilograms, spectra, fragment evidence table,
   RT by ion mobility map).

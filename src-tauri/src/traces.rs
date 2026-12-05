@@ -315,23 +315,37 @@ fn cached_read(path: &Path, selection: Selection, limit: usize) -> Result<TraceR
 // the requested precursor. Absent, approximate or differently typed statistics
 // are NOT grounds for exclusion. This matters for scientific identity checks.
 fn exact_stat_includes(group: &RowGroupMetaData, name: &str, id: i64) -> bool {
-    let Some(column) = group.columns().iter().find(|column| {
-        column.column_descr().name().eq_ignore_ascii_case(name)
-    }) else { return true; };
+    let Some(column) = group
+        .columns()
+        .iter()
+        .find(|column| column.column_descr().name().eq_ignore_ascii_case(name))
+    else {
+        return true;
+    };
     match column.statistics() {
-        Some(Statistics::Int64(stats)) if stats.min_is_exact() && stats.max_is_exact() =>
-            stats.min_opt().zip(stats.max_opt()).is_none_or(|(min,max)| id>=*min && id<=*max),
-        Some(Statistics::Int32(stats)) if stats.min_is_exact() && stats.max_is_exact() =>
-            stats.min_opt().zip(stats.max_opt()).is_none_or(|(min,max)| id>=*min as i64 && id<=*max as i64),
+        Some(Statistics::Int64(stats)) if stats.min_is_exact() && stats.max_is_exact() => stats
+            .min_opt()
+            .zip(stats.max_opt())
+            .is_none_or(|(min, max)| id >= *min && id <= *max),
+        Some(Statistics::Int32(stats)) if stats.min_is_exact() && stats.max_is_exact() => stats
+            .min_opt()
+            .zip(stats.max_opt())
+            .is_none_or(|(min, max)| id >= *min as i64 && id <= *max as i64),
         _ => true, // Unknown statistics must never exclude potentially valid measurements.
     }
 }
 
 // Prune only using exact Parquet statistics, never approximate/bloom-only values.
 fn row_group_can_match(group: &RowGroupMetaData, selection: &Selection, kind: &str) -> bool {
-    let Selection::Linked(link) = selection else { return true; };
-    link.precursor_id.is_none_or(|id| exact_stat_includes(group,"PRECURSOR_ID",id))
-        && (kind == "xic" || link.feature_id.is_none_or(|id| exact_stat_includes(group,"FEATURE_ID",id)))
+    let Selection::Linked(link) = selection else {
+        return true;
+    };
+    link.precursor_id
+        .is_none_or(|id| exact_stat_includes(group, "PRECURSOR_ID", id))
+        && (kind == "xic"
+            || link
+                .feature_id
+                .is_none_or(|id| exact_stat_includes(group, "FEATURE_ID", id)))
 }
 
 fn read_file(path: &Path, selection: Selection, limit: usize) -> Result<TraceResponse, String> {
@@ -568,7 +582,9 @@ pub async fn read_linked_traces(
     // New GUI sends exact decimal IDs as strings; older native callers can still send i64.
     let precursor_id = match precursor_id_text {
         Some(text) => {
-            let parsed = text.parse::<i64>().map_err(|_| "Invalid signed 64-bit PRECURSOR_ID".to_string())?;
+            let parsed = text
+                .parse::<i64>()
+                .map_err(|_| "Invalid signed 64-bit PRECURSOR_ID".to_string())?;
             if precursor_id.is_some_and(|id| id != parsed) {
                 return Err("Conflicting PRECURSOR_ID values".into());
             }
@@ -753,7 +769,10 @@ fn xipm_channel_label(row: &Row) -> Option<String> {
         _ => return None,
     };
     let level = col(row, "MS_LEVEL").and_then(number).unwrap_or(2);
-    Some(format!("{} {mz:.4}", if level == 1 { "MS1" } else { "MS2" }))
+    Some(format!(
+        "{} {mz:.4}",
+        if level == 1 { "MS1" } else { "MS2" }
+    ))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -807,26 +826,73 @@ fn decode_mobility(value: &Field, compression: i64) -> Result<Vec<f64>, String> 
     if compression != 0 && compression != 1 {
         return decode_array(value, compression);
     }
-    let raw = if compression == 1 { decompress_zlib(input)? } else { input.to_vec() };
+    let raw = if compression == 1 {
+        decompress_zlib(input)?
+    } else {
+        input.to_vec()
+    };
     if raw.len() % 8 != 0 || raw.len() / 8 > MAX_ARRAY_POINTS {
         return Err("Invalid mobility array size".into());
     }
-    let values: Vec<f64> = raw.chunks_exact(8).map(|c| f64::from_le_bytes(c.try_into().unwrap())).collect();
-    Ok(if values.iter().all(|v| v.is_finite()) { values } else { Vec::new() })
+    let values: Vec<f64> = raw
+        .chunks_exact(8)
+        .map(|c| f64::from_le_bytes(c.try_into().unwrap()))
+        .collect();
+    Ok(if values.iter().all(|v| v.is_finite()) {
+        values
+    } else {
+        Vec::new()
+    })
 }
 
-fn read_peak_map_file(path: &Path, link: &LinkedSelection, limit: usize) -> Result<PeakMapResponse, String> {
+fn read_peak_map_file(
+    path: &Path,
+    link: &LinkedSelection,
+    limit: usize,
+) -> Result<PeakMapResponse, String> {
     check_path(path)?;
     if trace_kind(path)? != "xipm" {
         return Err("Select an .xipm peak-map file".into());
     }
-    let reader = SerializedFileReader::new(File::open(path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    let identity = projected_schema(&reader, &["RUN_ID", "SOURCE_FILE", "PRECURSOR_ID", "MODIFIED_SEQUENCE", "PRECURSOR_CHARGE", "FEATURE_ID"])?;
-    let full = projected_schema(&reader, &[
-        "MS_LEVEL", "PRECURSOR_ID", "TRANSITION_ID", "MODIFIED_SEQUENCE", "PRECURSOR_CHARGE", "PRECURSOR_DECOY", "ANNOTATION",
-        "TARGET_MZ", "TARGET_RT", "TARGET_ION_MOBILITY", "RT_START", "RT_END", "MZ_DATA", "RT_DATA", "MOBILITY_DATA",
-        "INTENSITY_DATA", "MZ_COMPRESSION", "RT_COMPRESSION", "MOBILITY_COMPRESSION", "INTENSITY_COMPRESSION", "FEATURE_ID",
-    ])?;
+    let reader = SerializedFileReader::new(File::open(path).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+    let identity = projected_schema(
+        &reader,
+        &[
+            "RUN_ID",
+            "SOURCE_FILE",
+            "PRECURSOR_ID",
+            "MODIFIED_SEQUENCE",
+            "PRECURSOR_CHARGE",
+            "FEATURE_ID",
+        ],
+    )?;
+    let full = projected_schema(
+        &reader,
+        &[
+            "MS_LEVEL",
+            "PRECURSOR_ID",
+            "TRANSITION_ID",
+            "MODIFIED_SEQUENCE",
+            "PRECURSOR_CHARGE",
+            "PRECURSOR_DECOY",
+            "ANNOTATION",
+            "TARGET_MZ",
+            "TARGET_RT",
+            "TARGET_ION_MOBILITY",
+            "RT_START",
+            "RT_END",
+            "MZ_DATA",
+            "RT_DATA",
+            "MOBILITY_DATA",
+            "INTENSITY_DATA",
+            "MZ_COMPRESSION",
+            "RT_COMPRESSION",
+            "MOBILITY_COMPRESSION",
+            "INTENSITY_COMPRESSION",
+            "FEATURE_ID",
+        ],
+    )?;
     let selection = Selection::Linked(LinkedSelection {
         run: link.run.clone(),
         precursor_id: link.precursor_id,
@@ -834,31 +900,47 @@ fn read_peak_map_file(path: &Path, link: &LinkedSelection, limit: usize) -> Resu
         charge: link.charge,
         feature_id: link.feature_id,
     });
-    let (mut channels, mut matched_rows, mut skipped_rows, mut points) = (Vec::new(), 0usize, 0usize, 0usize);
+    let (mut channels, mut matched_rows, mut skipped_rows, mut points) =
+        (Vec::new(), 0usize, 0usize, 0usize);
     let (mut truncated, mut first_error) = (false, None);
     let (mut precursors, mut features) = (HashSet::new(), HashSet::new());
     for group_index in 0..reader.num_row_groups() {
         if !row_group_can_match(reader.metadata().row_group(group_index), &selection, "xipm") {
             continue;
         }
-        let group = reader.get_row_group(group_index).map_err(|e| e.to_string())?;
+        let group = reader
+            .get_row_group(group_index)
+            .map_err(|e| e.to_string())?;
         let mut selected = Vec::new();
-        for (index, row) in group.get_row_iter(Some(identity.clone())).map_err(|e| e.to_string())?.enumerate() {
+        for (index, row) in group
+            .get_row_iter(Some(identity.clone()))
+            .map_err(|e| e.to_string())?
+            .enumerate()
+        {
             let row = row.map_err(|e| e.to_string())?;
             let precursor = col(&row, "PRECURSOR_ID").and_then(number);
             let feature = col(&row, "FEATURE_ID").and_then(number);
             let matches = matches_run(&row, &link.run)
                 && link.precursor_id.is_none_or(|id| precursor == Some(id))
-                && link.sequence.as_ref().is_none_or(|s| col(&row, "MODIFIED_SEQUENCE").and_then(string) == Some(s.as_str()))
-                && link.charge.is_none_or(|z| col(&row, "PRECURSOR_CHARGE").and_then(number) == Some(z))
+                && link.sequence.as_ref().is_none_or(|s| {
+                    col(&row, "MODIFIED_SEQUENCE").and_then(string) == Some(s.as_str())
+                })
+                && link
+                    .charge
+                    .is_none_or(|z| col(&row, "PRECURSOR_CHARGE").and_then(number) == Some(z))
                 && link.feature_id.is_none_or(|id| feature == Some(id));
             if !matches {
                 continue;
             }
             matched_rows += 1;
-            precursors.insert(precursor.ok_or("Matching peak-map row has no PRECURSOR_ID; cannot verify identity")?);
+            precursors.insert(
+                precursor
+                    .ok_or("Matching peak-map row has no PRECURSOR_ID; cannot verify identity")?,
+            );
             if precursors.len() > 1 {
-                return Err("Ambiguous peak maps: several precursor IDs match this results row".into());
+                return Err(
+                    "Ambiguous peak maps: several precursor IDs match this results row".into(),
+                );
             }
             if let Some(id) = feature {
                 features.insert(id);
@@ -874,20 +956,37 @@ fn read_peak_map_file(path: &Path, link: &LinkedSelection, limit: usize) -> Resu
             continue;
         }
         let mut positions = selected.into_iter().peekable();
-        for (index, row) in group.get_row_iter(Some(full.clone())).map_err(|e| e.to_string())?.enumerate() {
+        for (index, row) in group
+            .get_row_iter(Some(full.clone()))
+            .map_err(|e| e.to_string())?
+            .enumerate()
+        {
             if positions.peek().copied() != Some(index) {
                 continue;
             }
             positions.next();
             let row = row.map_err(|e| e.to_string())?;
             let decoded = (|| {
-                let array = |data: &str, comp: &str| decode_array(col(&row, data).ok_or(format!("Missing {data}"))?, required_compression(&row, comp)?);
-                let (mz, rt, intensity) = (array("MZ_DATA", "MZ_COMPRESSION")?, array("RT_DATA", "RT_COMPRESSION")?, array("INTENSITY_DATA", "INTENSITY_COMPRESSION")?);
+                let array = |data: &str, comp: &str| {
+                    decode_array(
+                        col(&row, data).ok_or(format!("Missing {data}"))?,
+                        required_compression(&row, comp)?,
+                    )
+                };
+                let (mz, rt, intensity) = (
+                    array("MZ_DATA", "MZ_COMPRESSION")?,
+                    array("RT_DATA", "RT_COMPRESSION")?,
+                    array("INTENSITY_DATA", "INTENSITY_COMPRESSION")?,
+                );
                 let im = match col(&row, "MOBILITY_DATA") {
-                    Some(field @ Field::Bytes(_)) => decode_mobility(field, required_compression(&row, "MOBILITY_COMPRESSION")?)?,
+                    Some(field @ Field::Bytes(_)) => {
+                        decode_mobility(field, required_compression(&row, "MOBILITY_COMPRESSION")?)?
+                    }
                     _ => Vec::new(),
                 };
-                if mz.len() != rt.len() || mz.len() != intensity.len() || (!im.is_empty() && im.len() != mz.len())
+                if mz.len() != rt.len()
+                    || mz.len() != intensity.len()
+                    || (!im.is_empty() && im.len() != mz.len())
                     || intensity.iter().any(|v| *v < 0.0)
                 {
                     return Err("Peak-map arrays are inconsistent".to_string());
@@ -904,21 +1003,36 @@ fn read_peak_map_file(path: &Path, link: &LinkedSelection, limit: usize) -> Resu
                     let level = col(&row, "MS_LEVEL").and_then(number).unwrap_or(0);
                     let transition = col(&row, "TRANSITION_ID").and_then(number);
                     channels.push(PeakMapChannel {
-                        label: col(&row, "ANNOTATION").and_then(string).map(str::to_owned)
-                            .or_else(|| xipm_channel_label(&row)).unwrap_or_else(|| "channel".into()),
+                        label: col(&row, "ANNOTATION")
+                            .and_then(string)
+                            .map(str::to_owned)
+                            .or_else(|| xipm_channel_label(&row))
+                            .unwrap_or_else(|| "channel".into()),
                         ms_level: level,
-                        precursor_id: col(&row, "PRECURSOR_ID").and_then(number).map(|v| v.to_string()),
+                        precursor_id: col(&row, "PRECURSOR_ID")
+                            .and_then(number)
+                            .map(|v| v.to_string()),
                         transition_id: transition.map(|v| v.to_string()),
-                        feature_id: col(&row, "FEATURE_ID").and_then(number).map(|v| v.to_string()),
-                        modified_sequence: col(&row, "MODIFIED_SEQUENCE").and_then(string).unwrap_or("").to_owned(),
+                        feature_id: col(&row, "FEATURE_ID")
+                            .and_then(number)
+                            .map(|v| v.to_string()),
+                        modified_sequence: col(&row, "MODIFIED_SEQUENCE")
+                            .and_then(string)
+                            .unwrap_or("")
+                            .to_owned(),
                         precursor_charge: col(&row, "PRECURSOR_CHARGE").and_then(number),
-                        decoy: col(&row, "PRECURSOR_DECOY").and_then(number).is_some_and(|v| v != 0),
+                        decoy: col(&row, "PRECURSOR_DECOY")
+                            .and_then(number)
+                            .is_some_and(|v| v != 0),
                         target_mz: real(&row, "TARGET_MZ"),
                         target_rt: real(&row, "TARGET_RT"),
                         target_im: real(&row, "TARGET_ION_MOBILITY"),
                         rt_start: real(&row, "RT_START"),
                         rt_end: real(&row, "RT_END"),
-                        mz, rt, im, intensity,
+                        mz,
+                        rt,
+                        im,
+                        intensity,
                     });
                 }
                 Err(reason) => {
@@ -935,11 +1049,24 @@ fn read_peak_map_file(path: &Path, link: &LinkedSelection, limit: usize) -> Resu
         }
     }
     if matched_rows > 0 && channels.is_empty() {
-        return Err(format!("Found {matched_rows} matching peak-map rows; none could be decoded: {}", first_error.unwrap_or_default()));
+        return Err(format!(
+            "Found {matched_rows} matching peak-map rows; none could be decoded: {}",
+            first_error.unwrap_or_default()
+        ));
     }
     // MS1 first, then fragments by library order (transition ID).
-    channels.sort_by_key(|c| (c.ms_level, c.transition_id.as_ref().and_then(|t| t.parse::<i64>().ok())));
-    Ok(PeakMapResponse { channels, matched_rows, skipped_rows, truncated })
+    channels.sort_by_key(|c| {
+        (
+            c.ms_level,
+            c.transition_id.as_ref().and_then(|t| t.parse::<i64>().ok()),
+        )
+    });
+    Ok(PeakMapResponse {
+        channels,
+        matched_rows,
+        skipped_rows,
+        truncated,
+    })
 }
 
 #[tauri::command]
@@ -956,15 +1083,25 @@ pub async fn read_peak_map(
         return Err("Results row has no verifiable run identifier".into());
     }
     let precursor_id = precursor_id_text
-        .map(|t| t.parse::<i64>().map_err(|_| "Invalid signed 64-bit PRECURSOR_ID".to_string()))
+        .map(|t| {
+            t.parse::<i64>()
+                .map_err(|_| "Invalid signed 64-bit PRECURSOR_ID".to_string())
+        })
         .transpose()?;
     let feature_id = feature_id
-        .map(|s| s.parse::<i64>().map_err(|_| "Invalid 64-bit FEATURE_ID".to_string()))
+        .map(|s| {
+            s.parse::<i64>()
+                .map_err(|_| "Invalid 64-bit FEATURE_ID".to_string())
+        })
         .transpose()?;
-    if precursor_id.is_none() && feature_id.is_none()
+    if precursor_id.is_none()
+        && feature_id.is_none()
         && (modified_sequence.as_deref().unwrap_or("").is_empty() || precursor_charge.is_none())
     {
-        return Err("Results row needs a feature ID, a precursor ID, or modified sequence plus charge".into());
+        return Err(
+            "Results row needs a feature ID, a precursor ID, or modified sequence plus charge"
+                .into(),
+        );
     }
     let link = LinkedSelection {
         run,
@@ -973,9 +1110,11 @@ pub async fn read_peak_map(
         charge: precursor_charge,
         feature_id,
     };
-    tokio::task::spawn_blocking(move || read_peak_map_file(Path::new(&path), &link, limit.unwrap_or(40).clamp(1, 120)))
-        .await
-        .map_err(|e| e.to_string())?
+    tokio::task::spawn_blocking(move || {
+        read_peak_map_file(Path::new(&path), &link, limit.unwrap_or(40).clamp(1, 120))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
@@ -992,16 +1131,27 @@ mod peak_map_tests {
     /// Real OpenDIA diaPASEF output; skipped when the file is not present on this machine.
     #[test]
     fn reads_real_opendia_xipm_when_available() {
-        let Some(path) = std::env::var_os("OPENDIA_GUI_TEST_XIPM") else { return };
+        let Some(path) = std::env::var_os("OPENDIA_GUI_TEST_XIPM") else {
+            return;
+        };
         let path = PathBuf::from(path);
         let run = path.file_stem().unwrap().to_string_lossy().into_owned();
-        let link = LinkedSelection { run, precursor_id: Some(1375762), sequence: None, charge: None, feature_id: Some(-5389630825375649985) };
+        let link = LinkedSelection {
+            run,
+            precursor_id: Some(1375762),
+            sequence: None,
+            charge: None,
+            feature_id: Some(-5389630825375649985),
+        };
         let response = read_peak_map_file(&path, &link, 40).unwrap();
         assert_eq!(response.channels.len(), 7);
         assert_eq!(response.channels[0].ms_level, 1);
         assert_eq!(response.channels[0].mz.len(), 132);
         assert_eq!(response.channels[0].im.len(), 132);
-        assert!(response.channels.iter().all(|c| c.feature_id.as_deref() == Some("-5389630825375649985")));
+        assert!(response
+            .channels
+            .iter()
+            .all(|c| c.feature_id.as_deref() == Some("-5389630825375649985")));
         let traces = read_file(&path, Selection::Linked(link), 40).unwrap();
         assert_eq!(traces.traces.len(), 7);
         assert_eq!(traces.traces[0].x.len(), 20); // 20 distinct frames in the MS1 map

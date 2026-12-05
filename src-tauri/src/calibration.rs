@@ -24,6 +24,7 @@ const MAX_ROWS: i64 = 2_000_000;
 const MAX_ANCHORS: usize = 20_000;
 const RT_BINS: usize = 60;
 const PPM_BINS: usize = 90;
+const IM_BINS: usize = 60;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -56,6 +57,9 @@ pub struct CalibrationEvidence {
     pub rt_residual: Option<PairHistogram>,
     /// Signed fragment mass errors of the anchors, the points the mass model was fitted to.
     pub ms2_ppm: Option<Histogram>,
+    /// Distance of every candidate peak's 1/K0 from the fitted mobility line, targets against decoys
+    /// (runs with ion mobility and reports that store the measured 1/K0).
+    pub im_residual: Option<PairHistogram>,
 }
 
 #[derive(Serialize, Default, Debug)]
@@ -67,6 +71,9 @@ pub struct AnchorPoints {
     pub library_rt: Vec<f64>,
     pub run_rt: Vec<f64>,
     pub residual: Vec<f64>,
+    /// Library and measured 1/K0; `None` without mobility data.
+    pub library_im: Vec<Option<f64>>,
+    pub run_im: Vec<Option<f64>>,
     pub q: Vec<f64>,
     pub correlation: Vec<f64>,
     pub used: Vec<bool>,
@@ -217,6 +224,7 @@ struct Row {
     library_rt: Option<f64>,
     library_im: Option<f64>,
     candidate_rt: Option<f64>,
+    candidate_im: Option<f64>,
     anchor: bool,
     used: bool,
     residual: Option<f64>,
@@ -270,6 +278,7 @@ fn read_parquet(path: &Path) -> Result<(Value, Option<CalibrationEvidence>), Str
             library_rt: number(get("library_rt")),
             library_im: number(get("library_im_vssc")).filter(|v| *v > 0.0),
             candidate_rt: number(get("candidate_rt_s")),
+            candidate_im: number(get("candidate_im_vssc")).filter(|v| *v > 0.0),
             anchor: flag(get("is_anchor")),
             used: flag(get("anchor_used")),
             residual: number(get("rt_residual_s")),
@@ -310,6 +319,8 @@ fn summarise(report: &Value, rows: &[Row]) -> CalibrationEvidence {
         a.library_rt.push(lib);
         a.run_rt.push(run);
         a.residual.push(r.residual.unwrap_or_else(|| run - map_rt(&kx, &ky, lib)));
+        a.library_im.push(r.library_im);
+        a.run_im.push(r.candidate_im);
         a.q.push(r.q.unwrap_or(f64::NAN));
         a.correlation.push(r.correlation.unwrap_or(f64::NAN));
         a.used.push(r.used);
@@ -343,6 +354,25 @@ fn summarise(report: &Value, rows: &[Row]) -> CalibrationEvidence {
     }
     if total > 0 {
         ev.ms2_ppm = Some(Histogram { lower: -search, upper: search, counts, total });
+    }
+
+    // Measured 1/K0 against the fitted line, over the 1/K0 search window.
+    let im = &report["im"];
+    if let (Some(true), Some(intercept), Some(slope)) = (im["available"].as_bool(), im["intercept_vssc"].as_f64(), im["slope"].as_f64()) {
+        let tolerance = im["tolerance_half_width_vssc"].as_f64().unwrap_or(0.0);
+        let half = report["options"]["search_im"].as_f64().filter(|v| *v > 0.0).unwrap_or(3.0 * tolerance).max(tolerance * 1.5);
+        let mut h = PairHistogram { lower: -half, upper: half, target: vec![0; IM_BINS], decoy: vec![0; IM_BINS] };
+        let mut any = false;
+        for r in rows.iter().filter(|r| r.present) {
+            let (Some(lib), Some(measured)) = (r.library_im, r.candidate_im) else { continue };
+            if let Some(b) = bin(measured - (intercept + slope * lib), -half, half, IM_BINS) {
+                any = true;
+                if r.decoy { h.decoy[b] += 1 } else { h.target[b] += 1 }
+            }
+        }
+        if half > 0.0 && any {
+            ev.im_residual = Some(h);
+        }
     }
     ev
 }
@@ -419,7 +449,7 @@ mod tests {
 
     fn row(id: &str, decoy: bool, lib: f64, rt: f64, anchor: bool, ppm: Vec<f64>) -> Row {
         Row {
-            id: id.into(), decoy, present: true, library_rt: Some(lib), library_im: None, candidate_rt: Some(rt),
+            id: id.into(), decoy, present: true, library_rt: Some(lib), library_im: None, candidate_rt: Some(rt), candidate_im: None,
             anchor, used: anchor, residual: None, q: Some(0.01), correlation: Some(0.9), ppm,
         }
     }
@@ -463,6 +493,27 @@ mod tests {
         let a = &reports[0].evidence.as_ref().unwrap().anchor;
         assert_eq!(a.sequence, vec![Some("PEPTIDEK".to_string()), None]);
         assert_eq!(a.charge, vec![Some(2), None]);
+    }
+
+    #[test]
+    fn measured_mobility_is_kept_for_anchors_and_binned_against_the_line() {
+        let report: Value = serde_json::json!({
+            "options": {"search_ppm": 10.0, "search_im": 0.1},
+            "rt": {"knots_library_rt": [0.0, 100.0], "knots_run_rt_s": [100.0, 1100.0]},
+            "im": {"available": true, "intercept_vssc": 0.01, "slope": 1.0, "tolerance_half_width_vssc": 0.03},
+        });
+        let mut anchor = row("1", false, 50.0, 600.0, true, vec![]);
+        (anchor.library_im, anchor.candidate_im) = (Some(0.9), Some(0.92));
+        let mut decoy = row("2", true, 50.0, 600.0, false, vec![]);
+        (decoy.library_im, decoy.candidate_im) = (Some(0.9), Some(0.85));
+        let ev = summarise(&report, &[anchor, decoy, row("3", false, 10.0, 200.0, false, vec![])]);
+        assert_eq!(ev.anchor.library_im, vec![Some(0.9)]);
+        assert_eq!(ev.anchor.run_im, vec![Some(0.92)]);
+        let h = ev.im_residual.unwrap();
+        assert_eq!((h.lower, h.upper), (-0.1, 0.1));
+        assert_eq!(h.target.iter().sum::<u32>(), 1);
+        assert_eq!(h.decoy.iter().sum::<u32>(), 1);
+        assert!(summarise(&serde_json::json!({"im": {"available": false}}), &[]).im_residual.is_none());
     }
 
     #[test]

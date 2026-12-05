@@ -1436,20 +1436,25 @@ fn fdr_index(conn: &Connection) -> Result<ScoredFdr, String> {
             .map_err(|e| e.to_string())?;
         match accepted.filter(|a| a.is_finite()) {
             Some(a) => {
-                let above: i64 = conn
+                // q = 1 above the cutoff means OpenDIA gave the precursor no FDR estimate (e.g. N-terminally
+                // acetylated peptides without decoys); those are never reported, whatever their score.
+                let (above, unestimated): (i64, i64) = conn
                     .query_row(
-                        "SELECT COUNT(*) FROM scored WHERE decoy=0 AND q_value>0.01 AND score>=?1",
+                        "SELECT COALESCE(SUM(q_value<1),0), COALESCE(SUM(q_value>=1),0) FROM scored WHERE decoy=0 AND q_value>0.01 AND score>=?1",
                         [a],
-                        |r| r.get(0),
+                        |r| Ok((r.get(0)?, r.get(1)?)),
                     )
                     .map_err(|e| e.to_string())?;
                 if above <= accepted_count / 100 {
                     cutoff = Some(a);
-                    explanation = if above == 0 {
-                        "Lowest score among targets that pass 1% FDR.".into()
-                    } else {
-                        format!("Lowest score among targets that pass 1% FDR. {above} target(s) score higher but did not pass.")
-                    };
+                    let mut text = "Lowest score among targets that pass 1% FDR.".to_string();
+                    if above > 0 {
+                        text.push_str(&format!(" {above} target(s) score higher but did not pass."));
+                    }
+                    if unestimated > 0 {
+                        text.push_str(&format!(" {unestimated} higher-scoring target(s) are not reported because OpenDIA could not estimate their FDR (q-value 1, e.g. peptides without decoys)."));
+                    }
+                    explanation = text;
                 } else {
                     explanation = "No single score matches the 1% FDR filter: many targets above the lowest accepted score did not pass.".into();
                 }
@@ -1913,10 +1918,12 @@ mod tests {
     fn cutoff_tolerates_a_few_high_scoring_rejected_targets() {
         let conn = Connection::open_in_memory().unwrap();
         create_index(&conn).unwrap();
-        // 200 accepted targets scoring 10..=209 and one rejected target at 500.
+        // 200 accepted targets scoring 10..=209, one rejected target at 500, and 20 high-scoring targets
+        // without an FDR estimate (q = 1, e.g. no decoys), which must not hide the line.
         let rows: Vec<(String, f64, f64)> = (0..200)
             .map(|i| (format!("{}", 1000 + i), 10.0 + i as f64, 0.001))
-            .chain([("5000".to_string(), 500.0, 1.0), ("5001".to_string(), 1.0, 0.5)])
+            .chain([("5000".to_string(), 500.0, 0.5), ("5001".to_string(), 1.0, 0.5)])
+            .chain((0..20).map(|i| (format!("{}", 6000 + i), 600.0 + i as f64, 1.0)))
             .collect();
         for (id, score, q) in &rows {
             insert_index(
@@ -1946,6 +1953,7 @@ mod tests {
         let summary = fdr_index(&conn).unwrap();
         assert_eq!(summary.score_cutoff_1pct, Some(10.0));
         assert!(summary.cutoff_explanation.contains("1 target(s)"));
+        assert!(summary.cutoff_explanation.contains("20 higher-scoring target(s)"));
     }
     /// Real OpenDIA QPX output; skipped unless OPENDIA_GUI_TEST_QPX names an opendia.feature.parquet.
     #[test]

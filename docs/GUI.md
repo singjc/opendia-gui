@@ -69,7 +69,8 @@ Opens automatically when an analysis finishes; **Open results folder** opens an 
   peptides it was fitted to (outliers it rejected in orange), the retention time error of all
   calibration peptides (targets against decoys, with the window), the fragment mass errors of the
   anchors under the fitted model (offset and accepted window), the ion mobility shift with its
-  window (timsTOF runs only, drawn over the library range), the peak width curve with the point
+  window and the measured 1/K0 of each anchor, the ion mobility error of all calibration peptides
+  (targets against decoys; both timsTOF runs only), the peak width curve with the point
   where peaks end, and how many calibration peptides were found, accepted as anchors and kept.
   Below the plots a searchable table lists the anchor peptides, furthest from the map first.
   Pick a run with the tabs, or the list when there are more than six runs. With several runs a
@@ -78,7 +79,8 @@ Opens automatically when an analysis finishes; **Open results folder** opens an 
   missing for them.
 - **Identification confidence**: the score distribution of targets and decoys with the 1 % FDR
   cutoff, and the number of precursors kept at each FDR. These show how well real peptides
-  separate from decoys before any filter.
+  separate from decoys before any filter. Targets with q-value 1 (no FDR estimate, for example
+  peptides without decoys) are never reported and do not hide the cutoff line.
 - **All candidates**: every scored target and decoy (the best candidate per precursor and run),
   searchable and sortable, before FDR filtering.
 - **Identifications**: the reported precursors with their q-values, intensities and proteins,

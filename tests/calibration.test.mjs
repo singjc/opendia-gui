@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {anchorRows, densities, distinctRunLabels, interpolate, ms2Model, niceTicks, parseCalibration, rtUnit, signed, thin} from '../src/calibration.ts';
+import {anchorRows, densities, distinctRunLabels, interpolate, mobilityPoints, ms2Model, niceTicks, parseCalibration, rtUnit, signed, thin} from '../src/calibration.ts';
 
 // Shape of a real OpenDIA <run>.calibration.json (values shortened).
 const report = {
@@ -83,4 +83,15 @@ test('Parquet evidence passes through, and its helpers order and scale it', ()=>
   assert.ok(Math.abs(d.reduce((sum,b)=>sum+b.density*(b.x1-b.x0),0)-1)<1e-12,'densities integrate to 1');
   assert.deepEqual(thin(5,10),[0,1,2,3,4]);
   assert.deepEqual(thin(10,3),[0,4,8]);
+});
+
+test('mobility points pair library and measured 1/K0 and skip missing values', ()=>{
+  const anchor={precursorId:['1','2','3'],sequence:[null,null,null],charge:[null,null,null],libraryRt:[1,2,3],runRt:[1,2,3],residual:[0,0,0],q:[0,0,0],correlation:[1,1,1],used:[true,false,true],
+    libraryIm:[0.9,1.1,null],runIm:[0.95,1.0,1.2]};
+  const points=mobilityPoints({anchor});
+  assert.equal(points.length,2);
+  assert.ok(Math.abs(points[0][1]-0.05)<1e-12 && points[0][2]===true);
+  assert.ok(Math.abs(points[1][1]+0.1)<1e-12 && points[1][2]===false);
+  assert.deepEqual(mobilityPoints({anchor:{...anchor,libraryIm:undefined}}),[]);
+  assert.deepEqual(mobilityPoints(null),[]);
 });

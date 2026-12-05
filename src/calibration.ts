@@ -11,9 +11,12 @@ export type CalibrationEvidence = {
   anchor:{
     precursorId:string[]; sequence:(string|null)[]; charge:(number|null)[];
     libraryRt:number[]; runRt:number[]; residual:number[]; q:(number|null)[]; correlation:(number|null)[]; used:boolean[];
+    /** Library and measured 1/K0 (null without mobility; missing in reports written before OpenDIA stored it). */
+    libraryIm?:(number|null)[]; runIm?:(number|null)[];
   };
   rtResidual:PairHistogram|null;
   ms2Ppm:CountHistogram|null;
+  imResidual?:PairHistogram|null;
 };
 export type CalibrationReportFile = {run:string; file:string; report:unknown; error:string|null; evidence?:CalibrationEvidence|null};
 
@@ -182,5 +185,14 @@ export function thin(count:number,max:number):number[] {
   const step=Math.max(1,Math.ceil(count/max));
   const out:number[]=[];
   for(let i=0;i<count;i+=step)out.push(i);
+  return out;
+}
+
+/** Anchors with both library and measured 1/K0, as [library, measured − library, used]. */
+export function mobilityPoints(e:CalibrationEvidence|null):[number,number,boolean][] {
+  const a=e?.anchor, lib=a?.libraryIm, run=a?.runIm;
+  if(!a||!lib||!run)return [];
+  const out:[number,number,boolean][]=[];
+  lib.forEach((x,i)=>{const y=run[i];if(x!==null&&y!==null&&x>0&&y>0)out.push([x,y-x,a.used[i]]);});
   return out;
 }

@@ -1,7 +1,7 @@
 import {useId, useMemo, useState} from 'react';
 import type {ReactNode} from 'react';
 import {ChevronLeft, ChevronRight, Gauge, Search, TriangleAlert} from 'lucide-react';
-import {anchorRows, densities, distinctRunLabels, IM_RANGE, interpolate, ms2Model, niceTicks, rtUnit, signed, thin, type RunCalibration} from './calibration.ts';
+import {anchorRows, densities, distinctRunLabels, IM_RANGE, interpolate, mobilityPoints, ms2Model, niceTicks, rtUnit, signed, thin, type PairHistogram, type RunCalibration} from './calibration.ts';
 import {tooltipAtPoint} from './scoring.ts';
 
 type Pt = [number, number];
@@ -118,25 +118,42 @@ function RtPlot({run}:{run:RunCalibration}) {
   </PlotCard>;
 }
 
-/** Candidate peaks of all calibration peptides against the map: targets pile up at 0, decoys show chance. */
-function RtErrorPlot({run}:{run:RunCalibration}) {
-  const h=run.evidence?.rtResidual, tol=run.rt?.toleranceS??null;
-  if(!h)return null;
+/** Candidate peaks of all calibration peptides against a fitted model: targets pile up at 0, decoys show chance. */
+function ErrorHistogram({run,title,subtitle,h,tol,unit,digits,xLabel,label}:{
+  run:RunCalibration; title:string; subtitle:string; h:PairHistogram; tol:number|null; unit:string; digits:number; xLabel:string; label:string;
+}) {
   const width=(h.upper-h.lower)/h.target.length;
   const bars=(counts:number[])=>counts.map((y,i)=>({x0:h.lower+i*width,x1:h.lower+(i+1)*width,y}));
   const top=Math.max(1,...h.target,...h.decoy)*1.1;
   const inside=(counts:number[])=>tol===null?0:counts.reduce((sum,c,i)=>{const mid=h.lower+(i+0.5)*width;return sum+(Math.abs(mid)<=tol?c:0);},0);
   const targets=h.target.reduce((x,y)=>x+y,0), decoys=h.decoy.reduce((x,y)=>x+y,0);
   const foot=[`${fmt(targets)} target and ${fmt(decoys)} decoy peaks`,tol!==null?`${fmt(inside(h.target))} targets and ${fmt(inside(h.decoy))} decoys inside the window`:''].filter(Boolean).join(' · ');
-  return <PlotCard title="Retention time error" subtitle="How far the best peak of each calibration peptide is from the map. Real peptides (targets) gather at 0; decoys show what chance looks like." foot={foot}
-    legend={[{label:'Targets',color:'#277fb7',band:true},{label:'Decoys',color:'#e29a38',band:true},...(tol!==null?[{label:`Search window ±${tol.toFixed(1)} s`,color:'#b42318',dash:true}]:[])]}>
-    <ModelPlot label={`Retention time error of calibration peptides for ${run.run}`} xDomain={[h.lower,h.upper]} yDomain={[0,top]}
-      xLabel="Distance from the map (s)" yLabel="Peptides"
+  const window=tol===null?'':`±${tol.toFixed(digits)}${unit?` ${unit}`:''}`;
+  return <PlotCard title={title} subtitle={subtitle} foot={foot}
+    legend={[{label:'Targets',color:'#277fb7',band:true},{label:'Decoys',color:'#e29a38',band:true},...(tol!==null?[{label:`Search window ${window}`,color:'#b42318',dash:true}]:[])]}>
+    <ModelPlot label={`${label} for ${run.run}`} xDomain={[h.lower,h.upper]} yDomain={[0,top]} xDigits={digits>1?2:0}
+      xLabel={xLabel} yLabel="Peptides"
       series={[{kind:'bars',bars:bars(h.target),color:'#277fb7',opacity:0.7},{kind:'bars',bars:bars(h.decoy),color:'#e29a38',opacity:0.65}]}
       markers={tol!==null?[{axis:'x',value:-tol,color:'#b42318',dash:'6 4'},{axis:'x',value:tol,color:'#b42318',dash:'6 4'}]:[]}
       readout={x=>{const i=Math.min(h.target.length-1,Math.max(0,Math.floor((x-h.lower)/width)));
-        return {y:Math.max(h.target[i],h.decoy[i]),lines:[`${signed(h.lower+i*width,1)} to ${signed(h.lower+(i+1)*width,1)} s`,`Targets ${fmt(h.target[i])} · decoys ${fmt(h.decoy[i])}`]};}}/>
+        return {y:Math.max(h.target[i],h.decoy[i]),lines:[`${signed(h.lower+i*width,digits)} to ${signed(h.lower+(i+1)*width,digits)}${unit?` ${unit}`:''}`,`Targets ${fmt(h.target[i])} · decoys ${fmt(h.decoy[i])}`]};}}/>
   </PlotCard>;
+}
+
+function RtErrorPlot({run}:{run:RunCalibration}) {
+  const h=run.evidence?.rtResidual;
+  if(!h)return null;
+  return <ErrorHistogram run={run} h={h} tol={run.rt?.toleranceS??null} unit="s" digits={1} title="Retention time error"
+    subtitle="How far the best peak of each calibration peptide is from the map. Real peptides (targets) gather at 0; decoys show what chance looks like."
+    xLabel="Distance from the map (s)" label="Retention time error of calibration peptides"/>;
+}
+
+function MobilityErrorPlot({run}:{run:RunCalibration}) {
+  const h=run.evidence?.imResidual;
+  if(!h)return null;
+  return <ErrorHistogram run={run} h={h} tol={run.im?.tolerance??null} unit="" digits={3} title="Ion mobility error"
+    subtitle="How far the measured 1/K0 of each calibration peptide's best peak is from the fitted shift. Targets gather at 0; decoys show chance."
+    xLabel="Distance from the fitted 1/K0 (Vs/cm²)" label="Ion mobility error of calibration peptides"/>;
 }
 
 function MassPlot({run}:{run:RunCalibration}) {
@@ -173,20 +190,36 @@ function MobilityPlot({run}:{run:RunCalibration}) {
   const im=run.im;
   if(!im)return <PlotCard title="Ion mobility" subtitle={run.imAvailable?'No ion mobility model in this report.':'This run has no ion mobility. Only timsTOF data (.d folders) measures it.'}><p className="cal-missing">Not measured</p></PlotCard>;
   const tol=im.tolerance??0;
-  const range:[number,number]=run.evidence?.libraryImRange??IM_RANGE;
+  const points=mobilityPoints(run.evidence);
+  const range:[number,number]=points.length?[Math.min(...points.map(p=>p[0])),Math.max(...points.map(p=>p[0]))]:run.evidence?.libraryImRange??IM_RANGE;
   const xs=Array.from({length:41},(_,i)=>range[0]+(range[1]-range[0])*i/40);
   const shift=(x:number)=>im.intercept+(im.slope-1)*x;
-  const reach=Math.max(...xs.map(x=>Math.abs(shift(x))+tol))*1.2||0.05;
   const series:Series[]=[];
-  if(tol)series.push({kind:'band',lower:xs.map(x=>[x,shift(x)-tol]),upper:xs.map(x=>[x,shift(x)+tol]),color:'#2f9e6b',opacity:0.18});
-  series.push({kind:'line',points:xs.map(x=>[x,shift(x)]),color:'#22875a',width:2.4});
+  if(tol)series.push({kind:'band',lower:xs.map(x=>[x,shift(x)-tol]),upper:xs.map(x=>[x,shift(x)+tol]),color:'#2f9e6b',opacity:0.16});
+  let reach=Math.max(...xs.map(x=>Math.abs(shift(x))+tol))*1.2||0.05;
+  const legend:LegendItem[]=[{label:'Fitted shift',color:'#1f6f4a'}];
+  let rejected:Series|null=null;
+  if(points.length){
+    const pick=thin(points.length,6000).map(i=>points[i]);
+    const kept=pick.filter(p=>p[2]),dropped=pick.filter(p=>!p[2]);
+    series.push({kind:'dots',points:kept.map(p=>[p[0],p[1]]),color:'#4fa882',size:2.6,opacity:0.4});
+    if(dropped.length)rejected={kind:'dots',points:dropped.map(p=>[p[0],p[1]]),color:'#e07b24',size:4,opacity:0.9};
+    legend.push({label:'Anchor peptides',color:'#4fa882',dot:true});
+    if(dropped.length)legend.push({label:'Rejected by retention time',color:'#e07b24',dot:true});
+    // Keep the bulk in view; a few far points should not squash the window.
+    const far=pick.map(p=>Math.abs(p[1])).sort((a,b)=>a-b);
+    reach=Math.max(reach,(far[Math.floor(far.length*0.99)]??0)*1.15);
+  }
+  series.push({kind:'line',points:xs.map(x=>[x,shift(x)]),color:'#1f6f4a',width:2.4});
+  if(rejected)series.push(rejected);
+  if(tol)legend.push({label:`Accepted window ±${tol.toFixed(3)}`,color:'#2f9e6b40',band:true});
+  legend.push({label:'No shift',color:'#94a3b8',dash:true});
   const foot=[`Measured = ${im.intercept.toFixed(3)} + ${im.slope.toFixed(3)} × library`,im.points!==null?`${fmt(im.points)} anchor peptides`:'',
-    run.evidence?.libraryImRange?'drawn over the library range of the calibration peptides':`drawn over the usual range ${IM_RANGE[0]} to ${IM_RANGE[1]}`].filter(Boolean).join(' · ');
-  return <PlotCard title="Ion mobility" subtitle="How much measured ion mobility (1/K0) differs from the library value." foot={foot}
-    legend={[{label:'Fitted shift',color:'#22875a'},...(tol?[{label:`Accepted window ±${tol.toFixed(3)}`,color:'#2f9e6b40',band:true}]:[]),{label:'No shift',color:'#94a3b8',dash:true}]}>
-    <ModelPlot label={`Ion mobility calibration for ${run.run}`} xDomain={range} yDomain={[-reach,reach]} xDigits={1} yDigits={reach<0.1?3:2}
+    points.length?'':run.evidence?.libraryImRange?'drawn over the library range of the calibration peptides':`drawn over the usual range ${IM_RANGE[0]} to ${IM_RANGE[1]}`].filter(Boolean).join(' · ');
+  return <PlotCard title="Ion mobility" subtitle={points.length?'Measured minus library ion mobility (1/K0) of each anchor peptide, and the shift fitted through them.':'How much measured ion mobility (1/K0) differs from the library value.'} foot={foot} legend={legend}>
+    <ModelPlot label={`Ion mobility calibration for ${run.run}`} xDomain={range} yDomain={[-reach,reach]} xDigits={2} yDigits={reach<0.1?3:2}
       xLabel="Library 1/K0 (Vs/cm²)" yLabel="Measured − library" series={series} markers={[{axis:'y',value:0,color:'#94a3b8',dash:'4 4',width:1.2}]}
-      readout={x=>({y:shift(x),lines:[`Library 1/K0 ${x.toFixed(2)}`,`Measured ${(im.intercept+im.slope*x).toFixed(3)}`,`Shift ${signed(shift(x),3)}`]})}/>
+      readout={x=>({y:shift(x),lines:[`Library 1/K0 ${x.toFixed(2)}`,`Expected ${(im.intercept+im.slope*x).toFixed(3)}`,`Shift ${signed(shift(x),3)}`]})}/>
   </PlotCard>;
 }
 
@@ -294,7 +327,7 @@ export default function CalibrationSection({runs,busy,error}:{runs:RunCalibratio
       {current.error&&!current.rt&&!current.ms2&&!current.boundary
         ?<div className="alert amber" role="alert" title={current.error}><TriangleAlert size={16}/><span>The calibration report for this run could not be read. The file may be incomplete or damaged; run the analysis again to recreate it.</span></div>
         :<div className="cal-grid">
-          <RtPlot run={current}/><RtErrorPlot run={current}/><MassPlot run={current}/><MobilityPlot run={current}/><BoundaryPlot run={current}/><PanelCard run={current}/>
+          <RtPlot run={current}/><RtErrorPlot run={current}/><MassPlot run={current}/><MobilityPlot run={current}/><MobilityErrorPlot run={current}/><BoundaryPlot run={current}/><PanelCard run={current}/>
         </div>}
       {!current.error&&<AnchorTable key={current.run} run={current}/>}
       {runs.length>1&&<><h3 className="cal-table-title">All runs <span>Click a run to show its plots</span></h3><RunTable runs={runs} labels={labels} index={Math.min(index,runs.length-1)} onChange={setIndex}/></>}

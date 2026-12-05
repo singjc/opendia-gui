@@ -25,7 +25,11 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
   mass, ion mobility and peak width calibration of each run (tabs or a run list) and a table that
   compares all runs. With the new `<run>.calibration.parquet` reports it also shows the anchor
   peptides on the retention time map, the retention time error of targets against decoys, the
-  measured fragment mass errors under the model and a searchable anchor peptide table.
+  measured fragment mass errors under the model, the measured ion mobility of each anchor with an
+  ion mobility error plot (timsTOF), and a searchable anchor peptide table.
+- Results: the 1 % FDR line on the score plot is now also drawn when some high-scoring targets have no
+  FDR estimate (q-value 1, e.g. N-terminally acetylated peptides without decoys); the note says how
+  many.
 - Engine: built from OpenMS pull request #11053 (calibration Parquet reports) until it is merged.
 - Results: target/decoy score plot with the 1 % FDR cutoff, all scored candidates, and the
   evidence of each identification (chromatograms, mobilograms, spectra, fragment evidence table,

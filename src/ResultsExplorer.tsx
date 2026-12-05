@@ -6,6 +6,8 @@ import {ArrowDown, ArrowUp, ArrowUpDown, BarChart3, FileText, FolderOpen, Search
 import ScoreQCPlot from './ScoreQCPlot.tsx';
 import {scienceInvoke} from './scienceService.ts';
 import FdrCurve from './FdrCurve.tsx';
+import CalibrationSection from './CalibrationSection.tsx';
+import {parseCalibration, type CalibrationReportFile, type RunCalibration} from './calibration.ts';
 import ScoredCandidateTable from './ScoredCandidateTable.tsx';
 import LinkedTraceDock from './LinkedTraceDock.tsx';
 import type {ScoreQc, ScoredFdr, WorkflowArtifact} from './scoring.ts';
@@ -103,6 +105,7 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
   const [fdrError,setFdrError] = useState('');
   const [scoreError,setScoreError] = useState('');
   const [scoreBusy,setScoreBusy] = useState(false);
+  const [calibration,setCalibration] = useState<{runs:RunCalibration[];busy:boolean;error:string}>({runs:[],busy:false,error:''});
   const resultInput = useRef<HTMLInputElement>(null);
   const matrixInput = useRef<HTMLInputElement>(null);
   const root = manualRoot || linkedRun?.outputDir || '';
@@ -182,6 +185,18 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
         finally {if(!cancelled)setScoreBusy(false);}
       }
     })().catch(e=>{if(!cancelled)setScoreError(String(e));});
+    return ()=>{cancelled=true;};
+  },[root,linkedRun?.jobId,resultSelectionNonce,scienceAvailable]);
+
+  // Per-run calibration reports are small JSON files next to the results; read them all at once.
+  useEffect(()=>{
+    setCalibration({runs:[],busy:false,error:''});
+    if (!root || !(isTauri()||scienceAvailable)) return;
+    let cancelled=false;
+    setCalibration({runs:[],busy:true,error:''});
+    void scienceInvoke<CalibrationReportFile[]>('discover_calibration',{outputDir:root})
+      .then(files=>{if(!cancelled)setCalibration({runs:files.map(parseCalibration),busy:false,error:''});})
+      .catch(e=>{if(!cancelled)setCalibration({runs:[],busy:false,error:String(e).replace(/^Error: /,'')});});
     return ()=>{cancelled=true;};
   },[root,linkedRun?.jobId,resultSelectionNonce,scienceAvailable]);
 
@@ -303,6 +318,7 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
     {error&&<div className="alert error" role="alert"><TriangleAlert size={17}/>{error}</div>}
     {note&&<div className="alert amber"><TriangleAlert size={17}/>{note}</div>}
     {!data && !matrices.precursor && !matrices.peptide && !matrices.protein && !scoreQc && !busy && <section className="work-card results-empty"><FileText size={32}/><h2>No results open</h2><p>Results from your latest analysis open here automatically. You can also open a results folder, or a single results or quantification table.</p></section>}
+    {root&&(isTauri()||scienceAvailable)&&<CalibrationSection key={`${root}|${resultSelectionNonce}`} runs={calibration.runs} busy={calibration.busy} error={calibration.error}/>}
     {(isTauri()||scienceAvailable)?<div className="score-section">
       <div className="score-section-controls" data-tour="results-score"><div><h2>Identification confidence</h2><p>How well real peptides (targets) separate from decoys, before any FDR filter.</p></div></div>
       {scoreBusy&&<div className="alert info" role="status">Loading scores…</div>}

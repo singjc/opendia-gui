@@ -34,7 +34,7 @@ test('popup stays inside the viewport near chart edges',()=>{
 
 
 test('tour targets are anchored in existing UI or use explicitly conditional controls',()=>{
-  const sources=['App.tsx','ResultsExplorer.tsx','ChromatogramViewer.tsx','RawDataExplorer.tsx','AssistantWorkspace.tsx','OllamaSetup.tsx','ScoredCandidateTable.tsx','LinkedTraceDock.tsx','AcquisitionScheme.tsx','RawPlot.tsx']
+  const sources=['App.tsx','ResultsExplorer.tsx','CalibrationSection.tsx','ChromatogramViewer.tsx','RawDataExplorer.tsx','AssistantWorkspace.tsx','OllamaSetup.tsx','ScoredCandidateTable.tsx','LinkedTraceDock.tsx','AcquisitionScheme.tsx','RawPlot.tsx']
     .map(name=>readFileSync(join(process.cwd(),'src',name),'utf8')).join('\n');
   for(const step of fullTour()){
     assert.ok(sources.includes(`data-tour="${step.target}"`) || (step.target==='raw-ms1-map' && sources.includes('data-tour={ms2?"raw-ms2-map":"raw-ms1-map"}')) || step.target.startsWith('nav-'),step.target);

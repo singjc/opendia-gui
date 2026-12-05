@@ -63,6 +63,14 @@ of the installed OpenDIA, read from the program itself.
 
 Opens automatically when an analysis finishes; **Open results folder** opens an earlier one.
 
+- **Calibration**: what OpenDIA learned from each run before searching, drawn from the
+  `<run>.calibration.json` reports. Four plots per run: the retention time map from library to run
+  time with its search window, the fragment mass error model (signal against background, with the
+  offset and the accepted window), the ion mobility shift with its window (timsTOF runs only, drawn
+  over the usual 1/K0 range 0.6 to 1.6) and the peak width curve with the point where peaks end.
+  Pick a run with the tabs, or the list when there are more than six runs. With several runs a
+  table compares the anchors and windows of all runs; click a row to show its plots. The plots
+  show the fitted models; the reports do not store the individual anchor peptides.
 - **Identification confidence**: the score distribution of targets and decoys with the 1 % FDR
   cutoff, and the number of precursors kept at each FDR. These show how well real peptides
   separate from decoys before any filter.

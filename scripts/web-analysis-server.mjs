@@ -23,10 +23,10 @@ const LIMIT=65536;
 const MAX_MATRIX=1024*1024*1024;
 const MAX_SCIENCE_JSON=16*1024*1024;
 const SCIENCE_COMMANDS=new Set([
-  'discover_scoring_workflows','read_workflow_scores','read_scored_fdr',
+  'discover_scoring_workflows','read_workflow_scores','read_scored_fdr','discover_calibration',
   'query_scored_features','discover_saved_traces','read_saved_traces','read_linked_traces','read_peak_map',
 ]);
-const LIGHT_SCIENCE=new Set(['read_linked_traces','read_peak_map']);
+const LIGHT_SCIENCE=new Set(['read_linked_traces','read_peak_map','discover_calibration']);
 
 // ponytail: local-only streaming uploads; a quota is not a multi-user storage manager.
 const MAX_UPLOAD_FILE=32*1024**3, MAX_UPLOAD_SESSION=96*1024**3, MAX_DIRECTORY_FILES=10000;

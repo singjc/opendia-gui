@@ -21,6 +21,9 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
   proteins, peptides, settings, log, calibration) and the OpenDIA documentation, with local Ollama
   models, OpenAI-compatible APIs or Claude. Small local models no longer fail when their memory
   fills up. The same read-only tools are available to other AI apps through MCP (`--mcp`).
+- Results: **Calibration** section before the identifications, with the retention time, fragment
+  mass, ion mobility and peak width calibration of each run (tabs or a run list) and a table that
+  compares all runs.
 - Results: target/decoy score plot with the 1 % FDR cutoff, all scored candidates, and the
   evidence of each identification (chromatograms, mobilograms, spectra, fragment evidence table,
   RT by ion mobility map).

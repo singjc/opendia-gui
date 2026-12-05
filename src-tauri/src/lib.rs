@@ -2,6 +2,7 @@ mod assistant;
 mod assistant_agent;
 mod assistant_tools;
 mod biology;
+mod calibration;
 pub mod mcp;
 mod numpress;
 mod ollama_setup;
@@ -25,6 +26,7 @@ use runner::{
 use scoring::{
     discover_scoring_workflows, query_scored_features, read_scored_fdr, read_workflow_scores,
 };
+use calibration::discover_calibration;
 use traces::{discover_saved_traces, read_linked_traces, read_peak_map, read_saved_traces};
 use uniprot::{
     uniprot_default_folder, uniprot_fasta_cancel, uniprot_fasta_counts, uniprot_fasta_download,
@@ -92,6 +94,7 @@ pub fn run() {
             read_linked_traces,
             read_peak_map,
             discover_saved_traces,
+            discover_calibration,
             save_plot_file,
             assistant_agent_chat,
             assistant_agent_cancel,

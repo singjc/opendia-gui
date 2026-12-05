@@ -30,6 +30,7 @@ fs.writeFileSync(dir+'/run.results.tsv','filename\\tFullPeptideName\\tm_score\\n
 let payload='';process.stdin.on('data',b=>payload+=b);process.stdin.on('end',()=>{
 const request=JSON.parse(payload);const {command,args}=request;
 if(command==='discover_scoring_workflows')console.log(JSON.stringify({ok:true,result:[{path:args.outputDir+'/test.osw',name:'test.osw',kind:'osw'}]}));
+else if(command==='discover_calibration')console.log(JSON.stringify({ok:true,result:[{run:'run',file:'run.calibration.json',report:{dir:args.outputDir},error:null}]}));
 else if(command==='read_scored_fdr')console.log(JSON.stringify({ok:true,result:{countAt1pct:1}}));
 else console.log(JSON.stringify({ok:true,result:[]}));
 });
@@ -53,6 +54,13 @@ else console.log(JSON.stringify({ok:true,result:[]}));
     const objects=(await discovered.json()).result;
     assert.equal(objects.length,1);
     assert.match(objects[0].path,/test\.osw$/);
+    // Calibration reports are always read from the completed analysis folder, never a caller-chosen one.
+    const calibration=await req('discover_calibration',{outputDir:'/etc'});
+    assert.equal(calibration.status,200,await calibration.clone().text());
+    const reports=(await calibration.json()).result;
+    assert.equal(reports[0].run,'run');
+    assert.notEqual(reports[0].report.dir,'/etc');
+    assert.ok(reports[0].report.dir.startsWith(outputs));
     const fdr=await req('read_scored_fdr',{path:objects[0].path});
     assert.equal(fdr.status,200,await fdr.clone().text());
     assert.equal((await fdr.json()).result.countAt1pct,1);

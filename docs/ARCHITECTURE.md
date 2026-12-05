@@ -31,6 +31,7 @@ flowchart LR
 | Web version: worker calls, uploads, engine install | `webAnalysis.ts`, `webControl.ts`, `WorkerPathPicker.tsx`, `EngineInstall.tsx`, `browserPreview.ts` |
 | Protein database from UniProt | `FastaDownload.tsx`, `fastaDownload.ts` (Tauri commands on the desktop, the worker's `/api/local/fasta/*` in the browser) |
 | Results tables and plots | `ResultsExplorer.tsx`, `results.ts`, `matrix.ts`, `virtualPage.ts` |
+| Calibration plots | `CalibrationSection.tsx`, `calibration.ts` (report parser and model curves) |
 | Score QC and FDR | `ScoreQCPlot.tsx`, `FdrCurve.tsx`, `ScoredCandidateTable.tsx`, `scoring.ts` |
 | Evidence of one identification | `LinkedTraceDock.tsx`, `TracePlot.tsx`, `PeakMapPanel.tsx`, `peakMap.ts`, `traceLink.ts`, `traceMath.ts`, `compareXic.ts` |
 | Raw data | `ChromatogramViewer.tsx`, `RawDataExplorer.tsx`, `RawPlot.tsx`, `AcquisitionScheme.tsx`, `spectrumAxis.ts` |
@@ -47,6 +48,7 @@ Pure logic lives in `.ts` files so the tests can import it; `.tsx` files hold th
 | `src/lib.rs` | Tauri setup and the list of commands the frontend may call |
 | `src/runner.rs` | Runs OpenDIA (no shell): validates inputs, unpacks compressed ones, builds the arguments, streams the log; finds the bundled or installed engine and sets its .NET/Thermo environment; settings files and manifests |
 | `src/scoring.rs` | Score QC, FDR curve and the all-candidates table from OpenDIA's QPX feature Parquet (indexed once into SQLite); older OSW/OSWPQ files |
+| `src/calibration.rs` | Reads every `<run>.calibration.json` in a results folder (`discover_calibration`) |
 | `src/traces.rs`, `src/numpress.rs` | Chromatograms, mobilograms and spectra from `*.xipm` peak maps and older `.xic`/`.xim` files |
 | `src/assistant_agent.rs` | The assistant: tool-calling loop for Ollama, OpenAI-compatible APIs and Claude; keeps the prompt inside a local model's context window, continues cut-off answers |
 | `src/assistant_tools.rs` | The assistant's read-only tools over one results folder (summary, counts, proteins, peptides, settings, log, calibration) and the bundled documentation |

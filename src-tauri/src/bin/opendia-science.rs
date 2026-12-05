@@ -6,6 +6,7 @@
 #[path = "../numpress.rs"] mod numpress;
 #[path = "../uniprot.rs"] mod uniprot;
 #[path = "../biology.rs"] mod biology;
+#[path = "../calibration.rs"] mod calibration;
 #[path = "../assistant_tools.rs"] mod assistant_tools;
 #[path = "../assistant_agent.rs"] mod assistant_agent;
 #[path = "../mcp.rs"] mod mcp;
@@ -80,6 +81,10 @@ async fn execute(command: &str, args: Value) -> Result<Value, String> {
             Ok(json!(traces::read_peak_map(
                 a.path, a.run, a.precursor_id_text, a.modified_sequence, a.precursor_charge, a.feature_id, a.limit,
             ).await?))
+        },
+        "discover_calibration" => {
+            let a: RootArg = parse(args)?;
+            Ok(json!(calibration::discover_calibration(a.output_dir)?))
         },
         _ => Err("Unknown science operation".into()),
     }

@@ -73,7 +73,7 @@ Opens automatically when an analysis finishes; **Open results folder** opens an 
   (targets against decoys; both timsTOF runs only), the peak width curve with the point
   where peaks end, and how many calibration peptides were found, accepted as anchors and kept.
   Each model sits next to the errors it was fitted to (retention time, mass and peak width, ion
-  mobility, one row each). Below the plots a searchable table lists the anchor peptides, furthest
+  mobility, one row each; runs without ion mobility have no ion mobility plots or column). Below the plots a searchable table lists the anchor peptides, furthest
   from the map first.
   Pick a run with the tabs, or the list when there are more than six runs. With several runs a
   table compares the anchors and windows of all runs; click a row to show its plots. Older

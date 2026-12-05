@@ -298,8 +298,10 @@ function RunPicker({runs,labels,index,onChange}:{runs:RunCalibration[]; labels:s
 
 function RunTable({runs,labels,index,onChange}:{runs:RunCalibration[]; labels:string[]; index:number; onChange:(i:number)=>void}) {
   const cell=(v:number|null|undefined,f:(n:number)=>string)=>v===null||v===undefined?'—':f(v);
+  // Without any ion mobility data the 1/K0 column would only say "Not measured".
+  const anyIm=runs.some(r=>r.imAvailable);
   return <div className="cal-table-wrap"><table className="results-table cal-table">
-    <thead><tr><th>Run</th><th>Anchors</th><th>RT window</th><th>Typical RT error</th><th>Mass offset</th><th>Mass window</th><th>1/K0 window</th><th>Peak end</th></tr></thead>
+    <thead><tr><th>Run</th><th>Anchors</th><th>RT window</th><th>Typical RT error</th><th>Mass offset</th><th>Mass window</th>{anyIm&&<th>1/K0 window</th>}<th>Peak end</th></tr></thead>
     <tbody>{runs.map((r,i)=><tr key={r.run} tabIndex={0} className={i===index?'selected':''} aria-selected={i===index} onClick={()=>onChange(i)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onChange(i);}}}>
       <td title={r.run}>{shortRun(labels[i],44)}{r.error&&<TriangleAlert size={13} className="cal-row-warn" aria-label="Report could not be read fully"/>}</td>
       <td>{cell(r.rt?.anchors,fmt)}</td>
@@ -307,7 +309,7 @@ function RunTable({runs,labels,index,onChange}:{runs:RunCalibration[]; labels:st
       <td>{cell(r.rt?.sigmaS,v=>`${v.toFixed(1)} s`)}</td>
       <td>{cell(r.ms2?.offsetPpm,v=>`${signed(v,2)} ppm`)}</td>
       <td>{cell(r.ms2?.tolerancePpm,v=>`±${v.toFixed(2)} ppm`)}</td>
-      <td>{r.imAvailable?cell(r.im?.tolerance,v=>`±${v.toFixed(3)}`):r.rt||r.ms2||r.boundary?'Not measured':'—'}</td>
+      {anyIm&&<td>{r.imAvailable?cell(r.im?.tolerance,v=>`±${v.toFixed(3)}`):r.rt||r.ms2||r.boundary?'Not measured':'—'}</td>}
       <td>{cell(r.boundary?.cap,v=>`${v.toFixed(2)} half widths`)}</td>
     </tr>)}</tbody>
   </table></div>;
@@ -332,14 +334,12 @@ export default function CalibrationSection({runs,busy,error}:{runs:RunCalibratio
         ?<div className="cal-rows">
           <div className="cal-grid"><RtPlot run={current}/><RtErrorPlot run={current}/></div>
           <div className="cal-grid"><MassPlot run={current}/><BoundaryPlot run={current}/></div>
-          {current.im
-            ?<div className="cal-grid"><MobilityPlot run={current}/><MobilityErrorPlot run={current}/></div>
-            :<p className="cal-note">{current.imAvailable?'No ion mobility model in this report.':'Ion mobility: not measured. Only timsTOF data (.d folders) measures it.'}</p>}
+          {current.im&&<div className="cal-grid"><MobilityPlot run={current}/><MobilityErrorPlot run={current}/></div>}
           <PanelCard run={current}/>
           {!current.error&&<AnchorTable key={current.run} run={current}/>}
         </div>
         :<div className="cal-grid">
-          <RtPlot run={current}/><MassPlot run={current}/><MobilityPlot run={current}/><BoundaryPlot run={current}/>
+          <RtPlot run={current}/><MassPlot run={current}/>{current.im&&<MobilityPlot run={current}/>}<BoundaryPlot run={current}/>
         </div>}
       {runs.length>1&&<><h3 className="cal-table-title">All runs <span>Click a run to show its plots</span></h3><RunTable runs={runs} labels={labels} index={Math.min(index,runs.length-1)} onChange={setIndex}/></>}
       <p className="muted small">{current.evidence

@@ -685,7 +685,6 @@ button.qc-bar-row:hover,button.qc-bar-row.selected{background:#eaf4fc;border-rad
 .cal-legend i.dot{width:9px;height:9px;border-radius:50%}
 .cal-rows{display:flex;flex-direction:column;gap:14px}
 .cal-card .cal-svg{margin-top:auto}
-.cal-note{margin:0;padding:12px 16px;border:1px dashed #d6e1ec;border-radius:11px;color:#6b7d92;font-size:12px;background:#fff}
 .cal-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin:12px 0 4px}
 .cal-steps>div{display:flex;flex-direction:column;gap:6px;min-width:0}
 .cal-steps span{font-size:12px;color:#3c536b}

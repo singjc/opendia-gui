@@ -9,7 +9,7 @@ import type {TraceBounds} from './TracePlot.tsx';
 import type {TraceResponse} from './TracePlot.tsx';
 import type {ScoredPage} from './scoring.ts';
 import {traceFileForRun,traceRequest,selectedFeaturePeak,selectedFeatureImPeak,comparableXicRuns,comparisonScoredPeak,runKey,type TraceArtifact} from './traceLink.ts';
-import {relativeXic,overlayXic} from './compareXic.ts';
+import {relativeXic,overlayXic,alignFragmentLabels} from './compareXic.ts';
 import PeakMapPanel from './PeakMapPanel.tsx';
 import {hasMobility,xicFromPeakMap,ximFromPeakMap,type PeakMapResponse} from './peakMap.ts';
 
@@ -164,17 +164,23 @@ export default function LinkedTraceDock({root,columns,cells,enabled,scienceAvail
     return ()=>{cancelled=true;};
   // Comparison results are reused while a run is toggled; a new precursor clears them above.
   },[compare,enabled,scienceAvailable,comparisonKey,files,selectedKeys]);
-  const comparisonTraces=useMemo(()=>visibleRuns.flatMap(item=>comparison[item.key]?.identity===comparisonKey?comparison[item.key].result?.traces??[]:[]),[comparison,selectedKeys,comparisonKey]);
+  // Loaded comparison results with one label per fragment across runs (see alignFragmentLabels).
+  const comparisonResults=useMemo(()=>{
+    const loaded=visibleRuns.flatMap(entry=>{const slot=comparison[entry.key];return slot?.identity===comparisonKey&&slot.result?[{key:entry.key,result:slot.result}]:[];});
+    const aligned=alignFragmentLabels(loaded.map(item=>item.result));
+    return Object.fromEntries(loaded.map((item,i)=>[item.key,aligned[i]])) as Record<string,TraceResponse>;
+  },[comparison,visibleRuns.map(entry=>entry.key).join('\n'),comparisonKey]);
+  const comparisonTraces=useMemo(()=>visibleRuns.flatMap(item=>comparisonResults[item.key]?.traces??[]),[comparisonResults]);
   const overlayChoices=useMemo(()=>traceKeys(comparisonTraces).sort(),[comparisonTraces]);
   const selectedIon=overlayIon&&overlayChoices.includes(overlayIon)?overlayIon:overlayChoices[0]??null;
   const displayByRun=useMemo(()=>Object.fromEntries(visibleRuns.flatMap(entry=>{
-    const slot=comparison[entry.key];
-    return slot?.identity===comparisonKey&&slot.result?[[entry.key,intensityMode==='relative'?relativeXic(slot.result):slot.result]]:[];
-  })) as Record<string,TraceResponse>,[comparison,comparisonKey,selectedKeys,intensityMode]);
+    const result=comparisonResults[entry.key];
+    return result?[[entry.key,intensityMode==='relative'?relativeXic(result):result]]:[];
+  })) as Record<string,TraceResponse>,[comparisonResults,intensityMode]);
   const overlayResult=useMemo(()=>selectedIon?overlayXic(visibleRuns.flatMap(entry=>{
-    const slot=comparison[entry.key];
-    return slot?.identity===comparisonKey&&slot.result?[{run:entry.run,result:slot.result}]:[];
-  }),selectedIon,intensityMode==='relative'):null,[comparison,comparisonKey,selectedKeys,selectedIon,intensityMode]);
+    const result=comparisonResults[entry.key];
+    return result?[{run:entry.run,result}]:[];
+  }),selectedIon,intensityMode==='relative'):null,[comparisonResults,selectedIon,intensityMode]);
   const comparisonDomain=useMemo(()=>{
     let min=Infinity,max=-Infinity;
     for(const trace of comparisonTraces)for(const x of trace.x){if(Number.isFinite(x)){min=Math.min(min,x);max=Math.max(max,x);}}

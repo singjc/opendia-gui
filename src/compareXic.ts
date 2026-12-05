@@ -16,3 +16,21 @@ export function overlayXic(runs:{run:string;result:TraceResponse}[],ion:string,r
   });
   return {kind:'xic',traces,matchedRows:traces.length,skippedRows:0};
 }
+
+/**
+ * One label per fragment across runs. Peak maps without fragment annotations label a fragment by its target m/z,
+ * which carries each run's mass calibration (e.g. 523.2712 in one run, 523.2738 in the next), so the same fragment
+ * would get a different legend entry per run. The library transition ID is the same in every run: every trace of a
+ * transition takes the label it has in the first run (the order of @p results).
+ */
+export function alignFragmentLabels(results:TraceResponse[]):TraceResponse[] {
+  const labels=new Map<string,string>();
+  for(const result of results)for(const trace of result.traces){
+    const key=trace.transitionId===null?null:`${trace.precursorId??''}|${trace.transitionId}`;
+    if(key!==null&&!labels.has(key))labels.set(key,trace.label);
+  }
+  return results.map(result=>({...result,traces:result.traces.map(trace=>{
+    const label=trace.transitionId===null?undefined:labels.get(`${trace.precursorId??''}|${trace.transitionId}`);
+    return label&&label!==trace.label?{...trace,label}:trace;
+  })}));
+}

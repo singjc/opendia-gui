@@ -27,6 +27,10 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
   peptides on the retention time map, the retention time error of targets against decoys, the
   measured fragment mass errors under the model, the measured ion mobility of each anchor with an
   ion mobility error plot (timsTOF), and a searchable anchor peptide table.
+- Chromatograms: when comparing runs, each fragment keeps one name and colour across runs. Peak maps
+  without fragment names label a fragment by its mass-calibrated m/z, which differs slightly per run;
+  fragments are now matched by their library transition. Peak maps from newer OpenDIA versions name
+  fragments by ion (for example y7^1).
 - Results: the 1 % FDR line on the score plot is now also drawn when some high-scoring targets have no
   FDR estimate (q-value 1, e.g. N-terminally acetylated peptides without decoys); the note says how
   many.

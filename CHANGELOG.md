@@ -34,7 +34,8 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 - Results: the 1 % FDR line on the score plot is now also drawn when some high-scoring targets have no
   FDR estimate (q-value 1, e.g. N-terminally acetylated peptides without decoys); the note says how
   many.
-- Engine: built from OpenMS pull request #11053 (calibration Parquet reports) until it is merged.
+- Engine: built from OpenMS pull request #11053 (calibration Parquet reports) plus fragment ion names in
+  the peak maps (branch `feat/opendia-xipm-annotation`) until they are merged.
 - Results: target/decoy score plot with the 1 % FDR cutoff, all scored candidates, and the
   evidence of each identification (chromatograms, mobilograms, spectra, fragment evidence table,
   RT by ion mobility map).

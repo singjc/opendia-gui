@@ -109,10 +109,7 @@ pub fn discover_scoring_workflows(output_dir: String) -> Result<Vec<WorkflowArti
 }
 
 fn name_lower(path: &Path) -> String {
-    path.file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase()
+    path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_ascii_lowercase()
 }
 
 fn field_number(field: &Field) -> Option<f64> {
@@ -353,33 +350,17 @@ fn summarise(
 // Source index validity is checked exactly as for scored FDR/table queries.
 fn score_qc_from_cached_index(path: &Path) -> Option<ScoreQc> {
     let cache = source_index_path(path).ok()?;
-    if !cache.is_file() {
-        return None;
-    }
+    if !cache.is_file() { return None; }
     let conn = Connection::open_with_flags(&cache, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
-    let version: i32 = conn
-        .query_row("PRAGMA user_version", [], |row| row.get(0))
-        .ok()?;
-    if version != SCORE_INDEX_VERSION {
-        return None;
-    }
-    let valid: i64 = conn
-        .query_row(
-            "SELECT count(*) FROM scored WHERE rank=1 AND score IS NOT NULL",
-            [],
-            |row| row.get(0),
-        )
-        .ok()?;
-    if valid < 1 || valid > MAX_ROWS as i64 {
-        return None;
-    }
-    let missing: i64 = conn
-        .query_row(
-            "SELECT count(*) FROM scored WHERE rank=1 AND score IS NULL",
-            [],
-            |row| row.get(0),
-        )
-        .ok()?;
+    let version: i32 = conn.query_row("PRAGMA user_version", [], |row| row.get(0)).ok()?;
+    if version != SCORE_INDEX_VERSION { return None; }
+    let valid: i64 = conn.query_row(
+        "SELECT count(*) FROM scored WHERE rank=1 AND score IS NOT NULL", [], |row| row.get(0)
+    ).ok()?;
+    if valid < 1 || valid > MAX_ROWS as i64 { return None; }
+    let missing: i64 = conn.query_row(
+        "SELECT count(*) FROM scored WHERE rank=1 AND score IS NULL", [], |row| row.get(0)
+    ).ok()?;
     // The same exact 0.5%/99.5% order statistics as summarise(), but use the
     // indexed source's score B-tree rather than allocating and sorting millions
     // of (score, decoy) tuples in the native reader.
@@ -391,53 +372,31 @@ fn score_qc_from_cached_index(path: &Path) -> Option<ScoreQc> {
     };
     let lower = quantile(valid / 200)?;
     let upper = quantile((valid - 1) - valid / 200)?;
-    let (lower, upper) = if lower == upper {
-        (lower - 0.5, upper + 0.5)
-    } else {
-        (lower, upper)
-    };
+    let (lower, upper) = if lower == upper {(lower - 0.5, upper + 0.5)} else {(lower, upper)};
     let mut bins: Vec<_> = (0..BINS)
         .map(|i| ScoreBin {
             x: lower + (i as f64 + 0.5) * (upper - lower) / BINS as f64,
-            target: 0,
-            decoy: 0,
+            target: 0, decoy: 0,
         })
         .collect();
     let mut targets = 0usize;
     let mut decoys = 0usize;
-    let mut statement = conn
-        .prepare("SELECT score, decoy FROM scored WHERE rank=1 AND score IS NOT NULL")
-        .ok()?;
+    let mut statement = conn.prepare("SELECT score, decoy FROM scored WHERE rank=1 AND score IS NOT NULL").ok()?;
     let mut rows = statement.query([]).ok()?;
     while let Some(row) = rows.next().ok()? {
         let score: f64 = row.get(0).ok()?;
         let decoy: i64 = row.get(1).ok()?;
-        if !score.is_finite() {
-            return None;
-        }
+        if !score.is_finite() { return None; }
         let at = (((score - lower) / (upper - lower) * BINS as f64).floor() as isize)
             .clamp(0, BINS as isize - 1) as usize;
-        if decoy != 0 {
-            bins[at].decoy += 1;
-            decoys += 1;
-        } else {
-            bins[at].target += 1;
-            targets += 1;
-        }
+        if decoy != 0 { bins[at].decoy += 1; decoys += 1; }
+        else { bins[at].target += 1; targets += 1; }
     }
     Some(ScoreQc {
-        source: path
-            .file_name()
-            .and_then(|v| v.to_str())
-            .unwrap_or("workflow")
-            .to_owned(),
-        target_count: targets,
-        decoy_count: decoys,
-        missing_score: missing as usize,
-        missing_precursor: 0,
-        lower,
-        upper,
-        bins,
+        source: path.file_name().and_then(|v| v.to_str()).unwrap_or("workflow").to_owned(),
+        target_count: targets, decoy_count: decoys,
+        missing_score: missing as usize, missing_precursor: 0,
+        lower, upper, bins,
     })
 }
 
@@ -482,12 +441,8 @@ pub async fn read_workflow_scores(path: String) -> Result<ScoreQc, String> {
             };
             summarise(
                 &scores,
-                path.file_name()
-                    .and_then(|v| v.to_str())
-                    .unwrap_or("workflow")
-                    .to_owned(),
-                missing_score,
-                missing_precursor,
+                path.file_name().and_then(|v| v.to_str()).unwrap_or("workflow").to_owned(),
+                missing_score, missing_precursor,
             )?
         };
         if let Ok(data) = serde_json::to_vec(&qc) {
@@ -621,9 +576,7 @@ fn source_index_path(path: &Path) -> Result<PathBuf, String> {
 
 fn valid_workflow_path(path: &Path) -> Result<(), String> {
     if !path.is_absolute() || !path.is_file() || !is_workflow(path) {
-        return Err(
-            "Choose an absolute scored .osw, .oswpq or qpx/opendia.feature.parquet file".into(),
-        );
+        return Err("Choose an absolute scored .osw, .oswpq or qpx/opendia.feature.parquet file".into());
     }
     Ok(())
 }
@@ -1038,52 +991,22 @@ fn index_qpx(path: &Path, out: &Connection) -> Result<(), String> {
         return Err("QPX feature view exceeds the 30 million row QC safety limit".into());
     }
     let wanted = [
-        "feature_id",
-        "sequence",
-        "peptidoform",
-        "charge",
-        "is_decoy",
-        "run_file_name",
-        "rt",
-        "rt_start",
-        "rt_stop",
-        "ion_mobility",
-        "ion_mobility_start",
-        "ion_mobility_stop",
-        "anchor_protein",
-        "x_opendia_precursor_id",
-        "x_opendia_score",
-        "x_opendia_qvalue",
-        "x_opendia_winner",
-        "x_opendia_rt_apex",
-        "x_opendia_rt_start",
-        "x_opendia_rt_end",
-        "x_opendia_area",
-        "global_qvalue",
-        "pg_accessions",
+        "feature_id", "sequence", "peptidoform", "charge", "is_decoy", "run_file_name", "rt", "rt_start", "rt_stop",
+        "ion_mobility", "ion_mobility_start", "ion_mobility_stop", "anchor_protein", "x_opendia_precursor_id",
+        "x_opendia_score", "x_opendia_qvalue", "x_opendia_winner", "x_opendia_rt_apex", "x_opendia_rt_start", "x_opendia_rt_end",
+        "x_opendia_area", "global_qvalue", "pg_accessions",
     ];
     let schema = reader.metadata().file_metadata().schema();
-    let fields: Vec<_> = schema
-        .get_fields()
-        .iter()
-        .filter(|f| wanted.contains(&f.name()))
-        .cloned()
-        .collect();
+    let fields: Vec<_> = schema.get_fields().iter().filter(|f| wanted.contains(&f.name())).cloned().collect();
     let projection = parquet::schema::types::Type::group_type_builder(schema.name())
         .with_fields(fields)
         .build()
         .map_err(|e| e.to_string())?;
     let mut labelled = std::collections::HashSet::new();
     let mut count = 0usize;
-    for row in reader
-        .get_row_iter(Some(projection))
-        .map_err(|e| e.to_string())?
-    {
+    for row in reader.get_row_iter(Some(projection)).map_err(|e| e.to_string())? {
         let row = row.map_err(|e| e.to_string())?;
-        let cols: Vec<_> = row
-            .get_column_iter()
-            .map(|(n, v)| (n.as_str(), v))
-            .collect();
+        let cols: Vec<_> = row.get_column_iter().map(|(n, v)| (n.as_str(), v)).collect();
         let winner = match column(&cols, "x_opendia_winner") {
             Some(Field::Str(s)) => s == "true",
             Some(Field::Bool(b)) => *b,
@@ -1095,42 +1018,24 @@ fn index_qpx(path: &Path, out: &Connection) -> Result<(), String> {
         let precursor_id = optional_field_text(&cols, "x_opendia_precursor_id")
             .filter(|v| !v.is_empty())
             .ok_or("QPX winner lacks x_opendia_precursor_id")?;
-        let feature_id = column(&cols, "feature_id")
-            .and_then(field_integer)
-            .ok_or("QPX row lacks feature_id")?;
-        let decoy = column(&cols, "is_decoy")
-            .and_then(field_integer)
-            .ok_or("QPX row lacks is_decoy")?
-            != 0;
-        let run = optional_field_text(&cols, "run_file_name")
-            .filter(|v| !v.is_empty())
-            .ok_or("QPX row lacks run_file_name")?;
+        let feature_id = column(&cols, "feature_id").and_then(field_integer).ok_or("QPX row lacks feature_id")?;
+        let decoy = column(&cols, "is_decoy").and_then(field_integer).ok_or("QPX row lacks is_decoy")? != 0;
+        let run = optional_field_text(&cols, "run_file_name").filter(|v| !v.is_empty()).ok_or("QPX row lacks run_file_name")?;
         let peptide = optional_field_text(&cols, "peptidoform").filter(|v| !v.is_empty());
         // Shared peptides have no anchor protein: list every protein, as the reported table does.
-        let protein = optional_field_text(&cols, "anchor_protein")
-            .filter(|v| !v.is_empty())
-            .or_else(|| {
-                let all = column(&cols, "pg_accessions")
-                    .map(accession_labels)
-                    .unwrap_or_default();
-                (!all.is_empty()).then(|| all.join(";"))
-            });
+        let protein = optional_field_text(&cols, "anchor_protein").filter(|v| !v.is_empty()).or_else(|| {
+            let all = column(&cols, "pg_accessions").map(accession_labels).unwrap_or_default();
+            (!all.is_empty()).then(|| all.join(";"))
+        });
         if labelled.insert(precursor_id.clone()) {
             out.execute(
                 "INSERT OR REPLACE INTO precursor_labels VALUES (?1,?2,?3)",
-                rusqlite::params![
-                    precursor_id,
-                    optional_field_text(&cols, "sequence"),
-                    peptide
-                ],
+                rusqlite::params![precursor_id, optional_field_text(&cols, "sequence"), peptide],
             )
             .map_err(|e| e.to_string())?;
             for accession in protein.iter().flat_map(|p| p.split(';')) {
-                out.execute(
-                    "INSERT OR IGNORE INTO precursor_proteins VALUES (?1,?2)",
-                    rusqlite::params![precursor_id, accession],
-                )
-                .map_err(|e| e.to_string())?;
+                out.execute("INSERT OR IGNORE INTO precursor_proteins VALUES (?1,?2)", rusqlite::params![precursor_id, accession])
+                    .map_err(|e| e.to_string())?;
             }
         }
         let row = ScoredFeature {
@@ -1145,10 +1050,8 @@ fn index_qpx(path: &Path, out: &Connection) -> Result<(), String> {
             score: text_number(&cols, "x_opendia_score"),
             q_value: q_value(text_number(&cols, "x_opendia_qvalue")),
             rt: text_number(&cols, "x_opendia_rt_apex").or_else(|| optional_field_num(&cols, "rt")),
-            rt_left: text_number(&cols, "x_opendia_rt_start")
-                .or_else(|| optional_field_num(&cols, "rt_start")),
-            rt_right: text_number(&cols, "x_opendia_rt_end")
-                .or_else(|| optional_field_num(&cols, "rt_stop")),
+            rt_left: text_number(&cols, "x_opendia_rt_start").or_else(|| optional_field_num(&cols, "rt_start")),
+            rt_right: text_number(&cols, "x_opendia_rt_end").or_else(|| optional_field_num(&cols, "rt_stop")),
             im_apex: optional_field_num(&cols, "ion_mobility"),
             im_left: optional_field_num(&cols, "ion_mobility_start"),
             im_right: optional_field_num(&cols, "ion_mobility_stop"),
@@ -1164,11 +1067,7 @@ fn index_qpx(path: &Path, out: &Connection) -> Result<(), String> {
         return Err("QPX feature view contains no run winners".into());
     }
     // QPX has no protein for shared peptides; OpenDIA's precursor report next to it does.
-    if let Some(report) = path
-        .parent()
-        .and_then(Path::parent)
-        .map(|dir| dir.join("precursors.tsv"))
-    {
+    if let Some(report) = path.parent().and_then(Path::parent).map(|dir| dir.join("precursors.tsv")) {
         proteins_from_report(&report, out)?;
     }
     Ok(())
@@ -1177,18 +1076,11 @@ fn index_qpx(path: &Path, out: &Connection) -> Result<(), String> {
 /// Add each precursor's proteins from OpenDIA's `precursors.tsv`, if present. Missing file is not an error.
 fn proteins_from_report(report: &Path, out: &Connection) -> Result<(), String> {
     use std::io::BufRead;
-    let Ok(file) = File::open(report) else {
-        return Ok(());
-    };
+    let Ok(file) = File::open(report) else { return Ok(()) };
     let mut lines = std::io::BufReader::new(file).lines();
-    let Some(Ok(header)) = lines.next() else {
-        return Ok(());
-    };
+    let Some(Ok(header)) = lines.next() else { return Ok(()) };
     let names: Vec<&str> = header.split('\t').collect();
-    let (Some(id), Some(proteins)) = (
-        names.iter().position(|n| *n == "precursor_id"),
-        names.iter().position(|n| *n == "proteins"),
-    ) else {
+    let (Some(id), Some(proteins)) = (names.iter().position(|n| *n == "precursor_id"), names.iter().position(|n| *n == "proteins")) else {
         return Ok(());
     };
     let mut insert = out
@@ -1197,17 +1089,9 @@ fn proteins_from_report(report: &Path, out: &Connection) -> Result<(), String> {
     for line in lines {
         let line = line.map_err(|e| e.to_string())?;
         let cells: Vec<&str> = line.split('\t').collect();
-        let (Some(precursor), Some(list)) = (cells.get(id), cells.get(proteins)) else {
-            continue;
-        };
-        for accession in list
-            .split(';')
-            .map(str::trim)
-            .filter(|a| !a.is_empty() && *a != "NA")
-        {
-            insert
-                .execute(rusqlite::params![precursor, accession])
-                .map_err(|e| e.to_string())?;
+        let (Some(precursor), Some(list)) = (cells.get(id), cells.get(proteins)) else { continue };
+        for accession in list.split(';').map(str::trim).filter(|a| !a.is_empty() && *a != "NA") {
+            insert.execute(rusqlite::params![precursor, accession]).map_err(|e| e.to_string())?;
         }
     }
     Ok(())
@@ -1534,8 +1418,7 @@ fn fdr_index(conn: &Connection) -> Result<ScoredFdr, String> {
     // (at most 1% of accepted targets) and report it; a larger overlap means the
     // score does not describe the FDR filter and no line is drawn.
     let mut cutoff = None;
-    let mut explanation =
-        "1% score cutoff unavailable: some targets have no q-value or score.".to_string();
+    let mut explanation="1% score cutoff unavailable: some targets have no q-value or score.".to_string();
     let missing_score: i64 = conn
         .query_row(
             "SELECT count(*) FROM scored WHERE decoy=0 AND score IS NULL",
@@ -1767,26 +1650,17 @@ mod tests {
                 ).unwrap();
             }
             conn.execute("INSERT INTO scored(feature_id,precursor_id,run,run_id,decoy,rank,score) VALUES('5','1','r','1',0,1,NULL)",[]).unwrap();
-            conn.pragma_update(None, "user_version", SCORE_INDEX_VERSION)
-                .unwrap();
+            conn.pragma_update(None, "user_version", SCORE_INDEX_VERSION).unwrap();
         }
         let fast = score_qc_from_cached_index(&source).unwrap();
-        let slow = summarise(
-            &[(1.0, false), (2.0, true), (3.0, false), (4.0, true)],
-            "workflow.oswpq".into(),
-            1,
-            0,
-        )
-        .unwrap();
-        assert_eq!(
-            (fast.target_count, fast.decoy_count, fast.missing_score),
-            (2, 2, 1)
-        );
-        assert_eq!((fast.lower, fast.upper), (slow.lower, slow.upper));
-        for (a, b) in fast.bins.iter().zip(slow.bins.iter()) {
-            assert_eq!((a.target, a.decoy), (b.target, b.decoy));
+        let slow = summarise(&[(1.0,false),(2.0,true),(3.0,false),(4.0,true)],
+            "workflow.oswpq".into(),1,0).unwrap();
+        assert_eq!((fast.target_count,fast.decoy_count,fast.missing_score), (2,2,1));
+        assert_eq!((fast.lower,fast.upper),(slow.lower,slow.upper));
+        for (a,b) in fast.bins.iter().zip(slow.bins.iter()) {
+            assert_eq!((a.target,a.decoy),(b.target,b.decoy));
         }
-        let _ = fs::remove_file(cache);
+        let _=fs::remove_file(cache);
     }
 
     #[test]
@@ -2022,11 +1896,7 @@ mod tests {
     fn shared_peptide_proteins_come_from_the_precursor_report() {
         let dir = tempfile::tempdir().unwrap();
         let report = dir.path().join("precursors.tsv");
-        std::fs::write(
-            &report,
-            "feature_id\trun\tprecursor_id\tproteins\n1\tr\t885164\tQ9BVA1;Q3ZCM7\n2\tr\t7\tNA\n",
-        )
-        .unwrap();
+        std::fs::write(&report, "feature_id\trun\tprecursor_id\tproteins\n1\tr\t885164\tQ9BVA1;Q3ZCM7\n2\tr\t7\tNA\n").unwrap();
         let conn = Connection::open_in_memory().unwrap();
         create_index(&conn).unwrap();
         proteins_from_report(&report, &conn).unwrap();
@@ -2034,13 +1904,7 @@ mod tests {
             .query_row("SELECT group_concat(accession,';') FROM (SELECT accession FROM precursor_proteins WHERE precursor_id='885164' ORDER BY accession)", [], |r| r.get(0))
             .unwrap();
         assert_eq!(joined, "Q3ZCM7;Q9BVA1");
-        let none: i64 = conn
-            .query_row(
-                "SELECT count(*) FROM precursor_proteins WHERE precursor_id='7'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
+        let none: i64 = conn.query_row("SELECT count(*) FROM precursor_proteins WHERE precursor_id='7'", [], |r| r.get(0)).unwrap();
         assert_eq!(none, 0, "NA is not a protein");
         proteins_from_report(&dir.path().join("missing.tsv"), &conn).unwrap();
     }
@@ -2052,10 +1916,7 @@ mod tests {
         // 200 accepted targets scoring 10..=209 and one rejected target at 500.
         let rows: Vec<(String, f64, f64)> = (0..200)
             .map(|i| (format!("{}", 1000 + i), 10.0 + i as f64, 0.001))
-            .chain([
-                ("5000".to_string(), 500.0, 1.0),
-                ("5001".to_string(), 1.0, 0.5),
-            ])
+            .chain([("5000".to_string(), 500.0, 1.0), ("5001".to_string(), 1.0, 0.5)])
             .collect();
         for (id, score, q) in &rows {
             insert_index(
@@ -2089,29 +1950,16 @@ mod tests {
     /// Real OpenDIA QPX output; skipped unless OPENDIA_GUI_TEST_QPX names an opendia.feature.parquet.
     #[test]
     fn indexes_real_opendia_qpx_winners_when_available() {
-        let Some(path) = std::env::var_os("OPENDIA_GUI_TEST_QPX") else {
-            return;
-        };
+        let Some(path) = std::env::var_os("OPENDIA_GUI_TEST_QPX") else { return };
         let path = PathBuf::from(path);
         let conn = scored_index(&path).unwrap();
         let targets: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM scored WHERE decoy=0 AND q_value<=0.01",
-                [],
-                |r| r.get(0),
-            )
+            .query_row("SELECT COUNT(*) FROM scored WHERE decoy=0 AND q_value<=0.01", [], |r| r.get(0))
             .unwrap();
-        let expected: i64 = std::env::var("OPENDIA_GUI_TEST_QPX_TARGETS_1PCT")
-            .unwrap()
-            .parse()
-            .unwrap();
+        let expected: i64 = std::env::var("OPENDIA_GUI_TEST_QPX_TARGETS_1PCT").unwrap().parse().unwrap();
         assert_eq!(targets, expected);
         let negative: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM scored WHERE feature_id LIKE '-%'",
-                [],
-                |r| r.get(0),
-            )
+            .query_row("SELECT COUNT(*) FROM scored WHERE feature_id LIKE '-%'", [], |r| r.get(0))
             .unwrap();
         assert!(negative > 0);
         assert!(valid_decimal_id("-5389630825375649985"));

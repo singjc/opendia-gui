@@ -119,8 +119,8 @@ function RtPlot({run}:{run:RunCalibration}) {
 }
 
 /** Candidate peaks of all calibration peptides against a fitted model: targets pile up at 0, decoys show chance. */
-function ErrorHistogram({run,title,subtitle,h,tol,unit,digits,xLabel,label}:{
-  run:RunCalibration; title:string; subtitle:string; h:PairHistogram; tol:number|null; unit:string; digits:number; xLabel:string; label:string;
+function ErrorHistogram({run,title,subtitle,h,tol,unit,digits,xLabel,label,windowName}:{
+  run:RunCalibration; title:string; subtitle:string; h:PairHistogram; tol:number|null; unit:string; digits:number; xLabel:string; label:string; windowName:string;
 }) {
   const width=(h.upper-h.lower)/h.target.length;
   const bars=(counts:number[])=>counts.map((y,i)=>({x0:h.lower+i*width,x1:h.lower+(i+1)*width,y}));
@@ -130,7 +130,7 @@ function ErrorHistogram({run,title,subtitle,h,tol,unit,digits,xLabel,label}:{
   const foot=[`${fmt(targets)} target and ${fmt(decoys)} decoy peaks`,tol!==null?`${fmt(inside(h.target))} targets and ${fmt(inside(h.decoy))} decoys inside the window`:''].filter(Boolean).join(' · ');
   const window=tol===null?'':`±${tol.toFixed(digits)}${unit?` ${unit}`:''}`;
   return <PlotCard title={title} subtitle={subtitle} foot={foot}
-    legend={[{label:'Targets',color:'#277fb7',band:true},{label:'Decoys',color:'#e29a38',band:true},...(tol!==null?[{label:`Search window ${window}`,color:'#b42318',dash:true}]:[])]}>
+    legend={[{label:'Targets',color:'#277fb7',band:true},{label:'Decoys',color:'#e29a38',band:true},...(tol!==null?[{label:`${windowName} ${window}`,color:'#b42318',dash:true}]:[])]}>
     <ModelPlot label={`${label} for ${run.run}`} xDomain={[h.lower,h.upper]} yDomain={[0,top]} xDigits={digits>1?2:0}
       xLabel={xLabel} yLabel="Peptides"
       series={[{kind:'bars',bars:bars(h.target),color:'#277fb7',opacity:0.7},{kind:'bars',bars:bars(h.decoy),color:'#e29a38',opacity:0.65}]}
@@ -145,7 +145,7 @@ function RtErrorPlot({run}:{run:RunCalibration}) {
   if(!h)return null;
   return <ErrorHistogram run={run} h={h} tol={run.rt?.toleranceS??null} unit="s" digits={1} title="Retention time error"
     subtitle="How far the best peak of each calibration peptide is from the map. Real peptides (targets) gather at 0; decoys show what chance looks like."
-    xLabel="Distance from the map (s)" label="Retention time error of calibration peptides"/>;
+    xLabel="Distance from the map (s)" label="Retention time error of calibration peptides" windowName="Search window"/>;
 }
 
 function MobilityErrorPlot({run}:{run:RunCalibration}) {
@@ -153,7 +153,7 @@ function MobilityErrorPlot({run}:{run:RunCalibration}) {
   if(!h)return null;
   return <ErrorHistogram run={run} h={h} tol={run.im?.tolerance??null} unit="" digits={3} title="Ion mobility error"
     subtitle="How far the measured 1/K0 of each calibration peptide's best peak is from the fitted shift. Targets gather at 0; decoys show chance."
-    xLabel="Distance from the fitted 1/K0 (Vs/cm²)" label="Ion mobility error of calibration peptides"/>;
+    xLabel="Distance from the fitted 1/K0 (Vs/cm²)" label="Ion mobility error of calibration peptides" windowName="Accepted window"/>;
 }
 
 function MassPlot({run}:{run:RunCalibration}) {

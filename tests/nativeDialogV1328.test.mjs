@@ -108,7 +108,9 @@ test('browser Save state retains chosen paths, load validates them, and protocol
   assert.match(app,/browserValidateSavedInputs\(json\.rawFiles,json\.reference\)/);
   assert.match(app,/async function chooseAnalysisPath\(kind:'raw'\|'rawFolder'\|'reference'\|'output'\)/);
   assert.match(app,/if \(isDesktop\) await chooseFiles\(kind\)/);
-  assert.match(app,/else await selectWithNativeDialog\(kind\)/);
+  // The web version opens its own file dialog (OpenDIA may run on another computer); the system dialog is an option in it.
+  assert.match(app,/else if \(workerConnected && !running && !uploading\) setWorkerPicker\(kind==='rawFolder'\?'raw':kind\)/);
+  assert.match(app,/onSystemDialog=\{workerPicker==='fastaFolder'\?undefined:\(\)=>\{const kind=workerPicker;setWorkerPicker\(null\);void selectWithNativeDialog\(kind\);\}\}/);
   assert.match(control,/\/api\/local\/dialog/);
   assert.match(protocol,/LOCAL_WORKER_PROTOCOL = 34/);
 });

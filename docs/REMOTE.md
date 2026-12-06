@@ -172,7 +172,7 @@ refuses other names.
 | Run analyses, the log and the run timer, History | Yes |
 | Results tables and quantification | Yes |
 | Calibration, score plots, chromatograms and spectra, **Download from UniProt**, Assistant | Only when the worker contains the `opendia-science` helper. The release files do not contain it yet. |
-| **Browse…** buttons | No. They open a file dialog on the screen of the other computer, which a server usually does not have. Use the file browser inside the page. |
+| **Add files**, **Browse…** | Yes. They open OpenDIA's own file dialog, with the files of the other computer. Do not use **System dialog…** in it: that dialog appears on the screen of the other computer. |
 | Drag and drop of files from your own computer | Copies the files to the other computer first. For large runs, copy them with `scp` or `rsync` instead. |
 
 ## Troubleshooting

@@ -9,7 +9,7 @@ your computer, not by a website.
 |---|---|---|
 | Install | Download the installer from the [releases](https://github.com/singjc/opendia-gui/releases) | `npm run web:local` in a checkout of this repository |
 | OpenDIA engine | Included | Uses the `OpenDIA` on your PATH, or **Install OpenDIA** downloads it |
-| Files | Native file dialogs | The same file dialogs, opened by the local program |
+| Files | Native file dialogs | OpenDIA's own file dialog, with the files of the computer that runs OpenDIA |
 | On another computer | Needs a remote desktop | `opendia-worker` and an SSH tunnel ([guide](REMOTE.md)) |
 
 A third, read-only variant (the "browser preview" published to GitHub Pages) can only open result
@@ -41,6 +41,26 @@ The page where an analysis is set up and started.
    the library itself, so the first run takes longer. Files are used where they are; nothing is
    copied, except compressed inputs, which are unpacked next to the results for the duration of
    the run.
+
+   **The file dialog of the web version.** In the web version, **Add files**, **Add Bruker .d
+   folder** and the **Browse…** buttons open OpenDIA's own file dialog. It shows the files of the
+   computer that runs OpenDIA, also when that is a workstation or cluster
+   ([REMOTE.md](REMOTE.md)). It works like the file dialog of your system:
+   - **Places** (Home, Start folder, Results folder, Computer) and the recent folders are on the
+     left. On a phone they are in **Go to…**.
+   - Back, forward and up, a path bar with a part for each folder, and **Search** in this folder.
+     Click the pencil (or press Ctrl+L) to type or paste a path; a typed file path chooses the file.
+   - Columns **Name**, **Type**, **Size** and **Modified**; click a column to sort. Folders come
+     first. Bruker `.d` runs show as runs, not as folders.
+   - Double-click a folder to open it and a file to choose it. In **Add DIA runs**, Ctrl+click and
+     Shift+click select several runs (on a phone: tap each run), and Ctrl+A selects all.
+   - The file type filter shows only the files that OpenDIA can read; choose **All files** to see
+     the others. **Show hidden files** also shows names that start with a dot. Links are followed.
+   - The keyboard works too: arrows, Home/End, Enter, Backspace (up one folder), Alt+Left/Right,
+     and the first letters of a name to jump to it.
+   - The results folder dialog has **New folder**.
+   - **System dialog…** opens the file dialog of the system instead. It appears on the screen of
+     the computer that runs OpenDIA, so use it only when you sit at that computer.
 
    **Download from UniProt** builds the protein database instead. Choose one or more organisms:
    the common ones are listed, any other can be found by name or by its taxonomy ID (9606 for

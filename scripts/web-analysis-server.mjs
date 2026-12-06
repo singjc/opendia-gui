@@ -361,7 +361,18 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
       return buf.length===authBytes.length && timingSafeEqual(buf,authBytes);
     });
   }
-  function browseEntries(kind,requested){
+  const MAX_ENTRIES=5000;
+  // Shortcuts in the file browser's side bar; the same folder appears once.
+  function places(){
+    const list=[['Home',homedir()],['Start folder',data],['Results folder',outputs],['Computer',resolve(sep)]];
+    const seen=new Set();
+    return list.flatMap(([label,path])=>{
+      try{path=realpathSync(path);}catch{return [];}
+      if(seen.has(path))return [];
+      seen.add(path);return [{label,path}];
+    });
+  }
+  function browseEntries(kind,requested,{hidden=false}={}){
     if(!['data','output'].includes(kind))throw wrong('Unsupported browse root.');
     // The start folder is a convenience; the user may browse the whole computer.
     const root=kind==='data'?data:outputs;
@@ -369,10 +380,35 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
     let target=requested?resolve(requested):root;
     try{target=realpathSync(target);}catch{throw wrong(`Folder not found: ${target}`,404);}
     if(!statSync(target).isDirectory())throw wrong(`Not a folder: ${target}`,400);
-    const entries=readdirSync(target,{withFileTypes:true}).filter(e=>!e.isSymbolicLink()&&!e.name.startsWith('.'))
-      .slice(0,500).map(e=>({name:e.name,kind:e.isDirectory()?'directory':e.isFile()?'file':'other',path:join(target,e.name)}))
-      .filter(e=>e.kind!=='other' && (e.kind==='directory'||kind==='data'));
-    return {root,path:target,parent:dirname(target)===target?null:dirname(target),entries};
+    let names;
+    try{names=readdirSync(target,{withFileTypes:true});}
+    catch(e){throw wrong(`Cannot open ${target}: ${e.code==='EACCES'||e.code==='EPERM'?'permission denied':e.message}`,403);}
+    names=names.filter(e=>hidden||!e.name.startsWith('.'));
+    const truncated=names.length>MAX_ENTRIES;
+    // Links are followed (cluster home folders often link to /project or /scratch); a link that
+    // points nowhere is left out. Selected paths are made canonical again when a job starts.
+    const entries=names.slice(0,MAX_ENTRIES).flatMap(e=>{
+      const path=join(target,e.name);
+      let info;
+      try{info=statSync(path);}catch{return [];}
+      const entryKind=info.isDirectory()?'directory':info.isFile()?'file':null;
+      if(!entryKind)return [];
+      return [{name:e.name,kind:entryKind,path,size:entryKind==='file'?info.size:null,modified:Math.round(info.mtimeMs),link:e.isSymbolicLink()}];
+    });
+    return {root,home:homedir(),path:target,parent:dirname(target)===target?null:dirname(target),entries,truncated,total:names.length,places:places(),separator:sep};
+  }
+  /** New folder in the file browser, for results. */
+  function makeFolder(raw){
+    const parent=typeof raw?.parent==='string'?raw.parent:'',name=typeof raw?.name==='string'?raw.name.trim():'';
+    if(!isAbsolute(parent)||parent.includes('\0')||parent.length>4096)throw wrong('Folder paths must be absolute.');
+    if(!name||name.length>255||name==='.'||name==='..'||/[\/\\\0]/.test(name))throw wrong('A folder name cannot be empty or contain / or \\.');
+    let base;
+    try{base=realpathSync(parent);}catch{throw wrong(`Folder not found: ${parent}`,404);}
+    const target=join(base,name);
+    if(existsSync(target))throw wrong(`${name} already exists.`,409);
+    try{mkdirSync(target,{mode:0o755});}
+    catch(e){throw wrong(`Cannot create ${target}: ${e.code==='EACCES'||e.code==='EPERM'?'permission denied':e.message}`,403);}
+    return {path:target};
   }
   function outputParent(requested){
     if(requested==null||requested==='')return outputs;
@@ -915,7 +951,11 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
           if(pathname==='/api/local/fasta/download')return json(res,202,startFastaDownload(await readJson(req)));
           if(pathname==='/api/local/fasta/cancel')return json(res,200,cancelFastaDownload());
         }
-        if(req.method==='GET'&&pathname==='/api/local/fs/entries')return json(res,200,browseEntries(url.searchParams.get('kind'),url.searchParams.get('path')));
+        if(req.method==='GET'&&pathname==='/api/local/fs/entries')return json(res,200,browseEntries(url.searchParams.get('kind'),url.searchParams.get('path'),{hidden:url.searchParams.get('hidden')==='1'}));
+        if(req.method==='POST'&&pathname==='/api/local/fs/mkdir'){
+          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
+          return json(res,200,makeFolder(await readJson(req)));
+        }
         if(req.method==='GET'&&pathname==='/api/local/output/dirs')return json(res,200,{directories:outputFolders()});
         if(req.method==='POST'&&pathname==='/api/local/raw/preview'){
           if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);

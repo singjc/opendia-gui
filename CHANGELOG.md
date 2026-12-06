@@ -46,6 +46,11 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 - `opendia-worker`: one executable (Linux, macOS) that installs the engine and runs the web version on
   a workstation or cluster node, in the background, on the first free port. It shows the `ssh` command
   and a link with a key; only that link gives access, so other users of a shared computer cannot use it.
+- Web version: a new file dialog that works like the one of your system: places and recent folders,
+  back/forward/up, a path bar, search, sortable Name/Type/Size/Modified columns, several runs at a
+  time (Ctrl/Shift+click or taps), a file type filter, hidden files, **New folder**, keyboard control
+  and a phone layout. **Add files** and **Browse…** open it, so they also work when OpenDIA runs on
+  another computer; **System dialog…** in it opens the system dialog.
 - **Use another computer** (sidebar, and the Pages version): paste the `opendia-worker` link or a port,
   with an optional other local port. The sidebar shows the name of the computer that runs OpenDIA.
 - Results: target/decoy score plot with the 1 % FDR cutoff, all scored candidates, and the

@@ -10,10 +10,16 @@ export async function browserHelp(detailed:boolean):Promise<string>{return (awai
 export async function browserManifest(name:string,content:string):Promise<string[]>{return (await api<{files:string[]}>('/api/local/manifest',{name,content})).files;}
 export async function browserOutputDirs():Promise<string[]>{return (await api<{directories:string[]}>('/api/local/output/dirs')).directories;}
 
-export type WorkerEntry={name:string;kind:'file'|'directory';path:string};
-export type WorkerListing={root:string;path:string;parent:string|null;entries:WorkerEntry[]};
-export async function browserEntries(kind:'data'|'output',path=''):Promise<WorkerListing>{
-  return api<WorkerListing>(`/api/local/fs/entries?kind=${kind}&path=${encodeURIComponent(path)}`);
+/** size and modified (ms) are missing from older workers; link: the entry is a symbolic link. */
+export type WorkerEntry={name:string;kind:'file'|'directory';path:string;size?:number|null;modified?:number;link?:boolean};
+export type WorkerPlace={label:string;path:string};
+export type WorkerListing={root:string;path:string;parent:string|null;entries:WorkerEntry[];
+  home?:string;places?:WorkerPlace[];truncated?:boolean;total?:number;separator?:string};
+export async function browserEntries(kind:'data'|'output',path='',hidden=false):Promise<WorkerListing>{
+  return api<WorkerListing>(`/api/local/fs/entries?kind=${kind}&path=${encodeURIComponent(path)}${hidden?'&hidden=1':''}`);
+}
+export async function browserMakeFolder(parent:string,name:string):Promise<string>{
+  return (await api<{path:string}>('/api/local/fs/mkdir',{parent,name})).path;
 }
 export async function browserSelectResults(path:string):Promise<{job:{id:string;outputDir:string}}>{
   return api<{job:{id:string;outputDir:string}}>('/api/local/results/select',{path});

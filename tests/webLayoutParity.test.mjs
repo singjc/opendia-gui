@@ -33,7 +33,9 @@ test('Analysis uses desktop-identical file buttons with zero-copy local browser 
   assert.doesNotMatch(reference,/> OS<\/button>|>Upload<\/button>/);
   assert.doesNotMatch(output,/> OS<\/button>/);
   assert.match(app,/if \(isDesktop\) await chooseFiles\(kind\)/);
-  assert.match(app,/else await selectWithNativeDialog\(kind\)/);
+  // The web version opens its own file dialog (OpenDIA may run on another computer); the system dialog is an option in it.
+  assert.match(app,/else if \(workerConnected && !running && !uploading\) setWorkerPicker\(kind==='rawFolder'\?'raw':kind\)/);
+  assert.match(app,/onSystemDialog=\{workerPicker==='fastaFolder'\?undefined:\(\)=>\{const kind=workerPicker;setWorkerPicker\(null\);void selectWithNativeDialog\(kind\);\}\}/);
   assert.match(app,/Files are used where they are; nothing is uploaded/i);
   assert.match(app,/linkedRun=\{completedOutput\} resultSelectionNonce=\{resultSelectionNonce\} workerConnected=/);
 });

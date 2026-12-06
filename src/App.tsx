@@ -197,7 +197,8 @@ export default function App() {
   const detectedCpus = isDesktop ? (navigator.hardwareConcurrency || 0) : workerInfo ? (workerInfo.cpuCount ?? navigator.hardwareConcurrency ?? 0) : null;
   const defaultThreads = detectedCpus===null ? null : suggestedThreads(detectedCpus);
   useEffect(()=>{if(defaultThreads!==null)setConfig(c=>c.threads===null?{...c,threads:defaultThreads}:c);},[defaultThreads]);
-  const [workerPicker,setWorkerPicker] = useState<'raw'|'reference'|'output'|null>(null);
+  const [workerPicker,setWorkerPicker] = useState<'raw'|'reference'|'output'|'fastaFolder'|null>(null);
+  const fastaFolderAnswer = useRef<((folder:string|null)=>void)|null>(null);
   const [referenceSource,setReferenceSource] = useState<'file'|'uniprot'>('file');
   const [downloadedFasta,setDownloadedFasta] = useState<FastaResult|null>(null);
   async function chooseFastaFolder():Promise<string|null> {
@@ -205,7 +206,8 @@ export default function App() {
       const folder = await open({directory:true, multiple:false, title:'Choose where to save the FASTA file'});
       return typeof folder==='string' ? folder : null;
     }
-    return (await browserNativeDialog('output'))[0] ?? null;
+    // The web version uses its own file dialog: OpenDIA may run on another computer (docs/REMOTE.md).
+    return new Promise(resolve=>{fastaFolderAnswer.current=resolve;setWorkerPicker('fastaFolder');});
   }
   const browserProfilePicker=useRef<HTMLInputElement>(null);
   const manifestPicker = useRef<HTMLInputElement>(null);
@@ -395,11 +397,13 @@ export default function App() {
     }
   }
   function chooseExistingWorkerPath(path:string){
-    if(workerPicker==='raw')set('rawFiles',[...new Set([...config.rawFiles,path])]);
+    // Functional update: the file dialog adds several runs one after the other.
+    if(workerPicker==='raw')setConfig(prev=>({...prev,rawFiles:[...new Set([...prev.rawFiles,path])]}));
     if(workerPicker==='reference')set('reference',path);
     if(workerPicker==='output')set('outputDir',path);
+    if(workerPicker==='fastaFolder'){fastaFolderAnswer.current?.(path);fastaFolderAnswer.current=null;}
     setError('');
-    setNotice('File selected.');
+    setNotice(workerPicker==='raw'?'Runs added.':workerPicker==='reference'?'Library selected.':workerPicker==='output'?'Results folder selected.':'');
   }
   async function showHistoryResults(item:RecentJob){
     try{
@@ -514,7 +518,9 @@ export default function App() {
   // Tauri uses the pre-existing desktop system dialog.
   async function chooseAnalysisPath(kind:'raw'|'rawFolder'|'reference'|'output') {
     if (isDesktop) await chooseFiles(kind);
-    else await selectWithNativeDialog(kind);
+    // The web version opens its own file dialog. A system dialog would open on the screen of the computer that
+    // runs OpenDIA, which is not this screen when OpenDIA runs on a workstation or cluster.
+    else if (workerConnected && !running && !uploading) setWorkerPicker(kind==='rawFolder'?'raw':kind);
   }
 
   async function chooseFiles(kind:'raw'|'reference'|'rawFolder'|'output'|'executable') {
@@ -860,6 +866,8 @@ export default function App() {
       try{const next=[config.extraArgs.trim(),argument].filter(Boolean).join('\n');validateAdvanced(splitArgs(next));set('extraArgs',next);setNotice(`Added ${argument} to Advanced options.`);setError('');}
       catch(e){setError(String(e));}
     }}/>}
-    {workerPicker&&!isDesktop&&<WorkerPathPicker mode={workerPicker} onClose={()=>setWorkerPicker(null)} onSelect={chooseExistingWorkerPath}/>}
+    {workerPicker&&!isDesktop&&<WorkerPathPicker mode={workerPicker==='fastaFolder'?'output':workerPicker} title={workerPicker==='fastaFolder'?'Choose where to save the FASTA file':undefined}
+      onClose={()=>{fastaFolderAnswer.current?.(null);fastaFolderAnswer.current=null;setWorkerPicker(null);}} onSelect={chooseExistingWorkerPath}
+      onSystemDialog={workerPicker==='fastaFolder'?undefined:()=>{const kind=workerPicker;setWorkerPicker(null);void selectWithNativeDialog(kind);}}/>}
   </div>;
 }

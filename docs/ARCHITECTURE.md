@@ -28,7 +28,7 @@ flowchart LR
 |---|---|
 | App shell, navigation, Analysis form, History | `App.tsx`, `main.tsx`, `styles.css` |
 | OpenDIA command line: options, validation, preview | `command.ts`, `formats.ts` (from `resources/formats.json`), `help.ts` |
-| Web version: worker calls, uploads, engine install | `webAnalysis.ts`, `webControl.ts`, `WorkerPathPicker.tsx`, `EngineInstall.tsx`, `browserPreview.ts`, `ConnectWorkerDialog.tsx` and `remoteWorker.ts` (Use another computer) |
+| Web version: worker calls, uploads, engine install | `webAnalysis.ts`, `webControl.ts`, `WorkerPathPicker.tsx`, `EngineInstall.tsx`, `browserPreview.ts`, `ConnectWorkerDialog.tsx` and `remoteWorker.ts` (Use another computer), `WorkerPathPicker.tsx` and `filePicker.ts` (the file dialog) |
 | Protein database from UniProt | `FastaDownload.tsx`, `fastaDownload.ts` (Tauri commands on the desktop, the worker's `/api/local/fasta/*` in the browser) |
 | Results tables and plots | `ResultsExplorer.tsx`, `results.ts`, `matrix.ts`, `virtualPage.ts` |
 | Calibration plots | `CalibrationSection.tsx`, `calibration.ts` (report parser and model curves) |

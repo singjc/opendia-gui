@@ -122,12 +122,14 @@ test('browser worker token cannot be sent to a remote or public-origin web previ
 });
 
 
-test('browser and desktop share native-picker buttons; drag/drop staging remains authenticated',()=>{
+test('browser and desktop share the file buttons; the browser opens its own dialog; drag/drop staging remains authenticated',()=>{
   const app=source('src/App.tsx');
   const client=source('src/webAnalysis.ts');
   assert.match(app,/async function chooseAnalysisPath\(kind:'raw'\|'rawFolder'\|'reference'\|'output'\)/);
   assert.match(app,/if \(isDesktop\) await chooseFiles\(kind\)/);
-  assert.match(app,/else await selectWithNativeDialog\(kind\)/);
+  // The web version opens its own file dialog (OpenDIA may run on another computer); the system dialog is an option in it.
+  assert.match(app,/else if \(workerConnected && !running && !uploading\) setWorkerPicker\(kind==='rawFolder'\?'raw':kind\)/);
+  assert.match(app,/onSystemDialog=\{workerPicker==='fastaFolder'\?undefined:\(\)=>\{const kind=workerPicker;setWorkerPicker\(null\);void selectWithNativeDialog\(kind\);\}\}/);
   assert.match(app,/uploadWorkerFile/); // Drag/drop fallback, not a redundant picker button.
   assert.match(app,/uploadWorkerDirectory/);
   assert.match(client,/X-OpenDIA-Session/);
@@ -147,7 +149,7 @@ test('browser advanced parameters remain editable and are checked by the native 
 });
 
 
-test('Bruker directory selection uses the localhost native OS dialog, not a second HTML picker',()=>{
+test('Bruker directory selection uses the same file dialog, not a second HTML picker',()=>{
   const app=source('src/App.tsx');
   assert.match(app,/chooseAnalysisPath\('rawFolder'\)/);
   assert.doesNotMatch(app,/showDirectoryPicker|webkitdirectory|chooseBrukerDirectory/);

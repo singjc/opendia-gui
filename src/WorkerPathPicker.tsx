@@ -141,14 +141,18 @@ export default function WorkerPathPicker({mode, title, onSelect, onClose, onSyst
       setError(''); void choose([value]);
     }
   }
+  const creating = useRef(false);
   async function createFolder() {
-    if (!listing || newFolder === null) return;
-    setBusy(true);
+    // A fast double click or Enter plus click must create the folder only once.
+    if (!listing || newFolder === null || creating.current) return;
+    creating.current = true; setBusy(true);
     try { const path = await browserMakeFolder(listing.path, newFolder); await load(listing.path, {push: false}); setSelected([path]); }
     catch (e) { setError(message(e)); setBusy(false); }
+    finally { creating.current = false; }
   }
   function onListKey(event: KeyboardEvent<HTMLDivElement>) {
-    if (!entries.length) return;
+    // Keys typed in the new-folder name box belong to that box, not to the file list.
+    if (event.target !== event.currentTarget || !entries.length) return;
     const move = (to: number) => {
       const index = Math.max(0, Math.min(entries.length - 1, to));
       setFocus(index);

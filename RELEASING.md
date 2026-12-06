@@ -82,7 +82,7 @@ the desktop app (copy `READY.example.md`). Pages needs a public repository or a 
   puts `OpenDIA` on the PATH. While the repository is private the worker needs a token:
   `GITHUB_TOKEN=$(gh auth token) npm run web:local`.
 - Workstation or cluster: download `opendia-worker-<platform>` (built by `app.yml` on Linux and
-  macOS) and follow "Run OpenDIA on another computer" in [docs/GUI.md](docs/GUI.md).
+  macOS) and follow [docs/REMOTE.md](docs/REMOTE.md).
 - Command line only: download `opendia-engine-<version>-<platform>` from a release, unpack it
   anywhere and run `install.sh` (Linux, macOS) or `install.ps1` (Windows).
 

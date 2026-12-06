@@ -51,6 +51,26 @@ Tests live in `tests/*.test.mjs` and import the TypeScript sources directly (`sc
 compiles them with esbuild). Worker tests start a real worker on a free port with a fake OpenDIA
 script, so they need a POSIX shell.
 
+## Build opendia-worker
+
+`opendia-worker` runs the web version on a workstation or cluster ([guide](REMOTE.md)). From a
+checkout, `npm run worker -- start` does the same as the released file (after `npm run build`).
+To build the single file:
+
+```bash
+cargo build --release --manifest-path src-tauri/Cargo.toml --bin opendia-science  # optional
+npm run build:worker                                   # build/worker/opendia-worker-<platform>
+```
+
+`scripts/build-worker.mjs` bundles the worker with esbuild and embeds `dist/`,
+`resources/formats.json`, `scripts/stage-bruker-zip.py` and, if it exists,
+`src-tauri/target/release/opendia-science` into a copy of the running Node (a Node single executable
+application, injected with postject). Options: `--out <folder>`, `--dist <folder>`,
+`--science <file>` (`--science ''` leaves the helper out). The build stops if the helper is older than
+the Rust source, because an old helper does not know the newer views. The file runs on Linux with the
+glibc of the Node that built it (official Node 22: 2.28) and, with the helper, the glibc of the
+computer that built the helper.
+
 ## Package the engine locally
 
 ```bash

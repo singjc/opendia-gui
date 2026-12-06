@@ -10,66 +10,25 @@ your computer, not by a website.
 | Install | Download the installer from the [releases](https://github.com/singjc/opendia-gui/releases) | `npm run web:local` in a checkout of this repository |
 | OpenDIA engine | Included | Uses the `OpenDIA` on your PATH, or **Install OpenDIA** downloads it |
 | Files | Native file dialogs | The same file dialogs, opened by the local program |
+| On another computer | Needs a remote desktop | `opendia-worker` and an SSH tunnel ([guide](REMOTE.md)) |
 
 A third, read-only variant (the "browser preview" published to GitHub Pages) can only open result
 tables you pick; it cannot run analyses.
 
 ### Run OpenDIA on another computer (workstation or cluster)
 
-`opendia-worker` runs the web version on another computer, for example a workstation or a cluster
-node. You then use it in the browser of your own computer through an SSH tunnel. It is one file
-(`opendia-worker-linux-x64` or `opendia-worker-macos-arm64` in a release). It needs no Node, no root
-access and no checkout. It contains the app, so the app always matches the worker. Linux needs glibc
-2.28 or newer (RHEL 8, Ubuntu 20.04 and newer).
+The web version can also run on another computer, for example a lab workstation or a cluster node.
+You then use it in the browser of your own computer, a tablet or a phone, through an SSH tunnel.
+The analysis uses the CPUs, memory and files of the other computer.
 
-1. Copy the file to the other computer and make it executable:
-   `chmod +x opendia-worker-linux-x64`.
-2. Install the OpenDIA engine once: `./opendia-worker-linux-x64 install-engine`. This needs internet.
-   On a cluster, run it on a login node. The engine goes to your home folder, so compute nodes that
-   share it find the engine too. While the repository is private, set `GITHUB_TOKEN` first.
-   You can also install the engine with the button in the app.
-3. Start OpenDIA:
+1. On the other computer: `opendia-worker install-engine` (once), then `opendia-worker start`.
+2. On your own computer: run the `ssh -N -L …` command that it shows, and keep it open.
+3. Open the link that it shows (`http://127.0.0.1:8765/?key=…`), or paste it in
+   **Use another computer** in the sidebar.
 
-   ```sh
-   ./opendia-worker-linux-x64 start --data-root /path/to/data --output-root /path/to/results
-   ```
-
-   It runs in the background and continues when you log out. It uses the first free port from 8765
-   (other users of a shared computer can have 8765). It shows two things:
-   - the `ssh -N -L 8765:127.0.0.1:<port> user@host` command to run on your own computer,
-   - a link such as `http://127.0.0.1:8765/?key=…`.
-4. On your own computer, run the `ssh` command and keep it open. Then open the link in your
-   browser, or paste it in **Use another computer** (in the sidebar, or in the Pages version).
-
-Other commands: `status` shows the link again, `stop` stops OpenDIA (and a running analysis), `run`
-works like `start` but stays in the foreground (for `tmux` or a batch script). The worker keeps its
-state and log in `~/.opendia/worker/`, one file for each computer and port.
-
-**The key.** On a shared computer, other users can also reach `127.0.0.1`. So the worker from
-`opendia-worker` gives access only to the link with its key. The first page load changes the key
-into a session cookie and removes the key from the address bar. Do not share the link.
-
-**Another local port.** If port 8765 is busy on your own computer, use another number in the `ssh`
-command (`-L 9000:127.0.0.1:<port>`). Then use the same number in the link, or type it in
-**Port on this computer** in **Use another computer**. Always use `127.0.0.1`, not `localhost`.
-
-**On a cluster**, run heavy analyses on a compute node, not on the login node. Start an interactive
-job (for example `salloc` with Slurm), then run `opendia-worker start` in it. The worker sees the job
-and shows an `ssh` command that goes through the login node (`-J user@<login address>`). The worker
-stops when the job ends. If your cluster has several login nodes, the worker shows the exact node
-that it runs on: use that name.
-
-The analysis runs on the other computer. Closing the browser or the tunnel does not stop it: open
-the tunnel again to see the log and the results. Pick files with the in-page file browser. **Browse…**
-opens a file dialog on the other computer's screen, which a server usually does not have. The
-sidebar shows the CPU and memory use of the other computer, and its name (bottom left).
-
-**From a checkout** you can do the same with `npm run worker -- start` after `npm run build`, or
-with `npm run web:local -- --port 8765` (no key, for a computer that only you use). To build the
-single file yourself: `npm run build:worker` (it goes to `build/worker/`).
-
-The desktop app always runs OpenDIA on the computer where it is open. **Use another computer** in the
-desktop app copies the link, so you can open it in your browser.
+The sidebar then shows the name of the other computer (bottom left) and its CPU and memory use.
+[Use OpenDIA on a workstation or cluster](REMOTE.md) explains the setup, cluster jobs, phones,
+other ports and the common problems.
 
 ## Analysis
 

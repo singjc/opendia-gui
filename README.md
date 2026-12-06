@@ -6,7 +6,7 @@
 
 <p align="center">
   Library-free DIA proteomics, from raw data and a FASTA file to identifications and quantities,<br>
-  as a desktop app or in your browser. Built on <a href="https://openms.de">OpenMS</a>.
+  as a desktop app or in your browser, also on a workstation or cluster. Built on <a href="https://openms.de">OpenMS</a>.
 </p>
 
 <p align="center">
@@ -46,6 +46,7 @@ a streaming search and scores with its own models. It no longer uses OpenSWATH c
 |---|---|
 | **Desktop app** | Download the installer for your system from the [latest release](https://github.com/singjc/opendia-gui/releases/latest): `.AppImage` or `.deb` (Linux x64), `.dmg` (macOS, Apple silicon), `-setup.exe` (Windows x64). OpenDIA is included. |
 | **Web version** | `git clone`, `npm ci`, `npm run web:local`, then open http://127.0.0.1:8765/. If OpenDIA is not installed yet, **Install OpenDIA** on the Analysis page downloads it. |
+| **Workstation or cluster** | Download `opendia-worker-linux-x64` (or `-macos-arm64`) to that computer, then `opendia-worker install-engine` and `opendia-worker start`. Use it from the browser of your own computer through an SSH tunnel: see [Use OpenDIA on a workstation or cluster](docs/REMOTE.md). |
 | **Command line only** | Download `opendia-engine-<version>-<platform>` from a release, unpack it and run `install.sh` (Linux, macOS) or `install.ps1` (Windows). Then `OpenDIA --help`. |
 
 On macOS, an app without an Apple signature has to be allowed once:
@@ -80,6 +81,8 @@ Each analysis writes one folder with:
 ## Documentation
 
 - [Using the app](docs/GUI.md): every page of the app.
+- [Use OpenDIA on a workstation or cluster](docs/REMOTE.md): `opendia-worker`, SSH tunnels, cluster
+  jobs, phones and tablets.
 - [OpenDIA, step by step](docs/opendia/OpenDIA_explained.md) ([PDF](docs/opendia/OpenDIA_explained.pdf)):
   how OpenDIA analyses a diaPASEF run, with figures from real data, and how it differs from OpenSWATH.
 - [How the code is organised](docs/ARCHITECTURE.md): the frontend, the desktop and web hosts, the engine package.

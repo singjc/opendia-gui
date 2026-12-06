@@ -13,7 +13,8 @@ import { buildArgs, formatCommand, splitArgs, validateAdvanced, migrateConfig, r
 import { detectFormat } from './formats.ts';
 import { parseHelp, filterHelp, helpDefaultArgument, type HelpSection } from './help.ts';
 import WorkerPathPicker from './WorkerPathPicker.tsx';
-import {filterLogLines, progressPercent, type LogKind} from './logs.ts';
+import {filterLogLines, progressPercent, nextRunTimes, elapsedLabel, NO_RUN_TIMES, type LogKind, type RunTimes} from './logs.ts';
+import SystemUsagePanel from './SystemUsagePanel.tsx';
 import ResultsExplorer from './ResultsExplorer.tsx';
 import ChromatogramViewer from './ChromatogramViewer.tsx';
 import AssistantWorkspace from './AssistantWorkspace.tsx';
@@ -179,6 +180,9 @@ export default function App() {
   const [showProgress,setShowProgress] = useState(false);
   const [latestProgress,setLatestProgress] = useState<number|null>(null);
   const [logDetached,setLogDetached] = useState(false);
+  // Submit and end time of the analysis in the log; clock ticks each second while it runs.
+  const [runTimes,setRunTimes] = useState<RunTimes>(NO_RUN_TIMES);
+  const [clock,setClock] = useState(()=>Date.now());
   // Keep loaded results when switching workspaces.
   const [resultData,setResultData] = useState<ResultData|null>(null);
   const [resultFileName,setResultFileName] = useState('');
@@ -247,7 +251,10 @@ export default function App() {
         if (percent !== null) setLatestProgress(percent);
         setLogs(prev=>[...prev.slice(-1499), item.message]);
       } else {
-        if (['preparing','running','completed','failed','cancelled'].includes(item.status)) setStatus(item.status as JobStatus);
+        if (['preparing','running','completed','failed','cancelled'].includes(item.status)) {
+          setStatus(item.status as JobStatus);
+          setRunTimes(prev=>nextRunTimes(prev,{status:item.status},Date.now()));
+        }
         setLogs(prev=>[...prev.slice(-1499), `[${item.status}] ${item.message}`]);
         if (item.status === 'failed') setError(item.message);
         if (item.status === 'completed') {
@@ -271,6 +278,7 @@ export default function App() {
         const job=await pollWorkerJob(workerToken);
         if(!active || !job || job.id!==jobId) return;
         setStatus(job.status);
+        setRunTimes(prev=>nextRunTimes(prev,job,Date.now()));
         lastWorkerLogCount.current=job.logCount;
         const cleared=clearedLogJob.current?.id===job.id?clearedLogJob.current:null;
         setLogs(cleared?job.logs.slice(Math.max(0,cleared.at-(job.logCount-job.logs.length))):job.logs);
@@ -305,6 +313,12 @@ export default function App() {
         const job=await pollWorkerJob('');
         if(!active||!job)return;
         setJobId(job.id);setStatus(job.status);
+        setRunTimes(nextRunTimes(NO_RUN_TIMES,job,Date.now()));
+        // An older worker has no start time in the job: use the time of its history record.
+        if(job.startedAt==null)void listWorkerHistory().then(jobs=>{
+          const created=Date.parse(jobs.find(item=>item.id===job.id)?.createdAt??'');
+          if(active&&Number.isFinite(created))setRunTimes(prev=>prev.startedAt===null?{...prev,startedAt:created}:prev);
+        }).catch(()=>{});
         lastWorkerLogCount.current=job.logCount;
         const cleared=clearedLogJob.current?.id===job.id?clearedLogJob.current:null;
         setLogs(cleared?job.logs.slice(Math.max(0,cleared.at-(job.logCount-job.logs.length))):job.logs);
@@ -392,7 +406,7 @@ export default function App() {
         // The native science bridge is scoped to the worker's selected job.
         // Selecting only React state would leave science reading the previous job.
         const selected=await browserSelectResults(item.outputDir);
-        setJobId(selected.job.id);setStatus('completed');
+        setJobId(selected.job.id);setStatus('completed');setRunTimes(NO_RUN_TIMES);
         publishedCompletedWorkerJob.current=selected.job.id;
         setCompletedOutput({jobId:selected.job.id,outputDir:selected.job.outputDir});
       }
@@ -436,9 +450,9 @@ export default function App() {
       if(completedOutput?.outputDir===item.outputDir){
         setCompletedOutput(null);setResultData(null);setResultFileName('');
         setResultSelectionNonce(value=>value+1);
-        if(status!=='running'&&status!=='preparing'){setStatus('idle');setJobId(null);setLogs([]);}
+        if(status!=='running'&&status!=='preparing'){setStatus('idle');setJobId(null);setLogs([]);setRunTimes(NO_RUN_TIMES);}
       }
-      if(jobId===item.id){setJobId(null);setStatus('idle');setLogs([]);}
+      if(jobId===item.id){setJobId(null);setStatus('idle');setLogs([]);setRunTimes(NO_RUN_TIMES);}
       setDeleteCandidate(null);setDeleteConfirmation('');
       setNotice('Results folder deleted and removed from History.');
       setHistoryFeedback('Results folder deleted.');setError('');
@@ -605,6 +619,7 @@ export default function App() {
     if (!isDesktop){
       if(!workerConnected){setError('OpenDIA is not running. Start it before running an analysis.');return;}
       clearedLogJob.current=null;publishedCompletedWorkerJob.current=null;setLogs([]);setLatestProgress(null);setError('');setNotice('');setStatus('preparing');setJobId(null);
+      setRunTimes({startedAt:Date.now(),finishedAt:null,status:'preparing'});
       try{
         const id=await startWorkerJob(workerToken,config);
         setJobId(id);
@@ -614,7 +629,7 @@ export default function App() {
     }
     if (preview.error) {setError(preview.error);return;}
     clearedLogJob.current=null;setLogs([]);setLogPath('');setLatestProgress(null);setError('');setNotice('');
-    setStatus('preparing');
+    setStatus('preparing');setRunTimes({startedAt:Date.now(),finishedAt:null,status:'preparing'});
     try {
       const id = await invoke<string>('start_analysis',{config});
       setJobId(id);
@@ -635,6 +650,13 @@ export default function App() {
     catch(e) {setError(String(e));}
   }
 
+  useEffect(()=>{
+    if(!running)return;
+    setClock(Date.now());
+    const timer=window.setInterval(()=>setClock(Date.now()),1000);
+    return ()=>window.clearInterval(timer);
+  },[running]);
+  const elapsed = elapsedLabel(runTimes, clock);
   const visibleLogs = useMemo(() => filterLogLines(logs, logQuery, logKind, showProgress), [logs, logQuery, logKind, showProgress]);
   const hiddenProgress = useMemo(() => logs.filter(line => progressPercent(line) !== null).length, [logs]);
   const rawSupportsWarning = config.rawFiles.some(p=>detectFormat(p,'raw')?.availability==='build_dependent');
@@ -651,6 +673,7 @@ export default function App() {
         </button>;
       })}</nav>
       <div className="sidebar-grow"/>
+      <SystemUsagePanel source={isDesktop?'desktop':workerConnected?'worker':null}/>
       <button type="button" className="sidebar-note tour-getting-started" onClick={()=>{setTourTab(workspace);setTourMode('all');}}><BookOpen size={18}/><div><strong>Guided tour</strong><span>A quick walk through each tab.</span></div></button>
       <div className="sidebar-bottom"><Chip>{isDesktop?'Desktop':workerConnected?'Local':'Preview'}</Chip><small>v0.1.0 preview</small></div>
     </aside>
@@ -782,7 +805,7 @@ export default function App() {
         {error&&<div className="alert error" role="alert"><TriangleAlert size={19}/><span>{error}</span><button type="button" title="Dismiss error" onClick={()=>setError('')}><X size={16}/></button></div>}
         {notice&&<div className="alert info" role="status"><CheckCircle2 size={19}/><span>{notice}</span><button type="button" title="Dismiss notice" onClick={()=>setNotice('')}><X size={16}/></button></div>}
         <section className="run-panel" data-tour="analysis-run"><div><div className="run-status"><StatusSymbol status={status}/><strong>{running?'Analysis running':status==='completed'?'Analysis finished':status==='failed'?'Analysis failed':status==='cancelled'?'Analysis cancelled':runBlocker?'Not ready yet':'Ready to run'}</strong></div><p role={!running&&status==='idle'&&runBlocker?'status':undefined}>{running?'Progress appears in the log below.':status==='idle'?(runBlocker??'Everything is set. Press Run analysis to start.'):status==='completed'?'Open the results, or check the log below.':status==='failed'?'The log below shows what went wrong.':'Change the settings and run again.'}</p></div><div className="run-buttons">{status==='completed' && (isDesktop||!!completedOutput) && <button className="button secondary" type="button" onClick={()=>{if(isDesktop)setWorkspace('Results');else {setResultSelectionNonce(value=>value+1);setWorkspace('Results');}}}>Explore results</button>}{status==='completed'&&!isDesktop&&!completedOutput&&<span className="muted small">Open Results to choose which output to view.</span>}{running?<button className="button cancel" type="button" onClick={()=>void cancel()}><Square size={16}/> Cancel analysis</button>:<button className="button primary" type="button" disabled={!!runBlocker} title={runBlocker??'Start the analysis'} onClick={()=>void start()}><Play size={16} fill="currentColor"/> Run analysis <ArrowRight size={17}/></button>}</div></section>
-        {(logs.length>0||running||!!logPath||!!jobId)&&<section className={`work-card log-card ${logDetached?'log-popout':''}`} aria-label="Execution log viewer"><div className="log-heading"><div><Terminal size={18}/><strong>Log</strong>{jobId&&<small>{jobId}</small>}</div><div className="log-actions"><button type="button" className="text-button" disabled={!logPath} onClick={()=>void exportLog()}><Save size={14}/> Save log…</button><button type="button" className="text-button" onClick={()=>{clearedLogJob.current={id:jobId,at:lastWorkerLogCount.current};setLogs([]);setLatestProgress(null);}}>Clear view</button><button type="button" className="text-button" aria-label={logDetached?'Dock log':'Detach log'} title={logDetached?'Dock log':'Expand to floating resizable window'} onClick={()=>setLogDetached(!logDetached)}>{logDetached?<Minimize2 size={15}/>:<Maximize2 size={15}/>} {logDetached?'Dock':'Expand'}</button></div></div>
+        {(logs.length>0||running||!!logPath||!!jobId)&&<section className={`work-card log-card ${logDetached?'log-popout':''}`} aria-label="Execution log viewer"><div className="log-heading"><div><Terminal size={18}/><strong>Log</strong>{elapsed&&<span className="log-elapsed" role="timer" title="Time since the analysis was submitted">{elapsed}</span>}{jobId&&<small>{jobId}</small>}</div><div className="log-actions"><button type="button" className="text-button" disabled={!logPath} onClick={()=>void exportLog()}><Save size={14}/> Save log…</button><button type="button" className="text-button" onClick={()=>{clearedLogJob.current={id:jobId,at:lastWorkerLogCount.current};setLogs([]);setLatestProgress(null);}}>Clear view</button><button type="button" className="text-button" aria-label={logDetached?'Dock log':'Detach log'} title={logDetached?'Dock log':'Expand to floating resizable window'} onClick={()=>setLogDetached(!logDetached)}>{logDetached?<Minimize2 size={15}/>:<Maximize2 size={15}/>} {logDetached?'Dock':'Expand'}</button></div></div>
           <div className="log-toolbar"><label className="log-search"><Search size={15}/><input aria-label="Search execution log" value={logQuery} onChange={e=>setLogQuery(e.target.value)} placeholder="Search log…" /></label><select aria-label="Filter log source" value={logKind} onChange={e=>setLogKind(e.target.value as LogKind)}><option value="all">All messages</option><option value="warnings">Warnings and errors</option><option value="stdout">OpenDIA output</option><option value="stderr">OpenDIA error output</option><option value="gui">App messages</option></select><label className="log-progress-toggle"><input type="checkbox" checked={showProgress} onChange={e=>setShowProgress(e.target.checked)}/> Show progress lines</label></div>
           <div className="log-meta"><span>Showing {visibleLogs.length} of {logs.length} lines{!showProgress&&hiddenProgress>0?` · ${hiddenProgress} progress lines hidden`:''}{logPath||(!isDesktop&&jobId)?' · full log saved with the results':''}</span>{latestProgress!==null&&running&&<strong>Progress: {latestProgress.toFixed(1)}%</strong>}</div>
           <div className="log-body" role="log" aria-live="off">{visibleLogs.length?visibleLogs.map((line,i)=><div key={i}>{line}</div>):<div className="log-empty">{clearedLogJob.current?.id===jobId?'View cleared. New messages will appear here.':'No matching messages.'}</div>}</div></section>}

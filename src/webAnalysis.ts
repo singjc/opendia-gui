@@ -55,7 +55,9 @@ export function browserRunBlocker(state:{
   return state.previewError || null;
 }
 
-export type LocalJob = {id:string;status:'preparing'|'running'|'completed'|'failed'|'cancelled';outputDir:string;logs:string[];logCount:number;exitCode:number|null;resultAvailable:boolean};
+export type LocalJob = {id:string;status:'preparing'|'running'|'completed'|'failed'|'cancelled';outputDir:string;logs:string[];logCount:number;exitCode:number|null;resultAvailable:boolean;
+  /** Submit and end time (ms since 1970). Older workers do not send them. */
+  startedAt?:number|null;finishedAt?:number|null};
 
 /** Never send the bearer token to GitHub Pages, a remote website or a proxy host. */
 export function isWorkerOrigin(hostname:string,protocol:string):boolean {

@@ -1,6 +1,6 @@
 /** Localhost-only OpenDIA browser companion. Not a remote/multi-user compute service. */
 import {createServer} from 'node:http';
-import {homedir, availableParallelism} from 'node:os';
+import {homedir, availableParallelism, cpus, totalmem, freemem} from 'node:os';
 import {rm as removeDirectory} from 'node:fs/promises';
 import {randomBytes, randomUUID, timingSafeEqual, createHash} from 'node:crypto';
 import {createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, readdirSync, statSync, lstatSync, createWriteStream, rmSync, writeFileSync, renameSync, openSync, readSync, closeSync} from 'node:fs';
@@ -330,16 +330,28 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
     if(!registry.some(f=>f.kind==='raw' && f.suffix===suffix && f.handling===handling))
       throw wrong(`Worker format registry is missing Bruker ${suffix} (${handling}); check resources/formats.json in this checkout.`);
   }
+  // CPU use is the busy share of all cores since the previous request (the first request: since the worker started).
+  const cpuTimes=()=>cpus().reduce((sum,{times:t})=>({busy:sum.busy+t.user+t.nice+t.sys+t.irq,total:sum.total+t.user+t.nice+t.sys+t.irq+t.idle}),{busy:0,total:0});
+  let cpuSample=cpuTimes();
+  function systemUsage(){
+    const now=cpuTimes(),busy=now.busy-cpuSample.busy,total=now.total-cpuSample.total;
+    if(total>0)cpuSample=now;
+    const memoryTotal=totalmem();
+    return {cpuPercent:total>0?Math.min(100,Math.max(0,100*busy/total)):null,cpuCount:availableParallelism(),memoryTotal,memoryUsed:memoryTotal-freemem()};
+  }
   let dialogActive=false;
   let current=null;
   let base='';
   const authBytes=Buffer.from(sessionToken);
   // A session cookie is issued only by the app's own loopback HTML response.
   // Preserve the explicit header for existing native clients and test tooling.
+  // Cookies do not depend on the port: one cookie name per browser-visible port, so that two workers (or a local
+  // worker and an SSH tunnel) on 127.0.0.1 do not replace each other's session. The Host header is checked first.
+  const sessionCookie=req=>`opendia_session_${String(req.headers.host).split(':').at(-1)}`;
   function authorized(req){
     const header=req.headers['x-opendia-session'];
     const cookie=typeof req.headers.cookie==='string'
-      ? req.headers.cookie.match(/(?:^|;\s*)opendia_session=([a-f0-9]{48})(?:;|$)/)?.[1]
+      ? req.headers.cookie.match(new RegExp(`(?:^|;\\s*)${sessionCookie(req)}=([a-f0-9]{48})(?:;|$)`))?.[1]
       : undefined;
     return [header,cookie].some(given=>{
       if(typeof given!=='string')return false;
@@ -681,7 +693,7 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
     for await(const chunk of req){total+=chunk.length;if(total>limit)throw wrong(`Request exceeds ${Math.round(limit/1024)} KiB.`,413);pieces.push(chunk);}
     try{return JSON.parse(Buffer.concat(pieces).toString('utf8'));}catch{throw wrong('Invalid JSON.');}
   }
-  function jobSnapshot(){if(!current)return null;const {id,status,outputDir,logs,logCount,exitCode,resultFile}=current;return {id,status,outputDir,logs:logs.slice(-800),logCount,exitCode,resultAvailable:!!resultFile};}
+  function jobSnapshot(){if(!current)return null;const {id,status,outputDir,logs,logCount,exitCode,resultFile,startedAt,finishedAt}=current;return {id,status,outputDir,logs:logs.slice(-800),logCount,exitCode,resultAvailable:!!resultFile,startedAt:startedAt??null,finishedAt:finishedAt??null};}
   function append(job,prefix,chunk){
     // ponytail: bounded in-memory log; full output remains at outputDir/opendia.log.
     const text=String(chunk).slice(0,32768);
@@ -838,7 +850,7 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
     catch(error) { throw wrong(error instanceof Error ? error.message : 'Invalid analysis arguments.'); }
     if(args.length>192)throw wrong('Too many command arguments for the local worker.');
     mkdirSync(outputDir,{mode:0o700});
-    const job={id,status:'preparing',outputDir,logs:[],logCount:0,exitCode:null,resultFile:null,child:null,logStream:createWriteStream(join(outputDir,'opendia.log'),{flags:'a',mode:0o600}),cancelled:false};
+    const job={id,status:'preparing',startedAt:Date.now(),finishedAt:null,outputDir,logs:[],logCount:0,exitCode:null,resultFile:null,child:null,logStream:createWriteStream(join(outputDir,'opendia.log'),{flags:'a',mode:0o600}),cancelled:false};
     current=job;recordJob(job);
     const child=spawn(exe,args,{shell:false,cwd:outputDir,stdio:['ignore','pipe','pipe'],detached:process.platform!=='win32',env:engineProcessEnv()});
     job.child=child;job.status='running';recordJob(job);
@@ -846,7 +858,7 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
     child.stderr.on('data',chunk=>append(job,'stderr',chunk));
     child.on('error',err=>{job.status='failed';append(job,'worker',err.message);});
     child.on('close',(code,signal)=>{
-      job.exitCode=code;
+      job.exitCode=code;job.finishedAt=Date.now();
       job.status=job.cancelled?'cancelled':code===0?'completed':'failed';
       append(job,'worker',`Process exited with code ${code}, signal ${signal??'none'}`);
       if(job.status==='completed'){
@@ -868,22 +880,27 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
   }
   const server=createServer(async(req,res)=>{
     try{
-      if(req.headers.host!==`127.0.0.1:${base.split(':').at(-1)}`)throw wrong('Unexpected Host header.',403);
+      // Any port of 127.0.0.1: an SSH tunnel (ssh -L 9000:127.0.0.1:8765) can use another local port. Other host
+      // names stay rejected (DNS rebinding), and same-origin checks use the origin that the browser sees.
+      const host=req.headers.host;
+      if(typeof host!=='string'||!/^127\.0\.0\.1:\d{1,5}$/.test(host))throw wrong('Unexpected Host header.',403);
+      const origin=`http://${host}`;
       const url=new URL(req.url||'/',base), pathname=url.pathname;
       if(req.method!=='GET'&&req.method!=='HEAD'&&req.method!=='POST')throw wrong('Method not allowed.',405);
       // Keep localhost browser authority local, including when invoked by another site.
       if(req.headers['sec-fetch-site']==='cross-site')throw wrong('Cross-site requests are not permitted.',403);
       if(pathname.startsWith('/api/local/')){
-        if(req.headers.origin && req.headers.origin!==base)throw wrong('Unexpected Origin header.',403);
+        if(req.headers.origin && req.headers.origin!==origin)throw wrong('Unexpected Origin header.',403);
         if(pathname==='/api/local/health'&&req.method==='GET')return json(res,200,{service:'OpenDIA localhost worker',connected:false});
         if(!authorized(req))throw wrong('Worker session token is missing or incorrect.',401);
         if(req.method==='GET'&&pathname==='/api/local/status')return json(res,200,{connected:true,mode:'localhost-only',engine:exe,engineInstalled:Boolean(exe),engineVersion:installedEngineVersion(exe),enginePlatform:enginePlatform(),engineInstall,dataRoot:data,outputRoot:outputs,cpuCount:availableParallelism(),scienceAvailable,rawAvailable,protocolVersion:LOCAL_WORKER_PROTOCOL});
+        if(req.method==='GET'&&pathname==='/api/local/system')return json(res,200,systemUsage());
         if(req.method==='GET'&&pathname==='/api/local/engine/latest'){
           try{const {version,release,name,size,platform}=await latestEngine({fetchImpl:releaseFetch});return json(res,200,{version,release,name,size,platform});}
           catch(error){throw wrong(String(error?.message||error).slice(0,400),502);}
         }
         if(req.method==='POST'&&pathname==='/api/local/engine/install'){
-          if(req.headers.origin!==base)throw wrong('Expected same-origin browser request.',403);
+          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
           return json(res,202,startEngineInstall());
         }
         if(req.method==='GET'&&pathname==='/api/local/help')return json(res,200,{text:await engineHelp(url.searchParams.get('detailed')==='1')});
@@ -891,7 +908,7 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
           return json(res,200,{taxa:await uniprotCall('taxonomy_search',{query:String(url.searchParams.get('q')||'').slice(0,80)})});
         if(req.method==='GET'&&pathname==='/api/local/fasta/download')return json(res,200,{download:fastaDownload,defaultFolder:fastaFolder});
         if(req.method==='POST'&&pathname.startsWith('/api/local/fasta/')){
-          if(req.headers.origin!==base)throw wrong('Expected same-origin browser request.',403);
+          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
           if(pathname==='/api/local/fasta/counts')return json(res,200,await uniprotCall('fasta_counts',{options:checkedFastaOptions((await readJson(req)).options)}));
           if(pathname==='/api/local/fasta/download')return json(res,202,startFastaDownload(await readJson(req)));
           if(pathname==='/api/local/fasta/cancel')return json(res,200,cancelFastaDownload());
@@ -899,20 +916,20 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
         if(req.method==='GET'&&pathname==='/api/local/fs/entries')return json(res,200,browseEntries(url.searchParams.get('kind'),url.searchParams.get('path')));
         if(req.method==='GET'&&pathname==='/api/local/output/dirs')return json(res,200,{directories:outputFolders()});
         if(req.method==='POST'&&pathname==='/api/local/raw/preview'){
-          if(req.headers.origin!==base)throw wrong('Expected same-origin browser request.',403);
+          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
           return json(res,200,{ok:true,result:await rawPreview(await readJson(req))});
         }
         if(req.method==='POST'&&pathname==='/api/local/dialog'){
-          if(req.headers.origin!==base)throw wrong('Expected same-origin browser request.',403);
+          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
           const {kind}=await readJson(req);return json(res,200,await nativeDialog(kind));
         }
         if(req.method==='POST'&&pathname==='/api/local/inputs/validate'){
-          if(req.headers.origin!==base)throw wrong('Expected same-origin browser request.',403);
+          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
           const {rawFiles,reference}=await readJson(req);
           return json(res,200,validateSavedInputs(rawFiles,reference));
         }
         if(req.method==='POST'&&pathname==='/api/local/manifest'){
-          if(req.headers.origin!==base)throw wrong('Expected same-origin browser request.',403);
+          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
           const {name,content}=await readJson(req);return json(res,200,{files:manifestFiles(name,content)});
         }
         if(req.method==='GET'&&pathname==='/api/local/assistant/models'){
@@ -920,16 +937,16 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
           return json(res,200,{models:(reply.models||[]).map(m=>m.name).filter(n=>typeof n==='string').slice(0,100)});
         }
         if(req.method==='POST'&&pathname==='/api/local/assistant/pull'){
-          if(req.headers.origin!==base)throw wrong('Expected same-origin browser request.',403);
+          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
           const {model}=await readJson(req);await ollama('pull',{model:checkedModel(model),stream:false},60*60*1000);
           return json(res,200,{ok:true});
         }
         if(req.method==='POST'&&pathname==='/api/local/assistant/chat'){
-          if(req.headers.origin!==base)throw wrong('Expected same-origin browser request.',403);
+          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
           return streamAssistant(res,checkedAgentRequest((await readJson(req,1024*1024)).request));
         }
         if(req.method==='POST'&&pathname==='/api/local/assistant/cloud-models'){
-          if(req.headers.origin!==base)throw wrong('Expected same-origin browser request.',403);
+          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
           const {provider,apiKey}=await readJson(req);
           if(!['openai','anthropic'].includes(provider)||typeof apiKey!=='string'||apiKey.length>512)throw wrong('Invalid model list request.');
           return json(res,200,{models:await assistantCall('cloud_models',{provider,apiKey})});
@@ -940,21 +957,21 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
         if(req.method==='GET'&&pathname==='/api/local/history')return json(res,200,{jobs:historyList()});
         if(req.method==='GET'&&pathname==='/api/local/history/log')return json(res,200,historyLog(url.searchParams.get('id')));
         if(req.method==='POST'&&pathname==='/api/local/history/forget'){
-          if(req.headers.origin!==base)throw wrong('Expected same-origin browser request.',403);
+          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
           return json(res,200,forgetHistory((await readJson(req)).id));
         }
         if(req.method==='POST'&&pathname==='/api/local/history/delete-files'){
-          if(req.headers.origin!==base)throw wrong('Expected same-origin browser request.',403);
+          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
           const {id,confirmation}=await readJson(req);
           return json(res,200,await deleteHistoryFiles(id,confirmation));
         }
         if(req.method==='POST'&&pathname==='/api/local/upload'){
-          if(req.headers.origin!==base)throw wrong('Expected same-origin browser request.',403);
+          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
           if(req.headers['content-type']!=='application/octet-stream')throw wrong('Expected streamed binary upload.');
           return json(res,201,await receiveUpload(req,url));
         }
         if(req.method==='POST'){
-          if(req.headers.origin!==base)throw wrong('Expected same-origin browser request.',403);
+          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
           if(pathname==='/api/local/directory/start')return json(res,201,startFolder(...((data)=>[data.name,data.expectedFiles])(await readJson(req))));
           if(pathname==='/api/local/directory/finish')return json(res,201,finishFolder((await readJson(req)).id));
           if(pathname==='/api/local/directory/file'){
@@ -966,7 +983,7 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
           if(pathname==='/api/local/job/cancel')return json(res,200,cancel());
         }
         if(req.method==='POST'&&pathname==='/api/local/science'){
-          if(req.headers.origin!==base)throw wrong('Expected same-origin browser request.',403);
+          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
           return json(res,200,{ok:true,result:await scienceRequest(await readJson(req))});
         }
         if(req.method==='GET'&&pathname==='/api/local/results/index'){
@@ -977,7 +994,7 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
           return json(res,200,{summary:indexedResultsSummary(index)});
         }
         if(req.method==='POST'&&pathname==='/api/local/results/page'){
-          if(req.headers.origin!==base)throw wrong('Expected same-origin browser request.',403);
+          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
           const {name,...query}=await readJson(req);
           if(!Number.isSafeInteger(query.offset)||query.offset<0||!Number.isInteger(query.limit)||query.limit<1||query.limit>200)throw wrong('Invalid Results page bounds.',400);
           const artifact=jobArtifacts().find(item=>item.kind==='results'&&item.name===name);
@@ -1016,7 +1033,7 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
         'Cross-Origin-Resource-Policy':'same-origin',
         // Browser automatically sends this private session cookie on same-origin API requests.
         // Do not remove auth/Origin/Host validation when removing the visible token field.
-        ...(pathname==='/' && req.method==='GET' ? {'Set-Cookie':`opendia_session=${sessionToken}; Path=/; HttpOnly; SameSite=Strict`} : {}),
+        ...(pathname==='/' && req.method==='GET' ? {'Set-Cookie':`${sessionCookie(req)}=${sessionToken}; Path=/; HttpOnly; SameSite=Strict`} : {}),
         'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'"
       });
       if(req.method==='HEAD')res.end();else createReadStream(file).pipe(res);

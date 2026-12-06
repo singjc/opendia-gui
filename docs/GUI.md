@@ -14,6 +14,42 @@ your computer, not by a website.
 A third, read-only variant (the "browser preview" published to GitHub Pages) can only open result
 tables you pick; it cannot run analyses.
 
+### Run OpenDIA on another computer (workstation or cluster)
+
+Use the web version on the remote computer, and open it through an SSH tunnel. The program listens
+only on `127.0.0.1` of the remote computer, so nobody else on the network can reach it.
+
+1. On the remote computer, in a checkout of this repository, start the web version in a session
+   that stays open when you log out (`tmux` or `screen`):
+
+   ```sh
+   npm ci
+   npm run web:local -- --port 8765 --data-root /path/to/data --output-root /path/to/results
+   ```
+
+2. On your own computer, open the tunnel and keep it open:
+
+   ```sh
+   ssh -N -L 8765:127.0.0.1:8765 user@workstation
+   ```
+
+3. Open `http://127.0.0.1:8765/` in your browser. Use `127.0.0.1`, not `localhost`. If port 8765 is
+   busy on your computer, use another local port (`-L 9000:127.0.0.1:8765`, then open
+   `http://127.0.0.1:9000/`).
+
+The analysis runs on the remote computer. Closing the browser or the tunnel does not stop it: open
+the tunnel again to see the log and the results. Pick files with the in-page file browser. **Browse…**
+opens a file dialog on the remote computer's screen, which a server usually does not have. The
+sidebar shows the CPU and memory use of the remote computer.
+
+On a cluster, run the web version on the compute node of your job, not on the login node. If you can
+log in to the node through the login node, tunnel through it:
+`ssh -N -J user@login -L 8765:127.0.0.1:8765 user@node042`. Ask your administrators if this is not
+permitted.
+
+The desktop app always runs OpenDIA on the computer where it is open. To use it remotely, you need a
+remote desktop (for example VNC or X2Go); the web version is easier.
+
 ## Analysis
 
 The page where an analysis is set up and started.
@@ -55,7 +91,10 @@ The page where an analysis is set up and started.
 5. **Command preview** shows the exact command that will run.
 
 **Run analysis** starts OpenDIA. The log shows its progress and can be searched, filtered, popped
-out and saved; the full log is also written to the results folder. **Save settings** and **Load
+out and saved; the full log is also written to the results folder. The log header shows how long
+the analysis has run since it was submitted: in seconds, then minutes (from 1 minute), hours (from
+1 hour) and days (from 1 day), for example `Running for 2 h 05 min`. When it stops, the header shows
+the total time (`Ran for …`). **Save settings** and **Load
 settings** store the form in a JSON file, **Clear** resets it. The **?** button lists every option
 of the installed OpenDIA, read from the program itself.
 
@@ -134,6 +173,12 @@ them with `opendia-gui --mcp --dir <results folder>`; the web version with
 ## Libraries
 
 Planned: building and inspecting spectral libraries on their own.
+
+## Computer use
+
+The sidebar shows the CPU and memory use of the computer that runs OpenDIA, updated every 3 seconds.
+With the web version this is the computer of the local program, which can be a remote workstation.
+The bars become amber from 75% and red from 90%.
 
 ## Guided tour
 

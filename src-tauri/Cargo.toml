@@ -27,3 +27,5 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 # Read OSW and OSWPQ locally, without a Python/DuckDB runtime.
 rusqlite = { version = "0.32", features = ["bundled"] }
 parquet = "56"
+# CPU and memory use for the sidebar.
+sysinfo = { version = "0.33", default-features = false, features = ["system"] }

@@ -8,6 +8,7 @@ mod numpress;
 mod ollama_setup;
 mod runner;
 mod scoring;
+mod system;
 mod traces;
 mod uniprot;
 
@@ -27,6 +28,7 @@ use scoring::{
     discover_scoring_workflows, query_scored_features, read_scored_fdr, read_workflow_scores,
 };
 use calibration::discover_calibration;
+use system::{system_usage, SystemState};
 use traces::{discover_saved_traces, read_linked_traces, read_peak_map, read_saved_traces};
 use uniprot::{
     uniprot_default_folder, uniprot_fasta_cancel, uniprot_fasta_counts, uniprot_fasta_download,
@@ -68,6 +70,7 @@ pub fn run() {
         .manage(AppState::default())
         .manage(AgentState::default())
         .manage(FastaDownloadState::default())
+        .manage(SystemState::default())
         .setup(|app| {
             use tauri::Manager;
             if let Ok(dir) = app.path().resource_dir() {
@@ -95,6 +98,7 @@ pub fn run() {
             read_peak_map,
             discover_saved_traces,
             discover_calibration,
+            system_usage,
             save_plot_file,
             assistant_agent_chat,
             assistant_agent_cancel,

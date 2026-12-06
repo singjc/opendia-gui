@@ -27,3 +27,5 @@ export type SavedInputsValidation={rawFiles:string[];reference:string;unavailabl
 export async function browserValidateSavedInputs(rawFiles:string[],reference:string):Promise<SavedInputsValidation>{
   return api<SavedInputsValidation>('/api/local/inputs/validate',{rawFiles,reference});
 }
+/** CPU and memory use of the worker's computer. Older workers do not have this endpoint (the call fails). */
+export async function browserSystemUsage():Promise<unknown>{return api<unknown>('/api/local/system');}

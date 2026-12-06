@@ -36,6 +36,13 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
   many.
 - Engine: built from OpenMS pull request #11053 (calibration Parquet reports) plus fragment ion names in
   the peak maps (branch `feat/opendia-xipm-annotation`) until they are merged.
+- Analysis: the log header shows how long the analysis has run since it was submitted, in seconds,
+  minutes, hours or days (`Running for 2 h 05 min`), and the total time when it stops.
+- Sidebar: CPU and memory use of the computer that runs OpenDIA (the desktop computer, or the computer
+  of the web version), updated every 3 seconds.
+- Web version: works through an SSH tunnel with any local port (`ssh -L 9000:127.0.0.1:8765`), so it can
+  run on a workstation or cluster node and be used from your own computer. See "Run OpenDIA on another
+  computer" in the GUI guide.
 - Results: target/decoy score plot with the 1 % FDR cutoff, all scored candidates, and the
   evidence of each identification (chromatograms, mobilograms, spectra, fragment evidence table,
   RT by ion mobility map).

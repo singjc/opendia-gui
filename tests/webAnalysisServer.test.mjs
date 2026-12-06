@@ -4,6 +4,7 @@ import {mkdtempSync,writeFileSync,mkdirSync,symlinkSync,chmodSync,readFileSync,r
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
+import {request as httpRequest} from 'node:http';
 import {createLocalWorker} from '../scripts/web-analysis-server.mjs';
 import {LOCAL_WORKER_PROTOCOL, checkWorkerProtocol, collectBrukerDirectory, collectDroppedBrukerDirectory} from '../src/webAnalysis.ts';
 
@@ -57,15 +58,34 @@ else {writeFileSync(out+'/run.results.tsv','filename\\tFullPeptideName\\tm_score
     const page=await fetch(url+'/');
     assert.equal(page.status,200);
     const cookieHeader=page.headers.get('set-cookie');
-    assert.match(cookieHeader,/^opendia_session=[0-9a-f]{48}; Path=\/; HttpOnly; SameSite=Strict$/);
+    // One cookie name per port: workers on other ports of 127.0.0.1 keep their own session.
+    assert.match(cookieHeader,new RegExp(`^opendia_session_${new URL(url).port}=[0-9a-f]{48}; Path=/; HttpOnly; SameSite=Strict$`));
     const cookie=cookieHeader.split(';')[0];
     const cookieRequest=(path,options={})=>fetch(url+path,{
       ...options,headers:{Cookie:cookie,Origin:url,...options.headers},
     });
     assert.equal((await cookieRequest('/api/local/status')).status,200);
+    const otherPort=cookie.replace(/^opendia_session_\d+/,'opendia_session_1');
+    assert.equal((await fetch(url+'/api/local/status',{headers:{Cookie:otherPort,Origin:url}})).status,401);
     assert.equal((await cookieRequest('/api/local/job',{method:'POST',
       headers:{'Content-Type':'application/json'},body:JSON.stringify({config:config(raw,reference)})})).status,202);
-    assert.equal((await terminal(url,token)).status,'completed');
+    const finished=await terminal(url,token);
+    assert.equal(finished.status,'completed');
+    assert.ok(Number.isFinite(finished.startedAt)&&finished.finishedAt>=finished.startedAt,'job submit and end time');
+    // An SSH tunnel can use another local port (ssh -L 9000:127.0.0.1:<port>). Other host names stay rejected.
+    const viaHost=(host,origin)=>new Promise((resolveRequest,reject)=>{
+      const port=new URL(url).port;
+      const req=httpRequest({host:'127.0.0.1',port,path:'/api/local/status',headers:{Host:host,Origin:origin,'X-OpenDIA-Session':token}},res=>{res.resume();resolveRequest(res.statusCode);});
+      req.on('error',reject);req.end();
+    });
+    assert.equal(await viaHost('127.0.0.1:9000','http://127.0.0.1:9000'),200);
+    assert.equal(await viaHost('127.0.0.1:9000',url),403);
+    assert.equal(await viaHost('evil.example:9000','http://evil.example:9000'),403);
+    assert.equal(await viaHost('localhost:9000','http://localhost:9000'),403);
+    const usage=(await request(url,token,'/api/local/system')).body;
+    assert.ok(usage.memoryTotal>0&&usage.memoryUsed<=usage.memoryTotal&&usage.cpuCount>0,'system memory and cores');
+    assert.ok(usage.cpuPercent===null||(usage.cpuPercent>=0&&usage.cpuPercent<=100),'system CPU use');
+    assert.equal((await fetch(url+'/api/local/system')).status,401);
     assert.equal((await cookieRequest('/api/local/status',{headers:{Origin:'https://evil.example'}})).status,403);
     assert.equal((await cookieRequest('/api/local/status',{headers:{'Sec-Fetch-Site':'cross-site'}})).status,403);
     assert.equal((await fetch(url+'/api/local/status')).status,401);

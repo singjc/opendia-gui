@@ -23,6 +23,15 @@ const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).ver
 const releaseRepository = JSON.parse(readFileSync(join(root, 'engine', 'engine.json'), 'utf8')).releaseRepository;
 
 if (!existsSync(join(dist, 'index.html'))) throw new Error(`${dist} has no index.html. Run "npm run build" first.`);
+// An old helper answers "Unknown science operation" for newer views (calibration, scores, traces): refuse it.
+if (science) {
+  const newest = dir => readdirSync(dir).reduce((latest, entry) => {
+    const path = join(dir, entry);
+    return Math.max(latest, statSync(path).isDirectory() ? newest(path) : entry.endsWith('.rs') ? statSync(path).mtimeMs : 0);
+  }, 0);
+  if (statSync(science).mtimeMs < newest(join(root, 'src-tauri', 'src')))
+    throw new Error(`${science} is older than the Rust source in src-tauri/src. Rebuild it, or leave it out with --science ''.`);
+}
 rmSync(out, {recursive: true, force: true});
 mkdirSync(out, {recursive: true});
 

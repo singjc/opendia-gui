@@ -1,17 +1,19 @@
 /** Shared, interactive, read-only XIC/XIM visualization. No quantification or rescoring. */
 import {useEffect,useId,useMemo,useRef,useState} from 'react';
-import type {PointerEvent} from 'react';
+import type {PointerEvent,ReactNode} from 'react';
 import {Activity,Eye,EyeOff,RotateCcw,ZoomIn,ZoomOut,ScanSearch,Download} from 'lucide-react';
 import {invoke,isTauri} from '@tauri-apps/api/core';
 import {save} from '@tauri-apps/plugin-dialog';
 import type {FeaturePeak} from './traceLink.ts';
 import {inspectNearest,nearestScreenPoint,restrictView} from './traceMath.ts';
 
-export type Trace={label:string;precursorId:string|null;transitionId:string|null;x:number[];y:number[]};
+export type Trace={label:string;precursorId:string|null;transitionId:string|null;x:number[];y:number[];note?:string};
 export type TraceResponse={traces:Trace[];matchedRows:number;skippedRows:number;kind:string};
 export type LegendControls={keys:string[];hidden:string[];focused:string|null;hovered:string|null;toggle:(key:string)=>void;focus:(key:string)=>void;hover:(key:string|null)=>void};
 export function traceKeys(traces:Trace[]):string[]{return [...new Set(traces.map(t=>ionLabel(t.label)))];}
-export const traceColor=(key:string,keys:string[])=>COLORS[Math.max(0,keys.indexOf(key))%COLORS.length];
+/** Spectrum peaks that match no target ion are grey. */
+export const OTHER_PEAKS='Other peaks';
+export const traceColor=(key:string,keys:string[])=>key===OTHER_PEAKS?'#b9c4d0':COLORS[Math.max(0,keys.indexOf(key))%COLORS.length];
 export function TraceLegend({traces,controls,counts:overrideCounts}:{traces:Trace[];controls:LegendControls;counts?:Record<string,number>}){
   const counts=new Map<string,number>();
   for(const trace of traces){const key=ionLabel(trace.label);counts.set(key,(counts.get(key)??0)+1);}
@@ -38,7 +40,10 @@ export type SharedTraceAxis={domain:TraceBounds;view:TraceBounds|null;onChange:(
 const clamp=(v:number,min:number,max:number)=>Math.max(min,Math.min(max,v));
 const coord=(value:number)=>Number.isFinite(value) ? Number(value.toPrecision(6)).toLocaleString(undefined,{maximumFractionDigits:6}) : '—';
 const intensity=(value:number)=>value>=1e5?value.toExponential(2):value<1?coord(value):Math.round(value).toLocaleString();
-export default function TracePlot({result,compact=false,legend,title,peak,sharedX,exportName,relativeIntensity=false,colorKeys,compactHover=false}:{result:TraceResponse;compact?:boolean;legend?:LegendControls;title?:string;peak?:FeaturePeak|null;sharedX?:SharedTraceAxis;exportName?:string;relativeIntensity?:boolean;colorKeys?:string[];compactHover?:boolean}){
+export default function TracePlot({result,compact=false,legend,title,peak,sharedX,exportName,relativeIntensity=false,colorKeys,compactHover=false,onPick,marker=null,peakLabels=false,actions}:{result:TraceResponse;compact?:boolean;legend?:LegendControls;title?:string;peak?:FeaturePeak|null;sharedX?:SharedTraceAxis;exportName?:string;relativeIntensity?:boolean;colorKeys?:string[];compactHover?:boolean;
+  /** Click without dragging: report the x value (Raw data: choose the scan time). */ onPick?:(x:number)=>void;marker?:number|null;
+  /** kind 'spectrum': label each matched peak with its name and m/z. */ peakLabels?:boolean;actions?:ReactNode}){
+  const sticks=result.kind==='spectrum';
   const traces=result.traces;
   const BOTTOM=compact?458:341;
   const HEIGHT=BOTTOM-TOP;
@@ -55,7 +60,7 @@ export default function TracePlot({result,compact=false,legend,title,peak,shared
   const [exportError,setExportError]=useState('');
   const [exportMessage,setExportMessage]=useState('');
   const [box,setBox]=useState<{a:number;b:number}|null>(null);
-  const drag=useRef<{start:number;bounds:Bounds;mode:'pan'|'box';origin:number}|null>(null);
+  const drag=useRef<{start:number;bounds:Bounds;mode:'pan'|'box';origin:number;moved?:boolean}|null>(null);
   const svg=useRef<SVGSVGElement|null>(null);
   const full=useMemo(()=>{
     let min=Infinity,max=-Infinity;
@@ -98,7 +103,7 @@ export default function TracePlot({result,compact=false,legend,title,peak,shared
     }
     return {index:t.index,points:pts.join(' ')};
   }),[visible,current.min,current.max,span,yMax]);
-  const pointMarkers=useMemo(()=>visible.filter(t=>highlighted===null||highlighted===ionLabel(t.label)).map(t=>{
+  const pointMarkers=useMemo(()=>sticks?[]:visible.filter(t=>highlighted===null||highlighted===ionLabel(t.label)).map(t=>{
     const indices:number[]=[];
     for(let i=0;i<t.x.length;i++)if(t.x[i]>=current.min&&t.x[i]<=current.max)indices.push(i);
     // Every real data point is represented when zoomed; avoid thousands of SVG circles at overview scale.
@@ -137,6 +142,7 @@ export default function TracePlot({result,compact=false,legend,title,peak,shared
       }
       const rect=svg.current?.getBoundingClientRect();
       if(!rect)return;
+      if(Math.abs(e.clientX-drag.current.start)>3)drag.current.moved=true;
       const delta=(e.clientX-drag.current.start)*900/rect.width/WIDTH;
       const bounds=drag.current.bounds;
       const distance=(bounds.max-bounds.min)*delta;
@@ -173,7 +179,7 @@ export default function TracePlot({result,compact=false,legend,title,peak,shared
       clone.setAttribute('width','1200');clone.setAttribute('height',String(Math.round(exportHeight*1200/900)));
       const svgNs='http://www.w3.org/2000/svg';
       const footer=document.createElementNS(svgNs,'g');
-      const heading=document.createElementNS(svgNs,'text');heading.setAttribute('x','78');heading.setAttribute('y',String(viewHeight+17));heading.setAttribute('font-size','16');heading.setAttribute('font-family','sans-serif');heading.setAttribute('font-weight','600');heading.setAttribute('fill','#34536f');heading.textContent=title??(result.kind==='xic'?'Extracted ion chromatograms':'Ion mobilograms');footer.append(heading);
+      const heading=document.createElementNS(svgNs,'text');heading.setAttribute('x','78');heading.setAttribute('y',String(viewHeight+17));heading.setAttribute('font-size','16');heading.setAttribute('font-family','sans-serif');heading.setAttribute('font-weight','600');heading.setAttribute('fill','#34536f');heading.textContent=title??(result.kind==='xic'?'Extracted ion chromatograms':sticks?'Spectrum':'Ion mobilograms');footer.append(heading);
       exportKeys.forEach((key,i)=>{
         const x=78+(i%4)*205,y=viewHeight+38+Math.floor(i/4)*24;
         const mark=document.createElementNS(svgNs,'circle');mark.setAttribute('cx',String(x));mark.setAttribute('cy',String(y-4));mark.setAttribute('r','5');mark.setAttribute('fill',traceColor(key,keys));footer.append(mark);
@@ -182,7 +188,7 @@ export default function TracePlot({result,compact=false,legend,title,peak,shared
       clone.append(footer);
       // SVG export must be self-contained; browser CSS does not accompany saved files.
       const style=document.createElementNS('http://www.w3.org/2000/svg','style');
-      style.textContent='.trace-axis-tick{font:18px sans-serif;fill:#4a647c}.trace-axis-label{font:600 19px sans-serif;fill:#385a76}';
+      style.textContent='.trace-axis-tick{font:18px sans-serif;fill:#4a647c}.trace-axis-label{font:600 19px sans-serif;fill:#385a76}.trace-peak-label{font-family:sans-serif}';
       clone.insertBefore(style,clone.firstChild);
       const data=new XMLSerializer().serializeToString(clone);
       const blob=new Blob([data],{type:'image/svg+xml;charset=utf-8'});
@@ -217,7 +223,17 @@ export default function TracePlot({result,compact=false,legend,title,peak,shared
     }catch(error){setExportError(String(error));}
   }
 
-  const axis=result.kind==='xic'?'Retention time (s)':'Ion mobility (1/K₀)';
+  const axis=result.kind==='xic'?'Retention time (s)':sticks?'m/z':'Ion mobility (1/K₀)';
+  const labels=useMemo(()=>{
+    if(!sticks||!peakLabels)return [];
+    // Highest peaks first. A label that would overlap another moves up, then is left out.
+    const peaks=visible.filter(t=>t.label!==OTHER_PEAKS&&(highlighted===null||highlighted===ionLabel(t.label))).flatMap(t=>t.x.map((x,i)=>({t,x,y:t.y[i]}))).filter(p=>p.x>=current.min&&p.x<=current.max).sort((a,b)=>b.y-a.y);
+    const placed:{x:number;y:number;w:number;text:string;color:string;lift:number}[]=[];
+    for(const p of peaks){const text=`${ionLabel(p.t.label)} ${p.x.toFixed(2)}`,w=text.length*8.6,x=px(p.x);
+      for(let lift=0;lift<3;lift++){const y=Math.max(TOP+12,py(p.y)-6-lift*19);
+        if(placed.some(q=>Math.abs(q.x-x)<(q.w+w)/2+3&&Math.abs(q.y-y)<17))continue;placed.push({x,y,w,text,color:traceColor(ionLabel(p.t.label),keys),lift});break;}}
+    return placed;
+  },[sticks,peakLabels,visible,highlighted,current.min,current.max,yMax]);
   const valueLabel=relativeIntensity?'Relative intensity (%)':'Intensity';
   const hoverLabel=observation?ionLabel(observation.trace.label):'Cursor position';
   const displayHoverLabel=compactHover&&hoverLabel.length>31?`${hoverLabel.slice(0,30)}…`:hoverLabel;
@@ -230,6 +246,7 @@ export default function TracePlot({result,compact=false,legend,title,peak,shared
         <button type="button" title="Save visible plot as SVG" aria-label="Save SVG" onClick={()=>void savePlot('svg')}><Download size={16}/> SVG</button>
         <button type="button" title="Save visible plot as PNG" aria-label="Save PNG" onClick={()=>void savePlot('png')}><Download size={16}/> PNG</button>
         <button type="button" title="Reset axes" aria-label="Reset axes" onClick={()=>updateView(null)}><RotateCcw size={16}/></button>
+        {actions}
       </div>
     </div>
     {traces.length>0?<>
@@ -239,7 +256,7 @@ export default function TracePlot({result,compact=false,legend,title,peak,shared
           if(drag.current?.mode==='box'){
             const end=eventX(e),low=Math.min(drag.current.origin,end),high=Math.max(drag.current.origin,end);
             if(high-low>span*0.005) updateView(restrictView({min:low,max:high},domain));
-          }
+          }else if(drag.current&&!drag.current.moved&&onPick)onPick(eventX(e));
           setBox(null);drag.current=null;if(svg.current?.hasPointerCapture(e.pointerId))svg.current.releasePointerCapture(e.pointerId);
         }}
         onPointerCancel={()=>{drag.current=null;setBox(null);}} onPointerMove={onPointerMove} onPointerLeave={()=>{if(!drag.current)setCursor(null);}}>
@@ -263,11 +280,14 @@ export default function TracePlot({result,compact=false,legend,title,peak,shared
             {peak.apex!==null&&<line x1={px(peak.apex)} x2={px(peak.apex)} y1={TOP} y2={BOTTOM} stroke="#246796" strokeWidth="1.7"/>}
             <title>{`Detected peak: ${peak.left}–${peak.right} ${result.kind==='xic'?'s':'1/K₀'}${peak.apex===null?'':` · top at ${peak.apex}`}`}</title>
           </g>}
-          {lines.map(line=><polyline key={line.index} fill="none" vectorEffect="non-scaling-stroke" stroke={traceColor(ionLabel(traces[line.index].label),keys)}
+          {sticks?visible.map(t=>t.x.map((x,i)=>x<current.min||x>current.max?null:<line key={`${t.index}-${i}`} x1={px(x)} x2={px(x)} y1={BOTTOM} y2={py(t.y[i])} stroke={traceColor(ionLabel(t.label),keys)}
+            strokeWidth={t.label===OTHER_PEAKS?1.2:highlighted===ionLabel(t.label)?3.6:2.2} opacity={highlighted!==null&&highlighted!==ionLabel(t.label)&&t.label!==OTHER_PEAKS?0.15:1}/>)):lines.map(line=><polyline key={line.index} fill="none" vectorEffect="non-scaling-stroke" stroke={traceColor(ionLabel(traces[line.index].label),keys)}
             strokeWidth={highlighted===ionLabel(traces[line.index].label)?2.6:1.55} opacity={highlighted!==null&&highlighted!==ionLabel(traces[line.index].label)?0.13:1} points={line.points}/>)}
           {pointMarkers.map(item=>item.indices.map(i=><circle key={`${item.index}-${i}`} cx={px(traces[item.index].x[i])} cy={py(traces[item.index].y[i])} r={highlighted===ionLabel(traces[item.index].label)?3:2.3} fill="white" stroke={traceColor(ionLabel(traces[item.index].label),keys)} strokeWidth="1.65" opacity={highlighted!==null&&highlighted!==ionLabel(traces[item.index].label)?0.1:0.9}/>))}
           {cursor&&cursor.px>=LEFT&&cursor.px<=RIGHT&&cursor.py>=TOP&&cursor.py<=BOTTOM&&<><line x1={cursor.px} x2={cursor.px} y1={TOP} y2={BOTTOM} stroke="#667e95" strokeDasharray="4 4"/><line x1={LEFT} x2={RIGHT} y1={cursor.py} y2={cursor.py} stroke="#667e95" strokeDasharray="4 4"/></>}
-          {observation&&<circle cx={px(observation.x)} cy={py(observation.y)} r="4.5" fill="white" stroke={traceColor(ionLabel(observation.trace.label),keys)} strokeWidth="2"/>}
+          {labels.map(l=><g key={`${l.text}-${l.x}`}>{l.lift>0&&<line x1={l.x} x2={l.x} y1={l.y+3} y2={l.y+6+l.lift*19} stroke={l.color} strokeDasharray="2 3"/>}<text x={l.x} y={l.y} textAnchor="middle" fontSize="15" fontWeight="650" fill={l.color} stroke="#fff" strokeWidth="4" paintOrder="stroke" className="trace-peak-label">{l.text}</text></g>)}
+          {marker!==null&&marker>=current.min&&marker<=current.max&&<g pointerEvents="none"><line x1={px(marker)} x2={px(marker)} y1={TOP} y2={BOTTOM} stroke="#176fa8" strokeWidth="1.6" strokeDasharray="6 4"/><text x={px(marker)+6} y={TOP+16} fontSize="15" fill="#176fa8">selected scan</text></g>}
+          {observation&&!sticks&&<circle cx={px(observation.x)} cy={py(observation.y)} r="4.5" fill="white" stroke={traceColor(ionLabel(observation.trace.label),keys)} strokeWidth="2"/>}
         </g>
         {box&&<rect className="trace-zoom-selection" x={px(Math.min(box.a,box.b))} y={TOP} width={Math.abs(px(box.b)-px(box.a))} height={HEIGHT} fill="#3a8ecd" fillOpacity="0.15" stroke="#247db6" strokeDasharray="6 4" pointerEvents="none"/>}
         {cursor&&!box&&cursor.px>=LEFT&&cursor.px<=RIGHT&&cursor.py>=TOP&&cursor.py<=BOTTOM&&<g className="trace-hover-box" transform={`translate(${clamp(cursor.px+15,LEFT,RIGHT-hoverWidth)},${clamp(cursor.py-hoverHeight-16,TOP,BOTTOM-hoverHeight-6)})`}>
@@ -275,11 +295,11 @@ export default function TracePlot({result,compact=false,legend,title,peak,shared
           <text x="9" y={compactHover?18:22} fontSize={compactHover?15:19} fontWeight="600" fill="#324b64">{compactHover?displayHoverLabel:hoverLabel.slice(0,43)}</text>
           <text x="9" y={compactHover?36:44} fontSize={compactHover?13:17} fill="#47627a">{axis}: {coord(observation?.x??cursor.x)}</text>
           <text x="9" y={compactHover?53:65} fontSize={compactHover?13:17} fill="#47627a">{valueLabel}: {relativeIntensity?`${coord(observation?.y??cursor.y)}%`:intensity(observation?.y??cursor.y)}</text>
-          <text x="9" y={compactHover?71:88} fontSize={compactHover?10:15} fill="#47627a">{observation?compactHover?`P: ${observation.trace.precursorId??'—'} · T: ${observation.trace.transitionId??'MS1'}`:`Precursor: ${observation.trace.precursorId??'—'} · Transition: ${observation.trace.transitionId??'MS1'}`:'No measured point within cursor tolerance'}</text>
+          <text x="9" y={compactHover?71:88} fontSize={compactHover?10:15} fill="#47627a">{observation?observation.trace.note??(compactHover?`P: ${observation.trace.precursorId??'—'} · T: ${observation.trace.transitionId??'MS1'}`:`Precursor: ${observation.trace.precursorId??'—'} · Transition: ${observation.trace.transitionId??'MS1'}`):'No measured point within cursor tolerance'}</text>
         </g>}
       </svg>
       {peak&&<p className="muted small">{(()=>{const v=(n:number)=>Number.isFinite(n)?n.toFixed(result.kind==='xic'?1:3):'—';const unit=result.kind==='xic'?' s':' 1/K₀';return `Detected peak: ${v(peak.left)}–${v(peak.right)}${unit}${peak.apex===null?'':` · top at ${v(peak.apex)}${unit}`}`;})()}</p>}
-      <div className="trace-range muted small">Showing {coord(current.min)}–{coord(current.max)} · Scroll to zoom · {boxMode?'Drag a box to zoom':'Drag to move'} · Click a line to highlight it · Use the eye icon to hide it</div>
+      <div className="trace-range muted small">Showing {coord(current.min)}–{coord(current.max)} · Scroll to zoom · {boxMode?'Drag a box to zoom':'Drag to move'} {onPick?' · Click to show the scan at that time':''} · Click a line to highlight it · Use the eye icon to hide it</div>
       {!legend&&<TraceLegend traces={traces} controls={ownLegend}/>}
       {exportError&&<p className="inline-error" role="alert">{exportError}</p>}
       {exportMessage&&<p className="muted small" role="status">{exportMessage}</p>}

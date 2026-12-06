@@ -20,14 +20,13 @@ test('plot-local nonpassive wheel zoom, measured MS1/MS2 maps and nearest real s
 });
 
 test('overview keeps group proxy for compatibility while presenting cycle interval and bounded distinct windows',()=>{
-  const native=readFileSync('native/raw-explorer/main.cpp','utf8');
+  const native=readFileSync('src-tauri/src/raw/mod.rs','utf8');
   const view=readFileSync('src/RawDataExplorer.tsx','utf8');
-  assert.match(native,/if \(groupHasMs2\)\+\+ms1Ms2Groups/);
-  assert.match(native,/std::set<std::pair<double,double>> distinctWindows/);
-  assert.match(native,/maxDistinctWindows=8192/);
-  assert.match(native,/else windowsExact=false/);
-  assert.match(native,/sampleMs2Count=std::min\(ms2,std::size_t\(320\)\)/);
-  assert.match(native,/"ms2MapPoints/);
+  assert.match(native,/if group_ms2 \{ groups \+= 1; \}/);
+  assert.match(native,/windows\.len\(\) < 8192/);
+  assert.match(native,/else \{ exact = false; \}/);
+  assert.match(native,/let n = ids\.len\(\)\.min\(320\)/);
+  assert.match(native,/"ms2MapPoints"/);
   assert.match(view,/Cycle time<\/span>/);
   assert.match(native,/ms1CycleIntervals/);
   assert.match(view,/DIA windows<\/span>/);

@@ -9,7 +9,7 @@ test('Analysis owns file selection; inspect opens Raw Data with same exact path'
   assert.match(app,/function inspectSelectedRaw\(path:string\)/);
   assert.match(app,/setWorkspace\('Chromatograms'\)/);
   assert.match(app,/aria-label={`Inspect \${basename}`}/);
-  assert.match(app,/rawFiles={config.rawFiles} inspectionRequest={rawInspection}/);
+  assert.match(app,/rawFiles={config.rawFiles} reference={config.reference} resultsReady=\{!!completedOutput\?\.outputDir\} inspectionRequest={rawInspection}/);
   assert.match(viewer,/rawFiles={rawFiles} inspectionRequest={inspectionRequest}/);
   assert.match(raw,/rawFiles\.includes\(inspectionRequest\.path\)/);
   assert.match(raw,/requestHandled\.current===inspectionRequest\.nonce/);
@@ -17,6 +17,6 @@ test('Analysis owns file selection; inspect opens Raw Data with same exact path'
   assert.match(raw,/if\(epoch===requestEpoch.current\)\{setSpectrum\(result\)/);
   assert.doesNotMatch(raw,/WorkerPathPicker|showPicker|Select an indexed \.mzML file for this preview/);
   assert.match(raw,/Choose Analysis input for raw inspection/);
-  assert.match(raw,/The preview only reads mzML files/);
+  assert.match(raw,/The preview reads mzML and Bruker .d files/);
   assert.match(raw,/isIndexedMzML\(path\)/);
 });

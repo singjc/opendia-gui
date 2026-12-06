@@ -10,6 +10,7 @@
 #[path = "../assistant_tools.rs"] mod assistant_tools;
 #[path = "../assistant_agent.rs"] mod assistant_agent;
 #[path = "../mcp.rs"] mod mcp;
+#[path = "../raw/mod.rs"] mod raw;
 
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
@@ -209,6 +210,7 @@ async fn async_main() {
         println!("{}", assistant_main().await);
         return;
     }
+    let raw_mode = std::env::args().nth(1).as_deref() == Some("--raw");
     if std::env::args().nth(1).as_deref() == Some("--uniprot") {
         println!("{}", uniprot_main().await);
         return;
@@ -220,7 +222,10 @@ async fn async_main() {
         if bytes.len() > 65_536 { return Err("Science request too large".into()); }
         let input: Value = serde_json::from_slice(&bytes).map_err(|_| "Invalid JSON".to_string())?;
         let command = input.get("command").and_then(Value::as_str).ok_or("Missing command")?;
-        execute(command, input.get("args").cloned().unwrap_or(Value::Null)).await
+        let args = input.get("args").cloned().unwrap_or(Value::Null);
+        // `--raw`: read-only raw data operations for the Raw data tab (blocking file reads).
+        if raw_mode { return raw::execute(command, &args); }
+        execute(command, args).await
     }.await;
     let response = match result { Ok(value) => json!({"ok":true,"result":value}), Err(error) => json!({"ok":false,"error":error}) };
     println!("{}", response);

@@ -4,7 +4,7 @@ import {homedir, hostname, availableParallelism, cpus, totalmem, freemem} from '
 import {rm as removeDirectory} from 'node:fs/promises';
 import {randomBytes, randomUUID, timingSafeEqual, createHash} from 'node:crypto';
 import {createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, readdirSync, statSync, lstatSync, createWriteStream, rmSync, writeFileSync, renameSync, openSync, readSync, closeSync} from 'node:fs';
-import {resolve, relative, isAbsolute, extname, join, dirname, sep} from 'node:path';
+import {resolve, relative, isAbsolute, extname, join, dirname, sep, basename} from 'node:path';
 import {spawn, execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {pipeline} from 'node:stream/promises';
@@ -50,7 +50,7 @@ function typedFields(raw){
 
 // resourceRoot holds dist/, resources/formats.json and scripts/stage-bruker-zip.py: the repository, or the folder that the
 // opendia-worker binary unpacks.
-export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=join(homedir(),'OpenDIA-results'),resourceRoot=sourceRoot,distRoot=join(resourceRoot,'dist'),port=8765,scienceExecutable,ollamaPort=11434,nativePicker=pickNativePaths,rawExplorerExecutable,sessionToken=randomBytes(24).toString('hex'),findInstalledEngine=findEngine,releaseFetch=fetch,engineInstallRoot,requireKey=false}={}){
+export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=join(homedir(),'OpenDIA-results'),resourceRoot=sourceRoot,distRoot=join(resourceRoot,'dist'),port=8765,scienceExecutable,ollamaPort=11434,nativePicker=pickNativePaths,sessionToken=randomBytes(24).toString('hex'),findInstalledEngine=findEngine,releaseFetch=fetch,engineInstallRoot,requireKey=false}={}){
   if(!Number.isInteger(port)||port<0||port>65535)throw wrong('Invalid port.');
   if(!Number.isInteger(ollamaPort)||ollamaPort<1||ollamaPort>65535)throw wrong('Invalid local Ollama port.');
   // dataRoot is only where the file browser opens; outputRoot is the default results
@@ -66,12 +66,9 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
   // Bundled read-only Rust functions; never accept the executable path from the browser.
   const scienceExe=resolve(scienceExecutable||join(resourceRoot,'src-tauri/target/release',process.platform==='win32'?'opendia-science.exe':'opendia-science'));
   const scienceAvailable=existsSync(scienceExe)&&statSync(scienceExe).isFile()&&!lstatSync(scienceExe).isSymbolicLink();
-  let rawExe='',rawAvailable=false;
-  function useEngine(path){
-    exe=path;
-    rawExe=resolve(rawExplorerExecutable||(exe?join(dirname(exe),process.platform==='win32'?'OpenDIARawExplorer.exe':'OpenDIARawExplorer'):''));
-    rawAvailable=Boolean(rawExplorerExecutable||exe)&&existsSync(rawExe)&&statSync(rawExe).isFile()&&!lstatSync(rawExe).isSymbolicLink();
-  }
+  // The Raw data tab reads files through the same helper.
+  const rawAvailable=scienceAvailable;
+  function useEngine(path){exe=path;}
   useEngine(exe);
   const engineProcessEnv=()=>({...process.env,...engineEnv(exe)});
   function requireEngine(){
@@ -98,7 +95,7 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
     })();
     return {started:true};
   }
-  let activeRaw=false,launchPending=false;
+  let launchPending=false;
   // UniProt FASTA downloads run in the Rust helper (`opendia-science --uniprot`), like the desktop app.
   const fastaFolder=join(homedir(),'OpenDIA-databases');
   let fastaDownload={state:'idle'},fastaChild=null;
@@ -685,45 +682,62 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
     if(format.suffix==='.d'?!info.isDirectory():!info.isFile())throw wrong(`Invalid ${kind} file/directory: ${file}`);
     return canonical;
   }
-  // Dedicated OpenMS read-only helper, independent of completed analysis jobs.
-  // Retain the existing worker cookie, origin and file-root controls.
-  async function rawPreview(payload){
-    if(!rawAvailable)throw wrong('OpenMS Raw Explorer is not built. Build native/raw-explorer and install OpenDIARawExplorer alongside OpenDIA.',503);
-    if(!payload||typeof payload!=='object'||Array.isArray(payload)||
-       typeof payload.path!=='string'||payload.path.length>2048||!isAbsolute(payload.path))
-      throw wrong('Select a worker-readable absolute .mzML or .mzML.gz path.');
-    const original=resolve(payload.path);
-    let canonical;
-    try{canonical=realpathSync(original);}catch{throw wrong('Raw file does not exist.',404);}
-    if(lstatSync(original).isSymbolicLink()||!statSync(canonical).isFile()||
-       !/\.mzml(?:\.gz)?$/i.test(canonical))throw wrong('Raw data preview supports .mzML and .mzML.gz files.',403);
-    const operation=payload.operation;
-    if(!['overview','spectrum','scheme'].includes(operation))throw wrong('Unknown raw-data operation.');
-    const args=[operation,canonical];
-    if(operation==='spectrum'){
-      if(!Number.isSafeInteger(payload.scanIndex)||payload.scanIndex<0)
-        throw wrong('Scan index must be a nonnegative integer.');
-      args.push(String(payload.scanIndex));
+  // Raw data tab: read-only `opendia-science --raw` operations, independent of completed analysis jobs.
+  // The browser names a run or library path; the worker checks it and never passes other input to the helper.
+  // Closing the browser request (Cancel, new peptide) stops the helper.
+  const RAW_COMMANDS=new Set(['runs','overview','spectrum','scheme','extract','scan_at','peptide','library_search','library_precursor']);
+  let rawRunning=0;
+  async function rawRequest(payload,res){
+    if(!rawAvailable)throw wrong('Reading raw data needs the OpenDIA helper program (opendia-science), which is missing from this installation.',503);
+    if(!payload||typeof payload!=='object'||Array.isArray(payload))throw wrong('Invalid raw-data request.');
+    // Older clients send {path,operation,scanIndex,before,after}.
+    const command=payload.command??payload.operation;
+    const args=payload.args&&typeof payload.args==='object'&&!Array.isArray(payload.args)?{...payload.args}:{path:payload.path,scanIndex:payload.scanIndex,before:payload.before,after:payload.after};
+    if(!RAW_COMMANDS.has(command))throw wrong('Unknown raw-data operation.');
+    // Results name each run by its file stem, or by the unpacked-copy key for .mzML.gz inputs.
+    if(command==='runs'){
+      if(!Array.isArray(args.paths)||args.paths.length>64)throw wrong('Choose at most 64 runs.');
+      return {runs:args.paths.map(path=>{
+        if(typeof path!=='string')return null;
+        if(/\.mzml\.gz$/i.test(path)){try{const real=realpathSync(path),st=statSync(real,{bigint:true});return createHash('sha256').update(`${real}\0${st.size}\0${st.mtimeNs}`).digest('hex');}catch{return null;}}
+        return basename(path).replace(/\.(mzml|d|raw|wiff|mzxml|sqmass)$/i,'');
+      })};
     }
-    if(operation==='scheme'){
-      if(!Number.isSafeInteger(payload.scanIndex)||payload.scanIndex<0||
-         !Number.isInteger(payload.before)||payload.before<0||payload.before>2||
-         !Number.isInteger(payload.after)||payload.after<0||payload.after>2)
-        throw wrong('Choose an exact scan index and at most two neighbouring groups each way.');
-      args.push(String(payload.scanIndex),String(payload.before),String(payload.after));
+    if((command==='spectrum'||command==='scheme')&&(!Number.isSafeInteger(args.scanIndex)||args.scanIndex<0))throw wrong('Scan index must be a nonnegative integer.');
+    if(command==='scheme'&&![args.before,args.after].every(n=>Number.isInteger(n)&&n>=0&&n<=2))throw wrong('Choose at most two neighbouring groups each way.');
+    if(command.startsWith('library_'))args.path=checkPath(String(args.path??''),'reference');
+    else if(command!=='peptide'){
+      if(typeof args.path!=='string'||args.path.length>2048)throw wrong('Choose a raw data file.');
+      let link;try{link=lstatSync(resolve(args.path)).isSymbolicLink();}catch{throw wrong(`Cannot find this raw file: ${args.path}`,404);}
+      if(link)throw wrong('Choose the raw file itself, not a link to it.',403);
+      let path=checkPath(args.path,'raw');
+      // Only the worker derives the unpacked copy; the browser may name the original input only.
+      if(path.toLowerCase().endsWith('.mzml.gz'))path=await prepareCompressedMzML(path,mzMLCache);
+      args.path=path;
     }
-    if(activeRaw)throw wrong('A raw-data read is already running. Retry after it completes.',429);
-    activeRaw=true;
+    const encoded=JSON.stringify({command,args});
+    if(encoded.length>65536)throw wrong('Raw-data request too large.',413);
+    if(rawRunning>=4)throw wrong('Four raw-data reads are already running. Retry when one finishes.',429);
+    rawRunning++;
     try{
-      // Only the worker derives the cached path; the browser may request the original input only.
-      if(canonical.toLowerCase().endsWith('.mzml.gz'))args[1]=await prepareCompressedMzML(canonical,mzMLCache);
-      const {stdout}=await execFileAsync(rawExe,args,{shell:false,windowsHide:true,timeout:120_000,maxBuffer:8*1024*1024,env:engineProcessEnv()});
-      return JSON.parse(stdout);
-    }catch(e){
-      if(e.code==='ERR_CHILD_PROCESS_STDIO_MAXBUFFER')throw wrong('Raw preview response exceeded 8 MiB.',413);
-      if(e.killed)throw wrong('Raw preview exceeded the 120-second deadline.',503);
-      throw wrong(`OpenMS raw preview failed: ${String(e.stderr||e.message).slice(0,260)}`,422);
-    }finally{activeRaw=false;}
+      const result=await new Promise((accept,reject)=>{
+        const child=spawn(scienceExe,['--raw'],{shell:false,windowsHide:true,stdio:['pipe','pipe','ignore']});
+        const pieces=[];let size=0,overflow=false,timedOut=false;
+        const timer=setTimeout(()=>{timedOut=true;child.kill('SIGKILL');},15*60*1000);
+        const stop=()=>{if(!res.writableEnded)child.kill('SIGKILL');};
+        res.once('close',stop);
+        child.stdout.on('data',chunk=>{size+=chunk.length;if(size>MAX_SCIENCE_JSON*2){overflow=true;child.kill('SIGKILL');}else pieces.push(chunk);});
+        child.on('error',reject);
+        child.on('close',code=>{clearTimeout(timer);res.off('close',stop);
+          if(timedOut)return reject(wrong('Reading the raw data took longer than 15 minutes.',504));
+          if(overflow)return reject(wrong('The raw-data answer is larger than 32 MB. Choose a smaller RT window.',413));
+          try{accept(JSON.parse(Buffer.concat(pieces).toString('utf8')));}catch{reject(wrong(code===0?'Malformed raw-data answer.':'The raw-data reader stopped.',502));}
+        });
+        child.stdin.end(encoded);
+      });
+      if(!result||result.ok!==true)throw wrong(String(result?.error||'Reading the raw data failed.').slice(0,400),422);
+      return result.result;
+    }finally{rawRunning--;}
   }
   async function readJson(req,limit=LIMIT){
     if(!(req.headers['content-type']||'').startsWith('application/json'))throw wrong('Expected JSON.');
@@ -957,9 +971,9 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
           return json(res,200,makeFolder(await readJson(req)));
         }
         if(req.method==='GET'&&pathname==='/api/local/output/dirs')return json(res,200,{directories:outputFolders()});
-        if(req.method==='POST'&&pathname==='/api/local/raw/preview'){
+        if(req.method==='POST'&&(pathname==='/api/local/raw/preview'||pathname==='/api/local/raw')){
           if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
-          return json(res,200,{ok:true,result:await rawPreview(await readJson(req))});
+          return json(res,200,{ok:true,result:await rawRequest(await readJson(req),res)});
         }
         if(req.method==='POST'&&pathname==='/api/local/dialog'){
           if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);

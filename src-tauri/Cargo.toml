@@ -29,3 +29,7 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 parquet = "56"
 # CPU and memory use for the sidebar.
 sysinfo = { version = "0.33", default-features = false, features = ["system"] }
+# Raw data tab: Bruker .d frames, mzML base64 arrays and fast byte search.
+timsrust = { version = "0.4.2", default-features = false, features = ["tdf"] }
+base64 = "0.22"
+memchr = "2"

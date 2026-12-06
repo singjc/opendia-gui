@@ -16,7 +16,6 @@ flowchart LR
   T -- "runs" --> E["OpenDIA engine (OpenMS C++)"]
   W -- "runs" --> E
   W -- "runs" --> B["opendia-science (same Rust readers)"]
-  W -- "runs" --> X["OpenDIARawExplorer (native/raw-explorer)"]
   E -- "writes" --> O[("results folder: precursors.tsv, matrices, qpx/*.parquet, *.xipm")]
   T -- "reads" --> O
   B -- "reads" --> O
@@ -49,6 +48,7 @@ Pure logic lives in `.ts` files so the tests can import it; `.tsx` files hold th
 | `src/runner.rs` | Runs OpenDIA (no shell): validates inputs, unpacks compressed ones, builds the arguments, streams the log; finds the bundled or installed engine and sets its .NET/Thermo environment; settings files and manifests |
 | `src/scoring.rs` | Score QC, FDR curve and the all-candidates table from OpenDIA's QPX feature Parquet (indexed once into SQLite); older OSW/OSWPQ files |
 | `src/calibration.rs` | Reads the calibration report of every run in a results folder (`discover_calibration`): the models from the `<run>.calibration.parquet` footer (or an older `<run>.calibration.json`) and a summary of the panel rows (anchor points, residual and ppm histograms), with peptide names from `precursors.tsv` |
+| `src/raw/` | Raw data page readers (`opendia-science --raw`): `mzml.rs` (mzML; the scan list is kept in `~/.opendia/raw-cache`), `tims.rs` (Bruker `.d` through timsrust, one scan per DIA window), `library.rs` (peptides and fragments from a PQP or OpenDIA `.parquet` library), `peptide.rs` (masses of typed peptides). `mod.rs` has the operations: run overview, one spectrum, acquisition scheme, peptide traces (`extract`) and the spectra and mobilograms at one time (`scan_at`) |
 | `src/traces.rs`, `src/numpress.rs` | Chromatograms, mobilograms and spectra from `*.xipm` peak maps and older `.xic`/`.xim` files |
 | `src/assistant_agent.rs` | The assistant: tool-calling loop for Ollama, OpenAI-compatible APIs and Claude; keeps the prompt inside a local model's context window, continues cut-off answers |
 | `src/assistant_tools.rs` | The assistant's read-only tools over one results folder (summary, counts, proteins, peptides, settings, log, calibration) and the bundled documentation |
@@ -83,7 +83,6 @@ assemblies), a private .NET runtime, `OpenDIA`/`OpenDIA.cmd` launchers and `inst
 
 | Folder | Contents |
 |---|---|
-| `native/raw-explorer/` | Small OpenMS C++ program that reads spectra for the Raw data page |
 | `resources/formats.json` | Input formats and how each is handled, shared by TypeScript and Rust |
 | `tests/` | Node tests (`npm test`); Rust tests sit next to the code (`cargo test`) |
 | `experiments/` | WebAssembly research: OpenMS extraction code compiled to WASM. Not used by the app |

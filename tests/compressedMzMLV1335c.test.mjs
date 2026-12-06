@@ -36,12 +36,13 @@ test('OS picker, read-only preview and analysis accept authorized .mzML.gz witho
   writeFileSync(engine,`#!/usr/bin/env node
 const fs=require('node:fs');const a=process.argv.slice(2);const raw=a[a.indexOf('-in')+1];if(!raw||!raw.endsWith('.mzML')||!fs.readFileSync(raw,'utf8').includes('indexedmzML'))process.exit(3);const output=a[a.indexOf('-out_dir')+1];fs.writeFileSync(output+'/one.results.tsv','filename\\tFullPeptideName\\tm_score\\nrun\\tPEPTIDE\\t0.001\\n');`);
   chmodSync(engine,0o755);
-  const helper=join(root,'OpenDIARawExplorer');
+  const helper=join(root,'opendia-science');
+  // The raw reader must receive the unpacked .mzML copy, never the .gz input.
   writeFileSync(helper,`#!/usr/bin/env node
-const fs=require('node:fs');const a=process.argv.slice(2);if(!a[1].endsWith('.mzML')||!fs.readFileSync(a[1],'utf8').includes('indexedmzML'))process.exit(5);process.stdout.write(JSON.stringify({totalSpectra:2,ms1Spectra:1,ms2Spectra:1,otherSpectra:0,rtStart:0,rtEnd:1,sampledMs1:1,mapPoints:[[0,500,100,0]]}));`);chmodSync(helper,0o755);
+const fs=require('node:fs');let input='';process.stdin.on('data',d=>input+=d).on('end',()=>{const {args}=JSON.parse(input);if(!args.path.endsWith('.mzML')||!fs.readFileSync(args.path,'utf8').includes('indexedmzML'))process.exit(5);process.stdout.write(JSON.stringify({ok:true,result:{totalSpectra:2,ms1Spectra:1,ms2Spectra:1,otherSpectra:0,rtStart:0,rtEnd:1,sampledMs1:1,mapPoints:[[0,500,100,0]]}}));});`);chmodSync(helper,0o755);
   let worker;
   try{
-    worker=await createLocalWorker({engine,dataRoot:data,outputRoot:out,distRoot:dist,port:0,rawExplorerExecutable:helper,nativePicker:async()=>[gz]});
+    worker=await createLocalWorker({engine,dataRoot:data,outputRoot:out,distRoot:dist,port:0,scienceExecutable:helper,nativePicker:async()=>[gz]});
     const session=(await fetch(worker.url+'/')).headers.get('set-cookie').split(';')[0];
     const req=(route,body,origin=worker.url)=>fetch(worker.url+route,{method:'POST',headers:{Cookie:session,Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(body)});
     const selected=await req('/api/local/dialog',{kind:'raw'});

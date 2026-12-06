@@ -7,7 +7,7 @@ import {
   Activity, ArrowRight, BookOpen, Bot, CheckCircle2, ChevronDown, CircleHelp,
   ClipboardCopy, Download, FileArchive, FilePlus2, Folder, FolderOpen, History,
   Library, LoaderCircle, Play, Plus, Settings2, Square, Terminal,
-  Trash2, TriangleAlert, X, ChartNoAxesCombined, Save, Search, FileText, Maximize2, Minimize2
+  Trash2, TriangleAlert, X, ChartNoAxesCombined, Save, Search, FileText, Maximize2, Minimize2, Server
 } from 'lucide-react';
 import { buildArgs, formatCommand, splitArgs, validateAdvanced, migrateConfig, referenceFlag, DEFAULT_CONFIG, type AnalysisConfig } from './command.ts';
 import { detectFormat } from './formats.ts';
@@ -15,6 +15,7 @@ import { parseHelp, filterHelp, helpDefaultArgument, type HelpSection } from './
 import WorkerPathPicker from './WorkerPathPicker.tsx';
 import {filterLogLines, progressPercent, nextRunTimes, elapsedLabel, NO_RUN_TIMES, type LogKind, type RunTimes} from './logs.ts';
 import SystemUsagePanel from './SystemUsagePanel.tsx';
+import ConnectWorkerDialog from './ConnectWorkerDialog.tsx';
 import ResultsExplorer from './ResultsExplorer.tsx';
 import ChromatogramViewer from './ChromatogramViewer.tsx';
 import AssistantWorkspace from './AssistantWorkspace.tsx';
@@ -174,6 +175,7 @@ export default function App() {
   const [showPreview,setShowPreview] = useState(false);
   const [showCommon,setShowCommon] = useState(false);
   const [showHelp,setShowHelp] = useState(false);
+  const [showConnect,setShowConnect] = useState(false);
   const [logPath,setLogPath] = useState('');
   const [logQuery,setLogQuery] = useState('');
   const [logKind,setLogKind] = useState<LogKind>('all');
@@ -675,12 +677,13 @@ export default function App() {
       <div className="sidebar-grow"/>
       <SystemUsagePanel source={isDesktop?'desktop':workerConnected?'worker':null}/>
       <button type="button" className="sidebar-note tour-getting-started" onClick={()=>{setTourTab(workspace);setTourMode('all');}}><BookOpen size={18}/><div><strong>Guided tour</strong><span>A quick walk through each tab.</span></div></button>
-      <div className="sidebar-bottom"><Chip>{isDesktop?'Desktop':workerConnected?'Local':'Preview'}</Chip><small>v0.1.0 preview</small></div>
+      <button type="button" className="sidebar-connect" title="Open OpenDIA that runs on a workstation or cluster, through an SSH tunnel" onClick={()=>setShowConnect(true)}><Server size={14}/> Use another computer</button>
+      <div className="sidebar-bottom"><span title={workerConnected&&workerInfo?.hostname?`OpenDIA runs on ${workerInfo.hostname}`:undefined}><Chip>{isDesktop?'Desktop':workerConnected?(workerInfo?.hostname||'Local'):'Preview'}</Chip></span><small>v0.1.0 preview</small></div>
     </aside>
 
     <main className="main">
       <header className="topbar"><div className="breadcrumb">OpenDIA <span>/</span> <strong>{workspace==='Chromatograms'?'Raw data':workspace}</strong></div><div className="topbar-right"><span className={`dot ${running?'pulse':''}`}/>{running?'Analysis running':isDesktop||workerConnected?'Connected':'Not connected'}<button type="button" className="button secondary small-btn tour-launch" onClick={()=>{setTourTab(workspace);setTourMode('tab');}}><BookOpen size={15}/> Tour this tab</button><button type="button" data-tour="analysis-help" className="icon-button" title="All OpenDIA settings" aria-label="All OpenDIA settings" onClick={()=>setShowHelp(true)}><CircleHelp size={18}/></button></div></header>
-      {!isDesktop && workspace==='Analysis' && !workerConnected && <div className="web-preview-banner" role="status"><strong>Not connected:</strong> start OpenDIA on this computer and open its address (usually http://127.0.0.1:8765/) to run analyses.</div>}
+      {!isDesktop && workspace==='Analysis' && !workerConnected && <div className="web-preview-banner" role="status"><strong>Not connected:</strong> start OpenDIA on this computer and open its address (usually http://127.0.0.1:8765/) to run analyses. <button type="button" className="text-button" onClick={()=>setShowConnect(true)}>Use another computer</button></div>}
       {workspace==='Analysis'?<div className="content">
         <div className="page-head" data-tour="analysis-profile"><div><p className="eyebrow">ANALYSIS WORKSPACE</p><h1>New analysis</h1><p>Add your DIA runs and a protein database or spectral library, then press Run.</p></div><div className="profile-actions"><button type="button" className="button secondary small-btn" disabled={running} onClick={()=>void loadProfile()}><FolderOpen size={15}/> Load settings</button>
           <button type="button" className="button secondary small-btn" onClick={()=>void saveProfile()}><Save size={15}/> Save settings</button>
@@ -851,6 +854,7 @@ export default function App() {
           <button type="button" className="button history-delete-confirm" disabled={historyBusy||deleteConfirmation!=='DELETE'} onClick={()=>void permanentlyDeleteHistoryRun()}><Trash2 size={16}/> {historyBusy?'Deleting…':'Permanently delete files'}</button></div>
       </section>
     </div>}
+    {showConnect&&<ConnectWorkerDialog desktop={isDesktop} current={!isDesktop&&workerConnected?(workerInfo?.hostname||'this computer'):null} onClose={()=>setShowConnect(false)}/>}
     {tourMode&&<GuidedTour key={`${tourMode}-${tourTab}`} steps={tourSteps} tab={workspace} onTabChange={setWorkspace} onClose={()=>setTourMode(null)}/>}
     {showHelp && <HelpBrowser executable={config.executable} onClose={()=>setShowHelp(false)} onInsert={argument=>{
       try{const next=[config.extraArgs.trim(),argument].filter(Boolean).join('\n');validateAdvanced(splitArgs(next));set('extraArgs',next);setNotice(`Added ${argument} to Advanced options.`);setError('');}

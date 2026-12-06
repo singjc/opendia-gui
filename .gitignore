@@ -14,3 +14,4 @@ src-tauri/engine-bundle/
 
 # Generated WebAssembly experiment artifacts (build locally, never stage)
 public/opendia-wasm-extraction/
+/build/

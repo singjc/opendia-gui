@@ -28,7 +28,7 @@ flowchart LR
 |---|---|
 | App shell, navigation, Analysis form, History | `App.tsx`, `main.tsx`, `styles.css` |
 | OpenDIA command line: options, validation, preview | `command.ts`, `formats.ts` (from `resources/formats.json`), `help.ts` |
-| Web version: worker calls, uploads, engine install | `webAnalysis.ts`, `webControl.ts`, `WorkerPathPicker.tsx`, `EngineInstall.tsx`, `browserPreview.ts` |
+| Web version: worker calls, uploads, engine install | `webAnalysis.ts`, `webControl.ts`, `WorkerPathPicker.tsx`, `EngineInstall.tsx`, `browserPreview.ts`, `ConnectWorkerDialog.tsx` and `remoteWorker.ts` (Use another computer) |
 | Protein database from UniProt | `FastaDownload.tsx`, `fastaDownload.ts` (Tauri commands on the desktop, the worker's `/api/local/fasta/*` in the browser) |
 | Results tables and plots | `ResultsExplorer.tsx`, `results.ts`, `matrix.ts`, `virtualPage.ts` |
 | Calibration plots | `CalibrationSection.tsx`, `calibration.ts` (report parser and model curves) |
@@ -65,6 +65,8 @@ Pure logic lives in `.ts` files so the tests can import it; `.tsx` files hold th
 |---|---|
 | `web-analysis-server.mjs` | The local worker: listens on 127.0.0.1 only, session cookie, file dialogs, runs OpenDIA, job history, result indexing, raw-data preview, the assistant (streamed from `opendia-science --assistant`) |
 | `start-web-analysis.mjs` | Command line of `npm run web:local` |
+| `opendia-worker.mjs`, `opendia-worker-lib.mjs` | `opendia-worker` (`npm run worker`): starts the local worker in the background for SSH tunnel use, with a key in the link (`requireKey`), one state file per computer and port in `~/.opendia/worker/`, `install-engine` |
+| `build-worker.mjs` | Builds `opendia-worker` as one Node single executable: esbuild bundle, the app files as embedded assets (unpacked once to `~/.opendia/worker/app/`), postject |
 | `engine-install.mjs` | Finds an installed engine; downloads, checks and installs the latest one from GitHub releases |
 | `worker-results-index.mjs` | Pages through large result tables with SQLite instead of loading them whole |
 | `native-file-dialog.mjs`, `prepare-compressed-mzml.mjs` | Native file dialogs (zenity, kdialog, osascript, PowerShell); unpacking `.mzML.gz` |

@@ -4,7 +4,7 @@
 export const LOCAL_WORKER_PROTOCOL = 34;
 /** Progress of downloading OpenDIA from the latest release (worker side: scripts/engine-install.mjs). */
 export type EngineInstallState = {state:'idle'|'working'|'done'|'failed'; phase?:'checking'|'downloading'|'unpacking'|'installing'; received?:number; total?:number; version?:string; folder?:string; message?:string};
-export type LocalWorkerStatus = {connected:boolean; mode:string; engine:string|null; engineInstalled?:boolean; engineVersion?:string|null; enginePlatform?:string|null; engineInstall?:EngineInstallState; dataRoot:string; outputRoot:string; cpuCount?:number; scienceAvailable?:boolean; protocolVersion:number};
+export type LocalWorkerStatus = {connected:boolean; mode:string; engine:string|null; engineInstalled?:boolean; engineVersion?:string|null; enginePlatform?:string|null; engineInstall?:EngineInstallState; dataRoot:string; outputRoot:string; cpuCount?:number; hostname?:string; scienceAvailable?:boolean; protocolVersion:number};
 export type LatestEngine = {version:string; release:string; name:string; size:number; platform:string};
 
 const megabytes = (bytes:number) => `${Math.round(bytes/1024/1024)} MB`;

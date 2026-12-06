@@ -10,7 +10,8 @@ import {Readable, Transform} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 
 const execFileAsync = promisify(execFile);
-const sourceRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+// The opendia-worker binary has no module URL; it sets OPENDIA_RELEASE_REPO instead.
+const sourceRoot = (() => { try { return resolve(dirname(fileURLToPath(import.meta.url)), '..'); } catch { return process.cwd(); } })();
 
 /** Release platform name of this computer, or null when no engine is built for it. */
 export function enginePlatform(platform = process.platform, arch = process.arch) {

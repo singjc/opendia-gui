@@ -1,0 +1,325 @@
+/**
+ * opendia-worker: runs the OpenDIA web version on this computer (a workstation or a cluster node), for use from
+ * another computer through an SSH tunnel. `start` runs it in the background; `run` keeps it in the foreground.
+ * The released binary embeds the app files (see build-worker.mjs); from a checkout they come from the repository.
+ */
+import {spawn} from 'node:child_process';
+import {randomBytes, createHash} from 'node:crypto';
+import {closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, chmodSync} from 'node:fs';
+import {createServer} from 'node:net';
+import {homedir, hostname, userInfo} from 'node:os';
+import {dirname, join, resolve} from 'node:path';
+import {createRequire} from 'node:module';
+import {fileURLToPath} from 'node:url';
+
+export const DEFAULT_PORT = 8765;
+const KEY = /^[0-9a-f]{48}$/;
+
+/* global __OPENDIA_VERSION__, __OPENDIA_RELEASE_REPO__ */
+export const WORKER_VERSION = typeof __OPENDIA_VERSION__ === 'string' ? __OPENDIA_VERSION__ : 'checkout';
+
+export const USAGE = `opendia-worker ${WORKER_VERSION}: run OpenDIA on this computer and use it from your own computer.
+
+Usage:
+  opendia-worker start [options]    Start OpenDIA in the background and show how to connect
+  opendia-worker run [options]      The same, but stay in the foreground (stop with Ctrl+C)
+  opendia-worker status             Show the running OpenDIA and its link again
+  opendia-worker stop [--port N]    Stop OpenDIA (running analyses stop too)
+  opendia-worker install-engine     Download and install the newest OpenDIA engine (needs internet)
+
+Options:
+  --port N           Port on this computer (default: the first free port from ${DEFAULT_PORT})
+  --data-root DIR    Where the file browser opens (default: your home folder)
+  --output-root DIR  Default results folder (default: ~/OpenDIA-results)
+  --engine FILE      Use this OpenDIA engine (default: the installed one)
+`;
+
+/** Command and options from the command line. Throws a message for the user on a mistake. */
+export function parseArgs(argv) {
+  const names = {'--port': 'port', '--data-root': 'dataRoot', '--output-root': 'outputRoot', '--engine': 'engine'};
+  const commands = new Set(['start', 'run', 'status', 'stop', 'install-engine', 'help']);
+  let command = 'start';
+  const options = {};
+  const args = [...argv];
+  if (args[0] === '--help' || args[0] === '-h') return {command: 'help', options};
+  if (args[0] && !args[0].startsWith('-')) {
+    command = args.shift();
+    if (!commands.has(command)) throw new Error(`Unknown command "${command}".`);
+  }
+  while (args.length) {
+    const name = args.shift();
+    if (name === '--help' || name === '-h') return {command: 'help', options};
+    if (!names[name]) throw new Error(`Unknown option "${name}".`);
+    const value = args.shift();
+    if (value === undefined || value.startsWith('--')) throw new Error(`${name} needs a value.`);
+    options[names[name]] = value;
+  }
+  if (options.port !== undefined) {
+    const port = Number(options.port);
+    if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('--port must be a number from 1024 to 65535.');
+    options.port = port;
+  }
+  return {command, options};
+}
+
+/** The batch job that runs this process, if any. On a compute node the tunnel goes through the login node. */
+export function schedulerJob(env = process.env) {
+  if (env.SLURM_JOB_ID) return {scheduler: 'Slurm', id: env.SLURM_JOB_ID};
+  if (env.PBS_JOBID) return {scheduler: 'PBS', id: env.PBS_JOBID};
+  if (env.LSB_JOBID) return {scheduler: 'LSF', id: env.LSB_JOBID};
+  if (env.JOB_ID && env.SGE_ROOT) return {scheduler: 'SGE', id: env.JOB_ID};
+  return null;
+}
+
+/** What the user does on their own computer to reach this worker. */
+export function connectInstructions({port, key, host, user, job = null, localPort = DEFAULT_PORT, logFile = ''}) {
+  const forward = `-L ${localPort}:127.0.0.1:${port}`;
+  const lines = [
+    `OpenDIA is running on ${host}, port ${port}.${logFile ? ` Log: ${logFile}` : ''}`,
+    '',
+    'To use it from your own computer:',
+    '  1. Open a terminal on your computer and run this command. Keep it open while you work:',
+  ];
+  if (job) {
+    lines.push(`       ssh -N ${forward} -J ${user}@<login address> ${user}@${host}`,
+      `     This computer is a compute node (${job.scheduler} job ${job.id}). Replace <login address> with the`,
+      '     address that you use to log in to the cluster. OpenDIA stops when the job ends.');
+  } else {
+    lines.push(`       ssh -N ${forward} ${user}@${host}`,
+      `     If you cannot reach ${host} directly, go through the computer that you log in to:`,
+      `       ssh -N ${forward} -J ${user}@<login address> ${user}@${host}`);
+  }
+  lines.push('  2. Open this link in your web browser:',
+    `       http://127.0.0.1:${localPort}/?key=${key}`,
+    `     If port ${localPort} is in use on your computer, use another number in both places.`,
+    '',
+    'Analyses keep running when you close the browser or the terminal.',
+    'Show this again: opendia-worker status    Stop OpenDIA: opendia-worker stop');
+  return lines.join('\n');
+}
+
+export function stateHome(env = process.env) {
+  return env.OPENDIA_WORKER_HOME ? resolve(env.OPENDIA_WORKER_HOME) : join(homedir(), '.opendia', 'worker');
+}
+// Home folders are often shared by all nodes of a cluster: one state file per computer and port.
+const stateFile = (home, host, port) => join(home, `${host}-${port}.json`);
+
+export function writeState(home, state) {
+  mkdirSync(home, {recursive: true, mode: 0o700});
+  const file = stateFile(home, state.host, state.port);
+  const partial = `${file}.partial`;
+  writeFileSync(partial, JSON.stringify(state, null, 2), {mode: 0o600});
+  renameSync(partial, file);
+  return file;
+}
+
+export function isAlive(pid) {
+  try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
+}
+
+/** Workers recorded in the state folder: the ones of this computer with `alive`, and the ones of other computers. */
+export function listStates(home, host = hostname(), alive = isAlive) {
+  if (!existsSync(home)) return [];
+  const states = [];
+  for (const name of readdirSync(home)) {
+    if (!name.endsWith('.json')) continue;
+    let state;
+    try { state = JSON.parse(readFileSync(join(home, name), 'utf8')); } catch { continue; }
+    if (typeof state?.port !== 'number' || typeof state.host !== 'string' || !KEY.test(String(state.key))) continue;
+    if (state.host !== host) { states.push({...state, here: false, alive: null}); continue; }
+    const running = Number.isInteger(state.pid) && alive(state.pid);
+    // A stopped worker of this computer: forget it.
+    if (!running) { rmSync(join(home, name), {force: true}); continue; }
+    states.push({...state, here: true, alive: true});
+  }
+  return states.sort((a, b) => a.port - b.port);
+}
+
+export function portIsFree(port) {
+  return new Promise(resolvePort => {
+    const probe = createServer();
+    probe.once('error', () => resolvePort(false));
+    probe.listen(port, '127.0.0.1', () => probe.close(() => resolvePort(true)));
+  });
+}
+
+/** First free port from `start`. On a shared login node other users may have taken 8765. */
+export async function freePort(start = DEFAULT_PORT, tries = 50, isFree = portIsFree) {
+  for (let port = start; port < start + tries; port += 1) if (await isFree(port)) return port;
+  throw new Error(`No free port from ${start} to ${start + tries - 1}. Choose one with --port.`);
+}
+
+const repoRoot = () => { try { return resolve(dirname(fileURLToPath(import.meta.url)), '..'); } catch { return process.cwd(); } };
+
+/**
+ * Folder with dist/, resources/ and scripts/ for the worker, and the science helper if there is one. The binary
+ * unpacks its embedded files once per content hash; a checkout uses the repository.
+ */
+export function appFiles(home = stateHome()) {
+  // eslint-disable-next-line no-undef
+  const load = typeof require === 'function' ? require : createRequire(import.meta.url);
+  let sea = null;
+  try { sea = load('node:sea'); } catch { sea = null; }
+  if (!sea?.isSea?.()) {
+    const root = repoRoot();
+    if (!existsSync(join(root, 'dist', 'index.html'))) throw new Error('The app is not built. Run "npm run build" in the OpenDIA GUI folder first.');
+    return {resourceRoot: root, scienceExecutable: undefined};
+  }
+  const manifest = JSON.parse(sea.getAsset('manifest.json', 'utf8'));
+  const root = join(home, 'app', `${WORKER_VERSION}-${manifest.hash.slice(0, 12)}`);
+  if (!existsSync(join(root, '.complete'))) {
+    const partial = `${root}.partial-${process.pid}`;
+    rmSync(partial, {recursive: true, force: true});
+    for (const file of manifest.files) {
+      const target = join(partial, file.name);
+      mkdirSync(dirname(target), {recursive: true});
+      writeFileSync(target, Buffer.from(sea.getAsset(file.name)));
+      if (file.executable) chmodSync(target, 0o755);
+    }
+    writeFileSync(join(partial, '.complete'), manifest.hash);
+    rmSync(root, {recursive: true, force: true});
+    renameSync(partial, root);
+  }
+  const science = join(root, 'bin', 'opendia-science');
+  return {resourceRoot: root, scienceExecutable: existsSync(science) ? science : undefined};
+}
+
+export function hashFiles(entries) {
+  const hash = createHash('sha256');
+  for (const {name, data} of entries) hash.update(name).update('\0').update(data).update('\0');
+  return hash.digest('hex');
+}
+
+function currentUser() { try { return process.env.USER || userInfo().username; } catch { return 'you'; } }
+
+const sleep = ms => new Promise(done => setTimeout(done, ms));
+
+async function healthy(port) {
+  try {
+    const reply = await fetch(`http://127.0.0.1:${port}/api/local/health`);
+    return reply.ok;
+  } catch { return false; }
+}
+
+function tail(file, lines = 20) {
+  try { return readFileSync(file, 'utf8').trim().split('\n').slice(-lines).join('\n'); } catch { return ''; }
+}
+
+/** Runs one command. `out` and `err` print a line; returns the exit code. */
+export async function main(argv, {env = process.env, out = console.log, err = console.error} = {}) {
+  let parsed;
+  try { parsed = parseArgs(argv); } catch (error) { err(`${error.message}\n\n${USAGE}`); return 2; }
+  const {command, options} = parsed;
+  if (typeof __OPENDIA_RELEASE_REPO__ === 'string' && !env.OPENDIA_RELEASE_REPO) env.OPENDIA_RELEASE_REPO = __OPENDIA_RELEASE_REPO__;
+  const home = stateHome(env), host = hostname(), user = currentUser(), job = schedulerJob(env);
+  const instructions = state => connectInstructions({port: state.port, key: state.key, host: state.host, user, job, logFile: state.log});
+
+  if (command === 'help') { out(USAGE); return 0; }
+
+  if (command === 'status') {
+    const states = listStates(home, host);
+    if (!states.length) { out('OpenDIA is not running. Start it with: opendia-worker start'); return 1; }
+    for (const state of states) {
+      if (state.here) out(`${instructions(state)}\n`);
+      else out(`OpenDIA was started on ${state.host}, port ${state.port}. Log in to ${state.host} to check or stop it.\n`);
+    }
+    return 0;
+  }
+
+  if (command === 'stop') {
+    const states = listStates(home, host).filter(state => state.here && (options.port === undefined || state.port === options.port));
+    if (!states.length) { out('OpenDIA is not running on this computer.'); return 1; }
+    if (states.length > 1) { err(`OpenDIA runs on ports ${states.map(s => s.port).join(', ')}. Choose one with --port.`); return 2; }
+    const [state] = states;
+    process.kill(state.pid, 'SIGTERM');
+    for (let i = 0; i < 100 && isAlive(state.pid); i += 1) await sleep(100);
+    if (isAlive(state.pid)) { err(`OpenDIA (process ${state.pid}) did not stop. Try again, or stop the process yourself.`); return 1; }
+    rmSync(stateFile(home, state.host, state.port), {force: true});
+    out(`Stopped OpenDIA on port ${state.port}.`);
+    return 0;
+  }
+
+  if (command === 'install-engine') {
+    const {findEngine, installedEngineVersion, latestEngine, installEngine} = await import('./engine-install.mjs');
+    try {
+      const installed = findEngine(env);
+      const latest = await latestEngine();
+      if (installed && installedEngineVersion(installed) === latest.version) { out(`OpenDIA ${latest.version} is already installed: ${installed}`); return 0; }
+      out(`Installing OpenDIA ${latest.version} (${Math.round((latest.size || 0) / 1e6)} MB)…`);
+      let shown = -1;
+      const {exe, pathMessage} = await installEngine(latest, {onProgress: ({phase, received = 0, total = 0}) => {
+        const percent = phase === 'downloading' && total ? Math.floor(received / total * 10) * 10 : -1;
+        if (percent !== shown && percent >= 0) { shown = percent; out(`  ${percent}%`); }
+      }});
+      out(`OpenDIA ${latest.version} is installed: ${exe}${pathMessage ? `\n${pathMessage}` : ''}`);
+      return 0;
+    } catch (error) {
+      err(`OpenDIA could not be installed: ${error.message}\nOn a cluster, compute nodes often have no internet. Run this command on a login node.`);
+      return 1;
+    }
+  }
+
+  // start and run
+  const existing = listStates(home, host).filter(state => state.here && (options.port === undefined || state.port === options.port));
+  if (existing.length) { out(`${instructions(existing[0])}\n(OpenDIA was already running.)`); return 0; }
+  let port = options.port;
+  if (port !== undefined && !(await portIsFree(port))) { err(`Port ${port} is in use on this computer. Choose another one with --port, or leave out --port.`); return 1; }
+  try { port ??= await freePort(); } catch (error) { err(error.message); return 1; }
+  mkdirSync(home, {recursive: true, mode: 0o700});
+
+  if (command === 'run') {
+    const {createLocalWorker} = await import('./web-analysis-server.mjs');
+    // The key reaches the child through the environment, which other users cannot read (unlike the command line).
+    const key = KEY.test(String(env.OPENDIA_WORKER_KEY)) ? env.OPENDIA_WORKER_KEY : randomBytes(24).toString('hex');
+    let worker;
+    try {
+      const files = appFiles(home);
+      worker = await createLocalWorker({...options, port, ...files, sessionToken: key, requireKey: true});
+    } catch (error) { err(`OpenDIA could not start: ${error.message}`); return 1; }
+    const state = {pid: process.pid, host, port, key, version: WORKER_VERSION, startedAt: Date.now(), log: env.OPENDIA_WORKER_LOG || ''};
+    const file = writeState(home, state);
+    out(instructions(state));
+    const {findEngine} = await import('./engine-install.mjs');
+    if (!options.engine && !findEngine(env)) out('\nThe OpenDIA engine is not installed yet. Install it with "opendia-worker install-engine", or with the button in the app.');
+    await new Promise(done => {
+      for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, done);
+    });
+    out('Stopping OpenDIA…');
+    rmSync(file, {force: true});
+    await worker.close().catch(error => err(`Stop failed: ${error.message}`));
+    return 0;
+  }
+
+  // start: the same command with `run` in a new session that outlives the terminal.
+  const key = randomBytes(24).toString('hex');
+  const log = join(home, `${host}-${port}.log`);
+  const fd = openSync(log, 'a', 0o600);
+  const args = [...process.execArgv, ...(isSeaBinary() ? [] : [process.argv[1]]), 'run', '--port', String(port)];
+  for (const [flag, name] of [['--data-root', 'dataRoot'], ['--output-root', 'outputRoot'], ['--engine', 'engine']]) if (options[name]) args.push(flag, resolve(options[name]));
+  const child = spawn(process.execPath, args, {detached: true, stdio: ['ignore', fd, fd], env: {...env, OPENDIA_WORKER_KEY: key, OPENDIA_WORKER_LOG: log}});
+  closeSync(fd);
+  let exited = false;
+  child.once('exit', () => { exited = true; });
+  child.unref();
+  for (let i = 0; i < 600 && !exited; i += 1) {
+    const state = listStates(home, host).find(s => s.here && s.port === port);
+    if (state && await healthy(port)) {
+      out(instructions(state));
+      const {findEngine} = await import('./engine-install.mjs');
+      if (!options.engine && !findEngine(env)) out('\nThe OpenDIA engine is not installed yet. Install it with "opendia-worker install-engine", or with the button in the app.');
+      return 0;
+    }
+    await sleep(100);
+  }
+  if (!exited) child.kill('SIGTERM');
+  err(`OpenDIA did not start. The last lines of ${log}:\n${tail(log)}`);
+  return 1;
+}
+
+function isSeaBinary() {
+  try {
+    // eslint-disable-next-line no-undef
+    const load = typeof require === 'function' ? require : createRequire(import.meta.url);
+    return Boolean(load('node:sea').isSea());
+  } catch { return false; }
+}

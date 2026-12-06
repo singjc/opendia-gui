@@ -43,6 +43,11 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 - Web version: works through an SSH tunnel with any local port (`ssh -L 9000:127.0.0.1:8765`), so it can
   run on a workstation or cluster node and be used from your own computer. See "Run OpenDIA on another
   computer" in the GUI guide.
+- `opendia-worker`: one executable (Linux, macOS) that installs the engine and runs the web version on
+  a workstation or cluster node, in the background, on the first free port. It shows the `ssh` command
+  and a link with a key; only that link gives access, so other users of a shared computer cannot use it.
+- **Use another computer** (sidebar, and the Pages version): paste the `opendia-worker` link or a port,
+  with an optional other local port. The sidebar shows the name of the computer that runs OpenDIA.
 - Results: target/decoy score plot with the 1 % FDR cutoff, all scored candidates, and the
   evidence of each identification (chromatograms, mobilograms, spectra, fragment evidence table,
   RT by ion mobility map).

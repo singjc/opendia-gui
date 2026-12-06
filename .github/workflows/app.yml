@@ -169,6 +169,15 @@ jobs:
           esac
           ls -la dist-app
 
+      - name: Build opendia-worker (Linux, macOS)
+        # One executable that runs the web version on a workstation or cluster (docs/GUI.md). It uses dist/ from
+        # the app build. No opendia-science: this runner's glibc is newer than the one of most clusters.
+        if: runner.os != 'Windows'
+        run: |
+          node scripts/build-worker.mjs --out build/worker --science ''
+          cp build/worker/opendia-worker-* dist-app/
+          ./dist-app/opendia-worker-* --help | head -1
+
       # ------------------------------------------------- the engine inside each package runs
       - name: Check the AppImage and .deb (Linux)
         if: runner.os == 'Linux'

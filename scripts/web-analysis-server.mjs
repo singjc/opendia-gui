@@ -1,6 +1,6 @@
 /** Localhost-only OpenDIA browser companion. Not a remote/multi-user compute service. */
 import {createServer} from 'node:http';
-import {homedir, availableParallelism, cpus, totalmem, freemem} from 'node:os';
+import {homedir, hostname, availableParallelism, cpus, totalmem, freemem} from 'node:os';
 import {rm as removeDirectory} from 'node:fs/promises';
 import {randomBytes, randomUUID, timingSafeEqual, createHash} from 'node:crypto';
 import {createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, readdirSync, statSync, lstatSync, createWriteStream, rmSync, writeFileSync, renameSync, openSync, readSync, closeSync} from 'node:fs';
@@ -48,7 +48,9 @@ function typedFields(raw){
   return raw;
 }
 
-export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=join(homedir(),'OpenDIA-results'),distRoot=join(sourceRoot,'dist'),port=8765,scienceExecutable,ollamaPort=11434,nativePicker=pickNativePaths,rawExplorerExecutable,sessionToken=randomBytes(24).toString('hex'),findInstalledEngine=findEngine,releaseFetch=fetch,engineInstallRoot}={}){
+// resourceRoot holds dist/, resources/formats.json and scripts/stage-bruker-zip.py: the repository, or the folder that the
+// opendia-worker binary unpacks.
+export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=join(homedir(),'OpenDIA-results'),resourceRoot=sourceRoot,distRoot=join(resourceRoot,'dist'),port=8765,scienceExecutable,ollamaPort=11434,nativePicker=pickNativePaths,rawExplorerExecutable,sessionToken=randomBytes(24).toString('hex'),findInstalledEngine=findEngine,releaseFetch=fetch,engineInstallRoot,requireKey=false}={}){
   if(!Number.isInteger(port)||port<0||port>65535)throw wrong('Invalid port.');
   if(!Number.isInteger(ollamaPort)||ollamaPort<1||ollamaPort>65535)throw wrong('Invalid local Ollama port.');
   // dataRoot is only where the file browser opens; outputRoot is the default results
@@ -62,7 +64,7 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
   const outputs=realpathSync(resolve(outputRoot));
   const dist=realpathSync(resolve(distRoot));
   // Bundled read-only Rust functions; never accept the executable path from the browser.
-  const scienceExe=resolve(scienceExecutable||join(sourceRoot,'src-tauri/target/release',process.platform==='win32'?'opendia-science.exe':'opendia-science'));
+  const scienceExe=resolve(scienceExecutable||join(resourceRoot,'src-tauri/target/release',process.platform==='win32'?'opendia-science.exe':'opendia-science'));
   const scienceAvailable=existsSync(scienceExe)&&statSync(scienceExe).isFile()&&!lstatSync(scienceExe).isSymbolicLink();
   let rawExe='',rawAvailable=false;
   function useEngine(path){
@@ -324,7 +326,7 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
     }
   }
 
-  const registry=JSON.parse(readFileSync(join(sourceRoot,'resources/formats.json'),'utf8')).formats;
+  const registry=JSON.parse(readFileSync(join(resourceRoot,'resources/formats.json'),'utf8')).formats;
   // Fail early if a stale format registry was deployed with this worker.
   for(const [suffix,handling] of [['.d','direct'],['.d.zip','unzip_d']]){
     if(!registry.some(f=>f.kind==='raw' && f.suffix===suffix && f.handling===handling))
@@ -557,7 +559,7 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
     // This is a localhost worker: Python 3 is required only when uploading .d.zip files.
     const python=process.env.OPENDIA_PYTHON||(process.platform==='win32'?'py':'python3');
     const args=[...(process.platform==='win32'&&!process.env.OPENDIA_PYTHON?['-3']:[]),
-      join(sourceRoot,'scripts/stage-bruker-zip.py'),archive,destination];
+      join(resourceRoot,'scripts/stage-bruker-zip.py'),archive,destination];
     try{await execFileAsync(python,args,{timeout:30*60*1000,maxBuffer:64*1024});}
     catch(error){
       const message=String(error.stderr||error.message||'ZIP extraction failed').trim().slice(0,300);
@@ -893,7 +895,7 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
         if(req.headers.origin && req.headers.origin!==origin)throw wrong('Unexpected Origin header.',403);
         if(pathname==='/api/local/health'&&req.method==='GET')return json(res,200,{service:'OpenDIA localhost worker',connected:false});
         if(!authorized(req))throw wrong('Worker session token is missing or incorrect.',401);
-        if(req.method==='GET'&&pathname==='/api/local/status')return json(res,200,{connected:true,mode:'localhost-only',engine:exe,engineInstalled:Boolean(exe),engineVersion:installedEngineVersion(exe),enginePlatform:enginePlatform(),engineInstall,dataRoot:data,outputRoot:outputs,cpuCount:availableParallelism(),scienceAvailable,rawAvailable,protocolVersion:LOCAL_WORKER_PROTOCOL});
+        if(req.method==='GET'&&pathname==='/api/local/status')return json(res,200,{connected:true,mode:'localhost-only',engine:exe,engineInstalled:Boolean(exe),engineVersion:installedEngineVersion(exe),enginePlatform:enginePlatform(),engineInstall,dataRoot:data,outputRoot:outputs,cpuCount:availableParallelism(),hostname:hostname(),scienceAvailable,rawAvailable,protocolVersion:LOCAL_WORKER_PROTOCOL});
         if(req.method==='GET'&&pathname==='/api/local/system')return json(res,200,systemUsage());
         if(req.method==='GET'&&pathname==='/api/local/engine/latest'){
           try{const {version,release,name,size,platform}=await latestEngine({fetchImpl:releaseFetch});return json(res,200,{version,release,name,size,platform});}
@@ -1023,6 +1025,20 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
       }
       if(req.method!=='GET'&&req.method!=='HEAD')throw wrong('Method not allowed.',405);
       // Never expose filesystem outside the built static distribution.
+      // With requireKey (a shared computer such as a cluster node), other users can reach 127.0.0.1 too. The first
+      // page load must carry the key that `opendia-worker` printed; it becomes the cookie and leaves the address bar.
+      if(requireKey&&pathname==='/'&&req.method==='GET'&&(url.searchParams.has('key')||!authorized(req))){
+        const given=Buffer.from(String(url.searchParams.get('key')||''));
+        const keyed=given.length===authBytes.length&&timingSafeEqual(given,authBytes);
+        if(keyed||authorized(req)){
+          res.writeHead(303,{'Location':'/','Cache-Control':'no-store','Referrer-Policy':'no-referrer',
+            ...(keyed?{'Set-Cookie':`${sessionCookie(req)}=${sessionToken}; Path=/; HttpOnly; SameSite=Strict`}:{})});
+          return res.end();
+        }
+        res.writeHead(401,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY',
+          'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'"});
+        return res.end('<!doctype html><meta charset="utf-8"><title>OpenDIA</title><body style="font:16px system-ui;max-width:40em;margin:4em auto;line-height:1.5"><h1>Open the full link</h1><p>This OpenDIA needs its key. Open the link that <code>opendia-worker</code> printed when it started (it ends with <code>?key=…</code>).</p><p>To see the link again, run <code>opendia-worker status</code> on the computer that runs OpenDIA.</p></body>');
+      }
       const relativeUrl=pathname==='/'?'index.html':decodeURIComponent(pathname).replace(/^\/+/, '');
       const file=resolve(dist,relativeUrl);
       if(!inside(dist,file) || !existsSync(file)||!statSync(file).isFile()||lstatSync(file).isSymbolicLink()||!inside(dist,realpathSync(file)))throw wrong('Not found.',404);
@@ -1033,7 +1049,7 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
         'Cross-Origin-Resource-Policy':'same-origin',
         // Browser automatically sends this private session cookie on same-origin API requests.
         // Do not remove auth/Origin/Host validation when removing the visible token field.
-        ...(pathname==='/' && req.method==='GET' ? {'Set-Cookie':`${sessionCookie(req)}=${sessionToken}; Path=/; HttpOnly; SameSite=Strict`} : {}),
+        ...(pathname==='/' && req.method==='GET' && !requireKey ? {'Set-Cookie':`${sessionCookie(req)}=${sessionToken}; Path=/; HttpOnly; SameSite=Strict`} : {}),
         'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'"
       });
       if(req.method==='HEAD')res.end();else createReadStream(file).pipe(res);

@@ -9,9 +9,23 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Added
 
+- `opendia-worker` (Linux, macOS) now contains the `opendia-science` helper: Raw data, the
+  calibration and score plots, chromatograms and spectra, **Download from UniProt** and the
+  Assistant work in the web version without a local build. On Linux the helper needs Ubuntu 24.04,
+  RHEL 10 or newer.
+
 ### Changed
 
+- The engine is built from the head of OpenMS `develop` (calibration Parquet sidecars, fragment
+  annotations in XIPM peak maps, faster QPX export).
+
 ### Fixed
+
+- Switching from a spectral library to a FASTA no longer blocks the run when **Decoys** was set to
+  generate new decoys: that choice only applies to spectral libraries and is now ignored for a FASTA.
+- Raw data: PQP libraries without an `ANNOTATION` column (and other optional columns) open; the
+  fragments are named from their type and number.
+- Raw data: the peptide search in a large PQP library takes under a second (it took minutes).
 
 ## [0.1.0-alpha.1] - 2026-12-07
 

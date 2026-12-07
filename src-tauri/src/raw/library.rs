@@ -6,18 +6,25 @@ use serde_json::{json, Value};
 
 fn label(kind: &str, ordinal: i64, charge: i64) -> String { format!("{kind}{ordinal}{}", "+".repeat(charge.max(1) as usize)) }
 
+/// `alias.NAME`, or NULL when this PQP has no such column (older or OpenDIA-written libraries).
+fn col(db: &Connection, table: &str, alias: &str, name: &str) -> String {
+    let found = db.prepare(&format!("SELECT 1 FROM pragma_table_info('{table}') WHERE name = ?1"))
+        .and_then(|mut st| st.exists([name])).unwrap_or(false);
+    if found { format!("{alias}.{name}") } else { "NULL".into() }
+}
+
 pub fn search(path: &str, query: &str, charge: Option<i64>, offset: usize, limit: usize) -> Result<Value, String> {
     let limit = limit.clamp(1, 200);
     let q = query.trim().to_lowercase();
     let rows = if path.to_lowercase().ends_with(".parquet") { parquet_rows(path, None, &q, charge, offset, limit + 1)? } else {
         let db = open(path)?;
-        let mut st = db.prepare(
-            "SELECT pr.ID, pe.MODIFIED_SEQUENCE, pr.CHARGE, pr.PRECURSOR_MZ, pr.LIBRARY_RT, pr.LIBRARY_DRIFT_TIME,
+        let mut st = db.prepare(&format!(
+            "SELECT pr.ID, pe.MODIFIED_SEQUENCE, pr.CHARGE, pr.PRECURSOR_MZ, pr.LIBRARY_RT, {},
                (SELECT group_concat(p.PROTEIN_ACCESSION, ';') FROM PEPTIDE_PROTEIN_MAPPING m JOIN PROTEIN p ON p.ID = m.PROTEIN_ID WHERE m.PEPTIDE_ID = pe.ID)
              FROM PRECURSOR pr JOIN PRECURSOR_PEPTIDE_MAPPING pm ON pm.PRECURSOR_ID = pr.ID JOIN PEPTIDE pe ON pe.ID = pm.PEPTIDE_ID
              WHERE pr.DECOY = 0 AND (?3 IS NULL OR pr.CHARGE = ?3) AND (?1 = '' OR lower(pe.MODIFIED_SEQUENCE) LIKE ?2 OR lower(pe.UNMODIFIED_SEQUENCE) LIKE ?2
                OR EXISTS (SELECT 1 FROM PEPTIDE_PROTEIN_MAPPING m JOIN PROTEIN p ON p.ID = m.PROTEIN_ID WHERE m.PEPTIDE_ID = pe.ID AND lower(p.PROTEIN_ACCESSION) LIKE ?2))
-             ORDER BY pe.UNMODIFIED_SEQUENCE, pr.CHARGE LIMIT ?4 OFFSET ?5").map_err(|e| e.to_string())?;
+             ORDER BY pe.UNMODIFIED_SEQUENCE, pr.CHARGE LIMIT ?4 OFFSET ?5", col(&db, "PRECURSOR", "pr", "LIBRARY_DRIFT_TIME"))).map_err(|e| e.to_string())?;
         let found = st.query_map(params![q, format!("%{q}%"), charge, (limit + 1) as i64, offset as i64], |r| Ok(json!({
             "precursorId": r.get::<_, i64>(0)?.to_string(), "sequence": r.get::<_, String>(1)?, "charge": r.get::<_, Option<i64>>(2)?,
             "precursorMz": r.get::<_, f64>(3)?, "libraryRt": r.get::<_, Option<f64>>(4)?, "libraryIm": r.get::<_, Option<f64>>(5)?,
@@ -37,14 +44,17 @@ pub fn precursor(path: &str, id: &str) -> Result<Value, String> {
     let db = open(path)?;
     let id: i64 = id.parse().map_err(|_| "Invalid precursor ID")?;
     let mut row = db.query_row(
-        "SELECT pe.MODIFIED_SEQUENCE, pr.CHARGE, pr.PRECURSOR_MZ, pr.LIBRARY_RT, pr.LIBRARY_DRIFT_TIME FROM PRECURSOR pr
+        &format!("SELECT pe.MODIFIED_SEQUENCE, pr.CHARGE, pr.PRECURSOR_MZ, pr.LIBRARY_RT, {} FROM PRECURSOR pr
          JOIN PRECURSOR_PEPTIDE_MAPPING pm ON pm.PRECURSOR_ID = pr.ID JOIN PEPTIDE pe ON pe.ID = pm.PEPTIDE_ID WHERE pr.ID = ?1",
+         col(&db, "PRECURSOR", "pr", "LIBRARY_DRIFT_TIME")),
         [id], |r| Ok(json!({"precursorId": id.to_string(), "sequence": r.get::<_, String>(0)?, "charge": r.get::<_, Option<i64>>(1)?,
             "precursorMz": r.get::<_, f64>(2)?, "libraryRt": r.get::<_, Option<f64>>(3)?, "libraryIm": r.get::<_, Option<f64>>(4)?})),
     ).map_err(|_| format!("Precursor {id} is not in the library"))?;
-    let mut st = db.prepare(
-        "SELECT t.TYPE, t.ORDINAL, t.CHARGE, t.PRODUCT_MZ, t.LIBRARY_INTENSITY, t.ANNOTATION FROM TRANSITION t
-         JOIN TRANSITION_PRECURSOR_MAPPING m ON m.TRANSITION_ID = t.ID WHERE m.PRECURSOR_ID = ?1 ORDER BY t.LIBRARY_INTENSITY DESC").map_err(|e| e.to_string())?;
+    let t = |name| col(&db, "TRANSITION", "t", name);
+    let mut st = db.prepare(&format!(
+        "SELECT {}, {}, {}, t.PRODUCT_MZ, t.LIBRARY_INTENSITY, {} FROM TRANSITION t
+         JOIN TRANSITION_PRECURSOR_MAPPING m ON m.TRANSITION_ID = t.ID WHERE m.PRECURSOR_ID = ?1 ORDER BY t.LIBRARY_INTENSITY DESC",
+        t("TYPE"), t("ORDINAL"), t("CHARGE"), t("ANNOTATION"))).map_err(|e| e.to_string())?;
     let frags = st.query_map([id], |r| {
         // The annotation's first part names neutral losses too (b4-18); else type, ordinal and charge.
         let annotation = r.get::<_, Option<String>>(5)?.and_then(|a| a.split('/').next().map(str::to_string)).filter(|a| !a.is_empty());
@@ -127,5 +137,30 @@ fn unique(row: &mut Value) {
         if names.iter().filter(|n| **n == names[i]).count() > 1 {
             f["label"] = json!(format!("{} {:.2}", names[i], f["mz"].as_f64().unwrap_or(0.0)));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn pqp_without_optional_columns() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("lib.pqp");
+        rusqlite::Connection::open(&path).unwrap().execute_batch(
+            "CREATE TABLE PRECURSOR (ID INT, CHARGE INT, PRECURSOR_MZ REAL, LIBRARY_RT REAL, DECOY INT);
+             CREATE TABLE PEPTIDE (ID INT, MODIFIED_SEQUENCE TEXT, UNMODIFIED_SEQUENCE TEXT);
+             CREATE TABLE PRECURSOR_PEPTIDE_MAPPING (PRECURSOR_ID INT, PEPTIDE_ID INT);
+             CREATE TABLE PROTEIN (ID INT, PROTEIN_ACCESSION TEXT);
+             CREATE TABLE PEPTIDE_PROTEIN_MAPPING (PEPTIDE_ID INT, PROTEIN_ID INT);
+             CREATE TABLE TRANSITION (ID INT, PRODUCT_MZ REAL, CHARGE INT, LIBRARY_INTENSITY REAL);
+             CREATE TABLE TRANSITION_PRECURSOR_MAPPING (TRANSITION_ID INT, PRECURSOR_ID INT);
+             INSERT INTO PRECURSOR VALUES (1, 2, 500.5, 30.0, 0); INSERT INTO PEPTIDE VALUES (1, 'PEPTIDEK', 'PEPTIDEK');
+             INSERT INTO PRECURSOR_PEPTIDE_MAPPING VALUES (1, 1); INSERT INTO TRANSITION VALUES (1, 600.3, 1, 100.0);
+             INSERT INTO TRANSITION_PRECURSOR_MAPPING VALUES (1, 1);").unwrap();
+        let path = path.to_str().unwrap();
+        assert_eq!(super::search(path, "pep", None, 0, 10).unwrap()["rows"][0]["precursorId"], "1");
+        let p = super::precursor(path, "1").unwrap();
+        assert_eq!(p["fragments"][0]["label"], "fragment");
+        assert_eq!(p["fragments"][0]["mz"], 600.3);
     }
 }

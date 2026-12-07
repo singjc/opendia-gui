@@ -52,6 +52,6 @@ test('raw data tab stays separate from scored Results and reports sampled peak-m
   const viewer=readFileSync('src/ChromatogramViewer.tsx','utf8');
   const reader=readFileSync('src-tauri/src/raw/mod.rs','utf8');
   assert.match(frontend,/a sample of \{overview\.sampledMs1/);
-  assert.match(viewer,/Previously extracted chromatograms/);
+  assert.doesNotMatch(viewer,/Previously extracted chromatograms|read_saved_traces/);
   assert.match(reader,/let n = ids\.len\(\)\.min\(320\)/);
 });

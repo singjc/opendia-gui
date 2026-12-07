@@ -94,7 +94,7 @@ function Controls({zoom,reset}:{zoom:(n:number)=>void;reset:()=>void}){
   </div>;
 }
 /** Two distinct scientific views: MS1 observed peaks, or MS2 isolation events at the midpoint of measured bounds. */
-export function RawPeakMap({points,events=[],rtStart,rtEnd,kind='ms1',showIsolation=false,selectedIsolation=null,onSelectScan,selectedScan}:{points:Point[];events?:Isolation[];rtStart:number;rtEnd:number;kind?:'ms1'|'ms2';showIsolation?:boolean;selectedIsolation?:{rt:number;low:number;high:number;scanIndex:number}|null;onSelectScan:(id:number)=>void;selectedScan?:number|null}){
+export function RawPeakMap({points,events=[],rtStart,rtEnd,kind='ms1',showIsolation=false,selectedIsolation=null,onSelectScan,selectedScan,target=null}:{points:Point[];target?:{mz:number;rt:number|null;label:string}|null;events?:Isolation[];rtStart:number;rtEnd:number;kind?:'ms1'|'ms2';showIsolation?:boolean;selectedIsolation?:{rt:number;low:number;high:number;scanIndex:number}|null;onSelectScan:(id:number)=>void;selectedScan?:number|null}){
   const ms2=kind==='ms2';
   const mzValues=points.map(p=>p[1]);
   if(ms2&&showIsolation)for(const [,lo,hi] of events)mzValues.push(lo,hi);
@@ -141,6 +141,11 @@ export function RawPeakMap({points,events=[],rtStart,rtEnd,kind='ms1',showIsolat
         {!ms2&&highlightWindow&&selectedIsolation&&selectedIsolation.high>=view.y0&&selectedIsolation.low<=view.y1&&selectedIsolation.rt>=view.x0&&selectedIsolation.rt<=view.x1&&<g pointerEvents="none" aria-label="Recorded selected isolation window on MS1 map">
           <line x1={x(selectedIsolation.rt)} x2={x(selectedIsolation.rt)} y1={margin.top} y2={margin.top+plotHeight} stroke="#c68124" strokeDasharray="5 5" strokeWidth="1.6"/>
           <rect x={x(selectedIsolation.rt)-10} y={y(Math.min(view.y1,selectedIsolation.high))} width="20" height={Math.max(1,y(Math.max(view.y0,selectedIsolation.low))-y(Math.min(view.y1,selectedIsolation.high)))} fill="#f3ac48" fillOpacity=".23" stroke="#b87519" strokeDasharray="4 3" strokeWidth="1.8"/>
+        </g>}
+        {!ms2&&target&&inRange(target.mz,view.y0,view.y1)&&<g pointerEvents="none" aria-label="Chosen peptide precursor">
+          <line x1={margin.left} x2={margin.left+plotWidth} y1={y(target.mz)} y2={y(target.mz)} stroke="#15803d" strokeDasharray="6 4" strokeWidth="1.4"/>
+          {target.rt!==null&&inRange(target.rt,view.x0,view.x1)&&<circle cx={x(target.rt)} cy={y(target.mz)} r="7" fill="none" stroke="#15803d" strokeWidth="2"/>}
+          <text x={margin.left+6} y={y(target.mz)-5} fontSize="12" fontWeight="700" fill="#15803d" stroke="#fff" strokeWidth="3" paintOrder="stroke">{target.label}</text>
         </g>}
       </svg>
     </svg>

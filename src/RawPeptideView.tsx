@@ -1,10 +1,11 @@
 /** Raw data tab: one peptide's precursor and fragment signal, read from the raw files (not from saved results). */
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {Download,Search,X} from 'lucide-react';
+import {ArrowRight,Download,Search,X} from 'lucide-react';
 import TracePlot,{TraceLegend,OTHER_PEAKS,type LegendControls,type Trace,type TraceBounds} from './TracePlot';
 import {indexWorkerResults,listWorkerTsvArtifacts,pageWorkerResults} from './webAnalysis';
 import type {ResultColumn,ResultData,ResultRow} from './results';
 import {rawCall} from './rawApi';
+import RawDataExplorer,{type RawInspectionRequest,type RawOverview} from './RawDataExplorer';
 
 type Ion={label:string;mz:number};
 type RunPeak={left:number;right:number;apex:number;q:number|null};
@@ -25,7 +26,7 @@ const isLibrary=(p:string)=>/\.(pqp|parquet)$/i.test(p);
 const span=(xs:number[][]):TraceBounds=>{let min=Infinity,max=-Infinity;for(const x of xs)for(const v of x){if(v<min)min=v;if(v>max)max=v;}return Number.isFinite(min)&&max>min?{min,max}:{min:0,max:1};};
 
 /** `results` holds the desktop app's loaded Results; the web version pages them from the worker. */
-export default function RawPeptideView({rawFiles,reference,resultsReady,results=null}:{rawFiles:string[];reference:string;resultsReady:boolean;results?:ResultData|null}){
+export default function RawPeptideView({rawFiles,reference,resultsReady,results=null,inspectionRequest=null,onConfigureInputs}:{rawFiles:string[];reference:string;resultsReady:boolean;results?:ResultData|null;inspectionRequest?:RawInspectionRequest|null;onConfigureInputs?:()=>void}){
   const files=useMemo(()=>rawFiles.filter(rawReadable),[rawFiles]);
   const [chosen,setChosen]=useState<string[]>([]);
   useEffect(()=>setChosen(old=>{const kept=old.filter(f=>files.includes(f));return kept.length?kept:files.slice(0,2);}),[files]);
@@ -80,6 +81,16 @@ export default function RawPeptideView({rawFiles,reference,resultsReady,results=
   useEffect(()=>{stopAll();setViews({});setRtView(null);setImView(null);setMzView(null);},[settingsKey]);
   useEffect(()=>{if(!pep)return;for(const f of shown)if(!views[f])void loadRun(f);},[settingsKey,shown.join('\n'),views]);
   useEffect(()=>()=>stopAll(),[]);
+  // Run overview of one run (shared with the single-run choice). Overviews are kept per file.
+  const [ovRun,setOvRun]=useState(''),[ovOpen,setOvOpen]=useState(true);
+  const [overviews,setOverviews]=useState<Record<string,{ov?:RawOverview;error?:string}>>({});
+  const ovFile=files.includes(ovRun)?ovRun:(shown[0]??files[0]??'');
+  useEffect(()=>{if(!ovFile||overviews[ovFile])return;setOverviews(o=>({...o,[ovFile]:{}}));
+    rawCall<RawOverview>('overview',{path:ovFile}).then(ov=>setOverviews(o=>({...o,[ovFile]:{ov}}))).catch(e=>setOverviews(o=>({...o,[ovFile]:{error:String(e)}})));},[ovFile,overviews]);
+  const handled=useRef<number|null>(null);
+  useEffect(()=>{const r=inspectionRequest;if(!r||handled.current===r.nonce||!files.includes(r.path))return;handled.current=r.nonce;
+    setChosen(c=>c.includes(r.path)?c:[...c,r.path]);setSingle(r.path);setMode('single');setOvRun(r.path);setOvOpen(true);},[inspectionRequest,files]);
+  const ovTarget=pep?{mz:pep.precursorMz,rt:pep.peaks[runOf(ovFile)]?.apex??pep.rtCentre,label:`${pep.sequence} ${pep.charge}+`}:null;
   useEffect(()=>{setHidden([]);setFocused(null);setOverlayIon(fragments[0]?.label??'');},[pep]);
 
   const busyRuns=shown.filter(f=>views[f]?.busy);
@@ -108,14 +119,24 @@ export default function RawPeptideView({rawFiles,reference,resultsReady,results=
     download(new Blob([lines.join('\n')+'\n'],{type:'text/tab-separated-values'}),`${exportBase}_traces.tsv`);
   }
 
-  if(!files.length)return null;
+  const ov=overviews[ovFile]?.ov;
+  if(!files.length)return <section className="work-card raw-pep" data-tour="raw-peptide"><h2>Raw data</h2>
+    <p className="muted small">{rawFiles.length?'None of the runs is in a format this page reads (mzML, Bruker .d, Thermo .raw). Convert them to mzML to look at them here.':'Add runs on the Analysis tab first.'}</p>
+    <button type="button" className="button secondary" disabled={!onConfigureInputs} onClick={onConfigureInputs}><ArrowRight size={15}/> {rawFiles.length?'Add or remove runs':'Add runs'}</button></section>;
   return <section className="work-card raw-pep" data-tour="raw-peptide">
-    <h2>Look at a peptide in your raw data</h2>
-    <p className="muted small">Pick a peptide and see its precursor and fragment signal in each run. Reads mzML and Bruker .d files.</p>
+    <h2>Look at your raw data</h2>
+    <p className="muted small">Check a run, then pick a peptide to see its precursor and fragment signal in each run. Reads mzML, Bruker .d and Thermo .raw files.</p>
     <div className="raw-pep-step"><span className="section-number">1</span><div><strong>Runs</strong>
       <div className="raw-pep-chips">{files.map(f=><button type="button" key={f} className={`raw-pep-chip ${chosen.includes(f)?'on':''}`} aria-pressed={chosen.includes(f)}
-        onClick={()=>setChosen(c=>c.includes(f)?c.filter(x=>x!==f):[...c,f])}>{chosen.includes(f)?'✓ ':''}{runLabel(f)}</button>)}</div>
-      {rawFiles.length>files.length&&<p className="muted small">{rawFiles.length-files.length} run(s) in another format are not shown. This view reads mzML and Bruker .d.</p>}</div></div>
+        onClick={()=>setChosen(c=>c.includes(f)?c.filter(x=>x!==f):[...c,f])}>{chosen.includes(f)?'✓ ':''}{runLabel(f)}</button>)}
+        <button type="button" className="button secondary small-btn" disabled={!onConfigureInputs} onClick={onConfigureInputs}><ArrowRight size={13}/> Add or remove runs</button></div>
+      {rawFiles.length>files.length&&<p className="muted small">{rawFiles.length-files.length} run(s) in another format are not shown. Convert them to mzML to look at them here.</p>}
+      <details className="raw-pep-overview" open={ovOpen} onToggle={e=>setOvOpen((e.currentTarget as HTMLDetailsElement).open)}>
+        <summary><strong>Run overview</strong> <span className="muted small">{runLabel(ovFile)}{ov?` · ${ov.totalSpectra.toLocaleString()} spectra · ${fmt((ov.rtEnd-ov.rtStart)/60)} min${ov.distinctIsolationWindows?` · ${ov.distinctWindowsExact===false?'≥':''}${ov.distinctIsolationWindows} DIA windows`:''}`:''}</span></summary>
+        <div className="raw-pep-row" data-tour="raw-input"><label>Run<select aria-label="Run for the overview" value={ovFile} onChange={e=>{setOvRun(e.target.value);if(mode==='single'&&chosen.includes(e.target.value))setSingle(e.target.value);}}>{files.map(f=><option key={f} value={f}>{runLabel(f)}</option>)}</select></label></div>
+        {ovOpen&&<RawDataExplorer path={ovFile} overview={ov??null} error={overviews[ovFile]?.error} target={ovTarget}
+          onPickTime={pep&&views[ovFile]?.extract?(rt=>void loadScan(ovFile,rt)):undefined}/>}
+      </details></div></div>
     <div className="raw-pep-step"><span className="section-number">2</span><div style={{minWidth:0,flex:1}}><strong>Peptide</strong>
       <div className="raw-pep-tabs" role="tablist">{([['results','From the results'],['library','From the library'],['typed','Type a peptide']] as const).map(([k,t])=>
         <button type="button" role="tab" key={k} aria-selected={source===k} className={source===k?'on':''} onClick={()=>setSource(k)}>{t}</button>)}</div>
@@ -138,7 +159,7 @@ export default function RawPeptideView({rawFiles,reference,resultsReady,results=
       <div className="raw-pep-row">
         <div className="raw-pep-seg">{(['single','compare'] as const).map(m=><button type="button" key={m} className={mode===m?'on':''} onClick={()=>setMode(m)}>{m==='single'?'Single run':`Compare runs (${chosen.length})`}</button>)}</div>
         {mode==='compare'&&<div className="raw-pep-seg">{(['grid','overlay'] as const).map(m=><button type="button" key={m} className={layout===m?'on':''} onClick={()=>setLayout(m)}>{m==='grid'?'Side by side':'Overlay'}</button>)}</div>}
-        {mode==='single'&&<label>Run<select aria-label="Run to show" value={shown[0]??''} onChange={e=>setSingle(e.target.value)}>{chosen.map(f=><option key={f} value={f}>{runLabel(f)}</option>)}</select></label>}
+        {mode==='single'&&<label>Run<select aria-label="Run to show" value={shown[0]??''} onChange={e=>{setSingle(e.target.value);setOvRun(e.target.value);}}>{chosen.map(f=><option key={f} value={f}>{runLabel(f)}</option>)}</select></label>}
         <label>Intensity<select value={rel?'rel':'abs'} onChange={e=>setRel(e.target.value==='rel')}><option value="abs">Absolute</option><option value="rel">Relative to each run's maximum (%)</option></select></label>
         <label>Spectrum<select value={level} onChange={e=>{setLevel(e.target.value as 'ms1'|'ms2');setMzView(null);setImView(null);}}><option value="ms2">MS2 (fragments)</option><option value="ms1">MS1 (precursor)</option></select></label>
         {mode==='compare'&&layout==='overlay'&&<label>Ion<select value={overlayIon} onChange={e=>setOverlayIon(e.target.value)}>{keys.map(k=><option key={k}>{k}</option>)}</select></label>}

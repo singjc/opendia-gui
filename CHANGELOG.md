@@ -9,6 +9,14 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [0.1.0-alpha.2] - 2026-12-07
+
+### Added
+
 - `opendia-worker` (Linux, macOS) now contains the `opendia-science` helper: Raw data, the
   calibration and score plots, chromatograms and spectra, **Download from UniProt** and the
   Assistant work in the web version without a local build. On Linux the helper needs Ubuntu 24.04,
@@ -26,6 +34,16 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 - Raw data: PQP libraries without an `ANNOTATION` column (and other optional columns) open; the
   fragments are named from their type and number.
 - Raw data: the peptide search in a large PQP library takes under a second (it took minutes).
+
+### Commits
+
+- Prepare 0.1.0-alpha.2: engine from OpenMS develop 41400f3, changelog (8667f87)
+- Switching from a spectral library to a FASTA no longer blocks the run: the library decoy choice is ignored for FASTA (de5ac87)
+- Raw data: peptide search in a large PQP takes under 1 s (was minutes): protein matches once, protein names only for the shown page (cef2762)
+- Raw data: read PQP libraries without ANNOTATION, TYPE, ORDINAL or LIBRARY_DRIFT_TIME columns (e17d44c)
+- Release worker contains opendia-science (Raw data, plots, UniProt download, assistant) (4a29f75)
+
+Full list of changes: https://github.com/singjc/opendia-gui/compare/v0.1.0-alpha.1...v0.1.0-alpha.2
 
 ## [engine 0.1.0-alpha.2] - 2026-12-07
 

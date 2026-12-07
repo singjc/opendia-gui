@@ -186,14 +186,14 @@ export function buildArgs(config: AnalysisConfig): string[] {
   for (const mod of c.fixedMods) if (c.variableMods.includes(mod)) errors.push(`${mod} cannot be both fixed and variable.`);
   if (c.scoringLibrary.trim() && !/\.(pqp|parquet)$/i.test(c.scoringLibrary.trim())) errors.push('The scoring library must be a .pqp or OpenDIA .parquet file.');
   const fasta = referenceFlag(c.reference) === '-fasta';
-  if (c.libraryDecoys === 'predict' && fasta) errors.push('Predicted decoys apply to -lib libraries; FASTA libraries already contain paired decoys.');
   if (errors.length) throw new Error(errors.join('\n'));
   const extras = splitArgs(c.extraArgs);
   validateAdvanced(extras);
   const args = ['-in', ...c.rawFiles, referenceFlag(c.reference), c.reference, '-out_dir', c.outputDir];
   if (c.threads !== null) args.push('-threads', String(c.threads));
   if (c.scoringLibrary.trim()) args.push('-library:scoring_lib', c.scoringLibrary.trim());
-  if (c.libraryDecoys !== 'library') args.push('-library:decoys', c.libraryDecoys);
+  // A FASTA library brings paired decoys: the library decoy choice is hidden and ignored then.
+  if (c.libraryDecoys !== 'library' && !fasta) args.push('-library:decoys', c.libraryDecoys);
   if (c.inferenceContext !== 'run-specific') args.push('-report:inference_context', c.inferenceContext);
   if (c.outputFormat !== 'tsv') args.push('-report:output_format', c.outputFormat);
   if (c.peakmapsOut) args.push('-report:peakmaps_out');

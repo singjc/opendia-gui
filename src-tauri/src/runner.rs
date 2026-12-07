@@ -335,9 +335,6 @@ fn validate(config: &AnalysisConfig, registry: &FormatRegistry) -> Result<Vec<St
     if let Some(both) = config.fixed_mods.iter().find(|m| config.variable_mods.contains(m)) {
         return Err(format!("{both} cannot be both fixed and variable"));
     }
-    if config.library_decoys == "predict" && is_fasta(Path::new(&config.reference)) {
-        return Err("Predicted decoys apply to -lib libraries, not FASTA".into());
-    }
     let scoring = config.scoring_library.trim();
     if !scoring.is_empty() {
         let path = Path::new(scoring);
@@ -527,12 +524,13 @@ fn build_args(
         args.extend(["-library:scoring_lib".into(), scoring.into()]);
     }
     for (flag, value, default) in [
-        ("library:decoys", &config.library_decoys, "library"),
-        ("report:inference_context", &config.inference_context, "run-specific"),
-        ("report:output_format", &config.output_format, "tsv"),
+        // A FASTA library brings paired decoys: the library decoy choice is ignored then.
+        ("library:decoys", if is_fasta(Path::new(&config.reference)) { "library" } else { config.library_decoys.as_str() }, "library"),
+        ("report:inference_context", config.inference_context.as_str(), "run-specific"),
+        ("report:output_format", config.output_format.as_str(), "tsv"),
     ] {
         if value != default {
-            args.extend([format!("-{flag}"), value.clone()]);
+            args.extend([format!("-{flag}"), value.to_string()]);
         }
     }
     for (flag, on) in [

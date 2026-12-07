@@ -42,7 +42,7 @@ test('FASTA digestion and modifications: only changed values are sent, an empty 
 test('invalid values and GUI-owned advanced flags are rejected',()=>{
   assert.throws(()=>buildArgs({...base,reference:'/lib/a.pqp',reportQ:2}),/between 0 and 1/);
   assert.throws(()=>buildArgs({...base,reference:'/db/a.fasta',minLength:20,maxLength:10}),/length/);
-  assert.throws(()=>buildArgs({...base,reference:'/db/a.fasta',libraryDecoys:'predict'}),/Predicted decoys/);
+  assert.ok(!buildArgs({...base,reference:'/db/a.fasta',libraryDecoys:'predict'}).includes('-library:decoys'));
   assert.throws(()=>validateAdvanced(splitArgs('-lib other.pqp')),/managed/);
   assert.throws(()=>validateAdvanced(splitArgs('-report:q 0.1')),/managed/);
   assert.doesNotThrow(()=>validateAdvanced(splitArgs('-extraction:max_peaks 3 -scoring:seed -1')));

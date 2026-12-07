@@ -9,6 +9,11 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Added
 
+- Raw data: look at a peptide's precursor and fragment signal straight from the raw files (mzML,
+  Bruker `.d`, Thermo `.raw`), picked from the results, the library or typed in, in one run or
+  compared across runs, with the spectrum and ion mobility at any time. A run overview shows the
+  run's numbers, the MS1 signal, the DIA windows of each cycle and the MS1 and MS2 spectra. Works
+  in the desktop app and the web version.
 - Desktop app for Linux (AppImage, `.deb`), macOS (Apple silicon) and Windows with the OpenDIA
   engine included: PeptDeep library prediction from FASTA, Thermo `.raw`, Bruker timsTOF `.d` and
   SCIEX `.wiff` input.
@@ -60,6 +65,7 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Changed
 
+- Raw data: the separate viewer for saved `.xic`/`.xim` files is gone; use Results instead.
 - Works with the rewritten OpenDIA in OpenMS `develop` (December 2026): its command line, result
   tables, QPX feature files and `.xipm` peak maps.
 - Plain-language labels throughout; inputs can be picked and results saved anywhere.
@@ -67,3 +73,6 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
   **Settings**, instead of separate context, evidence and lookup panels.
 
 ### Fixed
+
+- Raw data: mzML files with Numpress short-logged-float intensities (for example converted timsTOF
+  data) no longer fail with "Numpress array exceeds 200,000 points".

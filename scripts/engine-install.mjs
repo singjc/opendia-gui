@@ -91,7 +91,8 @@ function githubHeaders(token, accept = 'application/vnd.github+json') {
 
 /**
  * Newest published release with an engine for this platform. Returns the archive and its
- * SHA-256 (from the asset digest or a SHA256SUMS file of the release).
+ * SHA-256 (from the asset digest or a SHA256SUMS file of the release). Pre-releases are used only
+ * when no full release has an engine (alpha and beta testing).
  */
 export async function latestEngine({repo = releaseRepository(), platform = enginePlatform(), fetchImpl = fetch, token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN} = {}) {
   if (!platform) throw new Error(`No OpenDIA engine is built for ${process.platform} ${process.arch}.`);
@@ -101,8 +102,8 @@ export async function latestEngine({repo = releaseRepository(), platform = engin
     throw new Error(`Could not list the OpenDIA releases of ${repo}: HTTP ${reply.status}${hint}.`);
   }
   const pattern = new RegExp(`^opendia-engine-(.+)-${platform}\\.(tar\\.gz|zip)$`);
-  for (const release of await reply.json()) {
-    if (release.draft || release.prerelease) continue;
+  const releases = (await reply.json()).filter((release) => !release.draft);
+  for (const release of [...releases.filter((r) => !r.prerelease), ...releases.filter((r) => r.prerelease)]) {
     const asset = (release.assets || []).find((item) => pattern.test(item.name));
     if (!asset) continue;
     let sha256 = typeof asset.digest === 'string' && asset.digest.startsWith('sha256:') ? asset.digest.slice(7) : null;

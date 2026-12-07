@@ -1,8 +1,14 @@
 # Static-only release of the shared OpenDIA React frontend.
-# A checked-in, validated acceptance record and explicit manual dispatch are required.
+# A checked-in, validated acceptance record and explicit manual dispatch are required, except for an
+# alpha test build (input `alpha`), which runs the same tests and checks but needs no record.
 name: OpenDIA Browser Preview
 on:
   workflow_dispatch:
+    inputs:
+      alpha:
+        description: Alpha test build. Publish without the manual acceptance record (tests and checks still run).
+        type: boolean
+        default: false
 permissions:
   contents: read
   pages: write
@@ -40,6 +46,7 @@ jobs:
         run: |
           node scripts/smoke-web-preview.mjs
       - name: Require manual browser and desktop approval
+        if: ${{ !inputs.alpha }}
         run: |
           node scripts/verify-web-approval.mjs
       - uses: actions/configure-pages@v5

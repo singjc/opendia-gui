@@ -98,6 +98,9 @@ test('the newest published release with an engine for this platform is chosen an
   const noDigest = fakeGitHub(archive, {digest: false});
   assert.equal((await latestEngine({repo: 'me/opendia', platform: 'linux-x64', fetchImpl: noDigest.fetchImpl, token: ''})).sha256, sha);
   await assert.rejects(latestEngine({repo: 'me/opendia', platform: 'windows-x64', fetchImpl, token: ''}), /no.*engine for windows-x64|has an engine for windows-x64/i);
+  // With only pre-releases (alpha testing), the newest pre-release engine is used.
+  const alpha = fakeGitHub(archive, {releases: [{tag_name: 'v0.1.0-alpha.1', prerelease: true, assets: [{name: archive.split(/[\\/]/).pop(), size: 1, url: 'https://api.github.test/assets/1', browser_download_url: 'x', digest: `sha256:${sha}`}]}]});
+  assert.equal((await latestEngine({repo: 'me/opendia', platform: 'linux-x64', fetchImpl: alpha.fetchImpl, token: ''})).release, 'v0.1.0-alpha.1');
   const missing = async () => new Response('{}', {status: 404});
   await assert.rejects(latestEngine({repo: 'me/private', platform: 'linux-x64', fetchImpl: missing, token: ''}), /GITHUB_TOKEN/);
 });

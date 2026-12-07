@@ -20,8 +20,8 @@ reuses the engine named in `engine/engine.json`.
   refuse a release whose tag does not match the files.
 
 Use [semantic versions](https://semver.org): increase the patch number for fixes, the minor number
-for new features. Pre-release tags (`v0.3.0-rc.1`) are fine; mark such GitHub releases as
-pre-releases so the web version's **Install OpenDIA** button ignores them.
+for new features. Pre-release tags (`v0.3.0-rc.1`, `v0.1.0-alpha.1`) are fine; mark such GitHub releases as
+pre-releases.
 
 ## Release a new engine
 
@@ -72,6 +72,12 @@ jobs: the dependencies built so far are cached.
 can open result tables but cannot run analyses. It refuses to publish unless
 `.github/web-preview/READY.md` records a manual check of the exact commit in Chromium, Firefox and
 the desktop app (copy `READY.example.md`). Pages needs a public repository or a paid plan.
+For an alpha test, tick **Alpha test build** when you run the workflow: it runs the same tests and
+checks and publishes without the record.
+
+Pre-release versions (`0.1.0-alpha.1`): publish the engine and app releases as pre-releases
+(`gh release create ... --prerelease`). The web version's **Install OpenDIA** uses the newest full
+release, and a pre-release only when no full release has an engine yet.
 
 ## What users download
 

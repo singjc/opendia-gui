@@ -1,5 +1,5 @@
 {
-  "version": "0.1.0",
+  "version": "0.1.0-alpha.1",
   "openmsRepository": "singjc/OpenMS",
   "openmsRef": "95450db9e2a40978b7505b51204810a3542db812",
   "dotnetChannel": "8.0",

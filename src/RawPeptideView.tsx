@@ -3,7 +3,7 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import {Download,Search,X} from 'lucide-react';
 import TracePlot,{TraceLegend,OTHER_PEAKS,type LegendControls,type Trace,type TraceBounds} from './TracePlot';
 import {indexWorkerResults,listWorkerTsvArtifacts,pageWorkerResults} from './webAnalysis';
-import type {ResultColumn,ResultRow} from './results';
+import type {ResultColumn,ResultData,ResultRow} from './results';
 import {rawCall} from './rawApi';
 
 type Ion={label:string;mz:number};
@@ -16,15 +16,16 @@ type RunView={extract?:Extract;scan?:ScanAt;sel?:number;error?:string;busy?:stri
 type LibraryRow={precursorId:string;sequence:string;charge:number|null;precursorMz:number;libraryRt:number|null;libraryIm:number|null;proteins:string|null};
 type LibraryPrecursor=LibraryRow&{fragments:(Ion&{intensity:number|null})[]};
 
-export const rawReadable=(f:string)=>/\.(mzml(\.gz)?|d)$/i.test(f);
+export const rawReadable=(f:string)=>/\.(mzml(\.gz)?|d|raw)$/i.test(f);
 const fileName=(f:string)=>f.split(/[\\/]/).pop()||f;
-const runLabel=(f:string)=>fileName(f).replace(/\.(mzml\.gz|mzml|d)$/i,'');
+const runLabel=(f:string)=>fileName(f).replace(/\.(mzml\.gz|mzml|d|raw)$/i,'');
 const fmt=(v:number|null|undefined,d=1)=>v===null||v===undefined||!Number.isFinite(v)?'—':v.toLocaleString(undefined,{maximumFractionDigits:d,minimumFractionDigits:d});
 const MS1=['MS1 M','MS1 M+1','MS1 M+2'];
 const isLibrary=(p:string)=>/\.(pqp|parquet)$/i.test(p);
 const span=(xs:number[][]):TraceBounds=>{let min=Infinity,max=-Infinity;for(const x of xs)for(const v of x){if(v<min)min=v;if(v>max)max=v;}return Number.isFinite(min)&&max>min?{min,max}:{min:0,max:1};};
 
-export default function RawPeptideView({rawFiles,reference,resultsReady}:{rawFiles:string[];reference:string;resultsReady:boolean}){
+/** `results` holds the desktop app's loaded Results; the web version pages them from the worker. */
+export default function RawPeptideView({rawFiles,reference,resultsReady,results=null}:{rawFiles:string[];reference:string;resultsReady:boolean;results?:ResultData|null}){
   const files=useMemo(()=>rawFiles.filter(rawReadable),[rawFiles]);
   const [chosen,setChosen]=useState<string[]>([]);
   useEffect(()=>setChosen(old=>{const kept=old.filter(f=>files.includes(f));return kept.length?kept:files.slice(0,2);}),[files]);
@@ -118,7 +119,7 @@ export default function RawPeptideView({rawFiles,reference,resultsReady}:{rawFil
     <div className="raw-pep-step"><span className="section-number">2</span><div style={{minWidth:0,flex:1}}><strong>Peptide</strong>
       <div className="raw-pep-tabs" role="tablist">{([['results','From the results'],['library','From the library'],['typed','Type a peptide']] as const).map(([k,t])=>
         <button type="button" role="tab" key={k} aria-selected={source===k} className={source===k?'on':''} onClick={()=>setSource(k)}>{t}</button>)}</div>
-      {source==='results'&&<ResultsPicker ready={resultsReady} reference={reference} onPick={setPep} onError={setPepError}/>}
+      {source==='results'&&<ResultsPicker ready={resultsReady} local={results} reference={reference} onPick={setPep} onError={setPepError}/>}
       {source==='library'&&<LibraryPicker reference={reference} onPick={setPep} onError={setPepError}/>}
       {source==='typed'&&<TypedPeptide onPick={setPep} onError={setPepError}/>}
       {pepError&&<p className="inline-error" role="alert">{pepError}</p>}</div></div>
@@ -148,7 +149,7 @@ export default function RawPeptideView({rawFiles,reference,resultsReady}:{rawFil
         {mode==='compare'&&layout==='overlay'?<div className="raw-pep-panel"><h3 className="raw-run-head">{overlayIon} · all runs</h3>
           <TracePlot result={{kind:'xic',matchedRows:0,skippedRows:0,traces:shown.flatMap(f=>xicTraces(f).filter(t=>t.label===overlayIon).map(t=>({...t,label:runLabel(f)})))}} relativeIntensity={rel} exportName={`${exportBase}_${overlayIon}`} title="Chromatogram" sharedX={{domain:rtDomain,view:rtView,onChange:setRtView}}/>
         </div>:<div className={shown.length>1?'raw-pep-grid':''}>{shown.map(f=>{const v=views[f]??{};const peak=pep.peaks[runOf(f)];return <div className="raw-pep-panel" key={f}>
-          <h3 className="raw-run-head">{runLabel(f)} <span className="chip">{v.extract?.format??(/\.d$/i.test(f)?'Bruker .d':'mzML')}</span></h3>
+          <h3 className="raw-run-head">{runLabel(f)} <span className="chip">{v.extract?.format??(/\.d$/i.test(f)?'Bruker .d':/\.raw$/i.test(f)?'Thermo .raw':'mzML')}</span></h3>
           <p className="raw-run-meta muted small">{peak?`Peak found by OpenDIA ${fmt(peak.left,0)}–${fmt(peak.right,0)} s${peak.q!==null?` · q = ${peak.q.toExponential(1)}`:''} · `:''}{v.sel!==undefined?`Selected scan at ${fmt(v.sel)} s`:''}{v.extract?` · ${v.extract.scansRead.toLocaleString()} scans read`:''}</p>
           {v.error&&<p className="inline-error" role="alert">{v.error}</p>}
           {v.extract&&<TracePlot result={{kind:'xic',matchedRows:0,skippedRows:0,traces:xicTraces(f)}} legend={legend} colorKeys={keys} relativeIntensity={rel} title="Chromatogram" exportName={`${exportBase}_${runLabel(f)}`}
@@ -178,13 +179,16 @@ async function withFragments(reference:string,id:string|null,sequence:string,cha
   return {...p,im:null,source:'computed b and y ions'};
 }
 
-function ResultsPicker({ready,reference,onPick,onError}:{ready:boolean;reference:string;onPick:(p:RawPeptide)=>void;onError:(e:string)=>void}){
+function ResultsPicker({ready,local,reference,onPick,onError}:{ready:boolean;local:ResultData|null;reference:string;onPick:(p:RawPeptide)=>void;onError:(e:string)=>void}){
   const [query,setQuery]=useState(''),[rows,setRows]=useState<ResultRow[]>([]),[columns,setColumns]=useState<ResultColumn[]>([]),[name,setName]=useState(''),[busy,setBusy]=useState(false);
   const q=useDebounced(query);
-  useEffect(()=>{if(!ready)return;void (async()=>{try{const a=(await listWorkerTsvArtifacts('')).find(x=>x.kind==='results');if(!a)return;setName(a.name);setColumns((await indexWorkerResults('',a.name)).columns);}catch(e){onError(String(e));}})();},[ready]);
+  useEffect(()=>{if(local){setColumns(local.columns);setName('local');return;}if(!ready)return;void (async()=>{try{const a=(await listWorkerTsvArtifacts('')).find(x=>x.kind==='results');if(!a)return;setName(a.name);setColumns((await indexWorkerResults('',a.name)).columns);}catch(e){onError(String(e));}})();},[ready,local]);
+  // Desktop: filter the loaded rows the same way as the worker query.
+  const localRows=(f:(r:ResultRow)=>boolean)=>{const d=local!.columns.findIndex(c=>c.kind==='decoy');return local!.rows.filter(r=>(d<0||!/^(1|true)$/i.test(r.cells[d]??''))&&f(r));};
   useEffect(()=>{if(!name)return;let live=true;setBusy(true);
+    if(local){const t=q.trim().toLowerCase();setRows(localRows(r=>r.q!==null&&r.q<=0.01&&(!t||r.cells.some(c=>String(c).toLowerCase().includes(t)))).slice(0,60));setBusy(false);return;}
     void pageWorkerResults('',name,{offset:0,limit:60,query:q,run:'',maxQ:0.01,sort:null,columnFilters:{decoy:{text:'0'}}})
-      .then(p=>{if(live)setRows(p.rows);}).catch(e=>onError(String(e))).finally(()=>{if(live)setBusy(false);});return ()=>{live=false;};},[name,q]);
+      .then(p=>{if(live)setRows(p.rows);}).catch(e=>onError(String(e))).finally(()=>{if(live)setBusy(false);});return ()=>{live=false;};},[name,q,local]);
   const col=(row:ResultRow,kind:string)=>{const i=columns.findIndex(c=>c.kind===kind);return i<0?'':row.cells[i]??'';};
   const seen=new Set<string>();
   const unique=rows.filter(r=>{const k=col(r,'precursorId')||`${col(r,'peptide')}/${col(r,'charge')}`;if(seen.has(k))return false;seen.add(k);return true;});
@@ -193,7 +197,7 @@ function ResultsPicker({ready,reference,onPick,onError}:{ready:boolean;reference
     try{
       const id=col(row,'precursorId')||null,sequence=col(row,'peptide')||col(row,'sequence'),charge=Number(col(row,'charge'))||2;
       // Every run's peak for this precursor.
-      const all=id?(await pageWorkerResults('',name,{offset:0,limit:64,query:'',run:'',maxQ:null,sort:null,columnFilters:{precursorId:{text:id},decoy:{text:'0'}}})).rows:[row];
+      const all=id&&local?localRows(r=>col(r,'precursorId')===id):id?(await pageWorkerResults('',name,{offset:0,limit:64,query:'',run:'',maxQ:null,sort:null,columnFilters:{precursorId:{text:id},decoy:{text:'0'}}})).rows:[row];
       const peaks:Record<string,RunPeak>={};
       for(const r of all){const left=Number(col(r,'rtLeft')),right=Number(col(r,'rtRight')),apex=Number(col(r,'rt'));if(Number.isFinite(apex))peaks[r.run]={left:Number.isFinite(left)?left:apex,right:Number.isFinite(right)?right:apex,apex,q:r.q};}
       onPick({sequence,charge,rtCentre:Number(col(row,'rt'))||null,peaks,...await withFragments(reference,id,sequence,charge)});

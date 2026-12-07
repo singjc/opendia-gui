@@ -33,3 +33,9 @@ sysinfo = { version = "0.33", default-features = false, features = ["system"] }
 timsrust = { version = "0.4.2", default-features = false, features = ["tdf"] }
 base64 = "0.22"
 memchr = "2"
+thermorawfilereader = { version = "0.7", optional = true }
+
+[features]
+default = ["thermo"]
+# Thermo .raw reading in the Raw data tab (needs the .NET 8 runtime when used).
+thermo = ["dep:thermorawfilereader"]

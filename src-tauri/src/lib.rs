@@ -5,6 +5,7 @@ mod biology;
 mod calibration;
 pub mod mcp;
 mod numpress;
+mod raw;
 mod ollama_setup;
 mod runner;
 mod scoring;
@@ -34,6 +35,12 @@ use uniprot::{
     uniprot_default_folder, uniprot_fasta_cancel, uniprot_fasta_counts, uniprot_fasta_download,
     uniprot_taxonomy_search, FastaDownloadState,
 };
+
+/// Raw data reader for the Raw data tab (same operations as `opendia-science --raw`).
+#[tauri::command]
+async fn raw_call(command: String, args: serde_json::Value) -> Result<serde_json::Value, String> {
+    tokio::task::spawn_blocking(move || raw::execute(&command, &args)).await.map_err(|e| e.to_string())?
+}
 
 /// Write only an explicitly requested SVG/PNG export to a user-chosen absolute path.
 /// No filesystem plugin with broad frontend permissions is required.
@@ -100,6 +107,7 @@ pub fn run() {
             discover_calibration,
             system_usage,
             save_plot_file,
+            raw_call,
             assistant_agent_chat,
             assistant_agent_cancel,
             assistant_cloud_models,

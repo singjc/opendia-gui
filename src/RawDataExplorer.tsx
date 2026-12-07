@@ -5,7 +5,7 @@ import {RawPeakMap,RawSpectrumPlot} from './RawPlot';
 import AcquisitionScheme,{type SchemeResponse,type SchemeMode} from './AcquisitionScheme';
 
 export type RawInspectionRequest={path:string;nonce:number};
-const isIndexedMzML=(file:string)=>/\.(mzml(?:\.gz)?|d)$/i.test(file); // Formats the raw reader opens.
+const isIndexedMzML=(file:string)=>/\.(mzml(?:\.gz)?|d|raw)$/i.test(file); // Formats the raw reader opens.
 export type RawOverview={totalSpectra:number;ms1Spectra:number;ms2Spectra:number;otherSpectra:number;rtStart:number;rtEnd:number;sampledMs1:number;sampledMs2?:number;ms2MapPoints?:[number,number,number,number][];mapPoints:[number,number,number,number][];isolationEventCount?:number;sampledIsolationEvents?:number;ms1Ms2Groups?:number;averageMs1CycleTime?:number|null;ms1CycleIntervals?:number;distinctIsolationWindows?:number;distinctWindowsExact?:boolean;isolationEvents?:[number,number,number,number][]};
 export type RawSpectrum={scanIndex:number;nativeId:string;msLevel:number;rt:number;totalPeaks:number;displayPeaks:number;precursorMz:number|null;peaks:[number,number][]};
 async function preview<T>(path:string,operation:'overview'|'spectrum'|'scheme',scanIndex?:number,before?:number,after?:number):Promise<T>{
@@ -114,7 +114,7 @@ export default function RawDataExplorer({workerConnected,rawFiles=[],inspectionR
         </select></label>
         <button type="button" className="button secondary" disabled={!onConfigureInputs} onClick={onConfigureInputs}><ArrowRight size={15}/> {rawFiles.length?'Add or remove runs':'Add runs'}</button>
         <button type="button" className="button primary" disabled={!available||!rawAvailable||busy||!isIndexedMzML(path)} onClick={()=>void inspect()}><Search size={15}/>{busy?'Loading…':'Show data'}</button></div>
-      {path&&!isIndexedMzML(path)&&<p className="web-preview-banner" role="status">The preview reads mzML and Bruker .d files. This run can still be analysed.</p>}
+      {path&&!isIndexedMzML(path)&&<p className="web-preview-banner" role="status">The preview reads mzML, Bruker .d and Thermo .raw files. This run can still be analysed.</p>}
       {!rawFiles.length&&<p className="muted small">Add runs on the Analysis tab first.</p>}
       {error&&<p className="inline-error" role="alert">{error}</p>}
       {overview&&<>

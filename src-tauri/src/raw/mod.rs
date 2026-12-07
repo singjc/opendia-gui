@@ -4,6 +4,8 @@
 mod library;
 mod mzml;
 pub mod peptide;
+#[cfg(feature = "thermo")]
+mod thermo;
 mod tims;
 
 use serde::{Deserialize, Serialize};
@@ -29,7 +31,9 @@ pub fn open(path: &str) -> Result<Box<dyn RawRun>, String> {
     let low = path.to_lowercase();
     if low.ends_with(".d") { return Ok(Box::new(tims::Tims::open(path)?)); }
     if low.ends_with(".mzml") { return Ok(Box::new(mzml::MzML::open(path)?)); }
-    if low.ends_with(".raw") { return Err("Thermo .raw files cannot be read here yet. Convert the run to mzML.".into()); }
+    #[cfg(feature = "thermo")]
+    if low.ends_with(".raw") { return Ok(Box::new(thermo::Thermo::open(path)?)); }
+    if low.ends_with(".raw") { return Err("This build cannot read Thermo .raw files. Convert the run to mzML.".into()); }
     if low.ends_with(".wiff") { return Err("SCIEX .wiff files cannot be read here yet. Convert the run to mzML.".into()); }
     Err("Unsupported raw file type".into())
 }

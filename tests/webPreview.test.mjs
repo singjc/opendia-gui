@@ -80,7 +80,8 @@ test('deployment requires source-matched manual acceptance and a headless browse
   assert.match(script,/Runtime\.exceptionThrown/);
   assert.match(script,/Network\.requestWillBeSent/);
   assert.match(script,/Synthetic Results button must not be exposed/);
-  assert.match(script,/Results TSV import is missing/);
+  assert.match(script,/Results table import is missing/);
+  assert.match(yaml,/if: \$\{\{ !inputs\.alpha \}\}/); // only an alpha test build skips the acceptance record
 });
 
 test('web acceptance fails closed for missing signoffs or placeholder commit', async()=>{

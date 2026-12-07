@@ -106,9 +106,9 @@ const profile = await mkdtemp(join(tmpdir(), 'opendia-web-smoke-'));
 try {
   let url;
   if (selfTest) {
-    const html = `<!doctype html><html><body><h1>Identification and quantification QC</h1><div class="web-preview-banner" role="status">Browser Results: Local TSV selections stay in your browser; completed job TSV/matrix artifacts are read from the same-machine worker on request. No data is uploaded to a public server.</div><button>Results TSV</button><button>Open output folder</button><div class="web-preview-disabled" data-tour="results-score">Scored OSW/OSWPQ and XIC/XIM: native reader not connected in browser mode. This local worker currently serves only completed TSV/matrix artifacts; it does not generate substitute FDR values.</div><div id="app"></div><button>Assistant</button><button>Analysis</button><button>Results</button><script>
+    const html = `<!doctype html><html><body><h1>Identifications and quantification</h1><div class="web-preview-banner" role="status">Your results stay on this computer. Nothing is uploaded.</div><button>Open results table</button><button>Open output folder</button><div class="web-preview-disabled" data-tour="results-score">Score plots and chromatograms are not available. The results tables below still work.</div><div id="app"></div><button>Assistant</button><button>Analysis</button><button>Results</button><script>
       document.querySelectorAll('button').forEach(b=>b.onclick=()=>{
-        if(b.textContent==='Assistant')document.querySelector('#app').innerHTML='<p>AI Assistant requires the desktop app</p>';
+        if(b.textContent==='Assistant')document.querySelector('#app').innerHTML='<p>The assistant needs OpenDIA running on this computer</p>';
         if(b.textContent==='Analysis')document.querySelector('#app').innerHTML='<button disabled>Run analysis</button>';
         if(b.textContent==='Results')document.querySelector('#app').innerHTML='<h2>Unfiltered score QC</h2>';
       });</script></body></html>`;
@@ -118,7 +118,7 @@ try {
     if (!base.startsWith('/') || !base.endsWith('/') || base.includes('..') || base.includes('//')) throw new Error('Invalid VITE_PUBLIC_BASE');
     // The repo's installed Vite serves the built assets; no arbitrary static filesystem server.
     const vite = join(root,'node_modules','vite','bin','vite.js');
-    const port = 4173;
+    const port = Number(process.env.OPENDIA_SMOKE_PORT || 4173);
     preview = spawn(process.execPath,[vite,'preview','--host','127.0.0.1','--port',String(port),'--strictPort'],{
       cwd:root, env:process.env, stdio:['ignore','pipe','pipe'],
     });
@@ -167,7 +167,7 @@ try {
     await until(async()=>await cdp.evaluate(`document.body?.innerText?.includes('New analysis')`),'Analysis startup page');
     await clickButton('Results');
   }
-  await until(async()=>await cdp.evaluate(`document.body?.innerText?.includes('Identification and quantification QC')`),'Results page rendering');
+  await until(async()=>await cdp.evaluate(`document.body?.innerText?.includes('Identifications and quantification')`),'Results page rendering');
   // Verify the actual Results privacy banner, not a parent element's innerText.
   // The same predicate has a runnable regression test using the user's DOM snapshot.
   const privacyExpression = `(${hasResultsPrivacyNotice.toString()})(document)`;
@@ -187,8 +187,8 @@ try {
   // The production browser Results UI must not offer fabricated demonstration data.
   if (await cdp.evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent?.trim()==='Load synthetic example')`))
     throw new Error('Synthetic Results button must not be exposed in the browser workspace');
-  if (!await cdp.evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent?.trim()==='Results TSV')`))
-    throw new Error('Results TSV import is missing');
+  if (!await cdp.evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent?.trim()==='Open results table')`))
+    throw new Error('Results table import is missing');
   // Require the real Results limitation: no native scored workflow queries or invented FDR.
   // Serialise the same tested predicate as the privacy assertion: no inline regex
   // escaping through a JS template string (which previously broke in Chromium).
@@ -196,11 +196,11 @@ try {
     'browser-only scoring limitation');
 
   await clickButton('Assistant');
-  await until(async()=>await cdp.evaluate(`document.body.innerText.includes('AI Assistant requires the desktop app')`),'Assistant capability notice');
+  await until(async()=>await cdp.evaluate(`document.body.innerText.includes('The assistant needs OpenDIA running on this computer')`),'Assistant capability notice');
   await clickButton('Analysis');
   await until(async()=>await cdp.evaluate(`!!document.querySelector('[data-tour="analysis-run"] button[disabled]') || !!document.querySelector('button[disabled]')`),'disabled native analysis');
   await clickButton('Results');
-  await until(async()=>await cdp.evaluate(`document.body.innerText.includes('Identification and quantification QC')`),'Results navigation');
+  await until(async()=>await cdp.evaluate(`document.body.innerText.includes('Identifications and quantification')`),'Results navigation');
   await sleep(250);
   if (cdp.exceptions.length) throw new Error(`Browser exceptions: ${cdp.exceptions.join('; ')}`);
   if (cdp.remoteRequests.length) throw new Error(`Unexpected remote requests: ${cdp.remoteRequests.join('; ')}`);

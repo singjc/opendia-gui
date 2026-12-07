@@ -684,7 +684,7 @@ export default function App() {
       <SystemUsagePanel source={isDesktop?'desktop':workerConnected?'worker':null}/>
       <button type="button" className="sidebar-note tour-getting-started" onClick={()=>{setTourTab(workspace);setTourMode('all');}}><BookOpen size={18}/><div><strong>Guided tour</strong><span>A quick walk through each tab.</span></div></button>
       <button type="button" className="sidebar-connect" title="Open OpenDIA that runs on a workstation or cluster, through an SSH tunnel" onClick={()=>setShowConnect(true)}><Server size={14}/> Use another computer</button>
-      <div className="sidebar-bottom"><span title={workerConnected&&workerInfo?.hostname?`OpenDIA runs on ${workerInfo.hostname}`:undefined}><Chip>{isDesktop?'Desktop':workerConnected?(workerInfo?.hostname||'Local'):'Preview'}</Chip></span><small>v0.1.0 preview</small></div>
+      <div className="sidebar-bottom"><span title={workerConnected&&workerInfo?.hostname?`OpenDIA runs on ${workerInfo.hostname}`:undefined}><Chip>{isDesktop?'Desktop':workerConnected?(workerInfo?.hostname||'Local'):'Preview'}</Chip></span><small>v{__APP_VERSION__}</small></div>
     </aside>
 
     <main className="main">

@@ -18,13 +18,18 @@ pub fn search(path: &str, query: &str, charge: Option<i64>, offset: usize, limit
     let q = query.trim().to_lowercase();
     let rows = if path.to_lowercase().ends_with(".parquet") { parquet_rows(path, None, &q, charge, offset, limit + 1)? } else {
         let db = open(path)?;
+        // Large PQPs have no index on PEPTIDE_PROTEIN_MAPPING: match proteins once (IN), and join the
+        // protein names for the shown page only. A per-precursor subquery took minutes.
         let mut st = db.prepare(&format!(
-            "SELECT pr.ID, pe.MODIFIED_SEQUENCE, pr.CHARGE, pr.PRECURSOR_MZ, pr.LIBRARY_RT, {},
-               (SELECT group_concat(p.PROTEIN_ACCESSION, ';') FROM PEPTIDE_PROTEIN_MAPPING m JOIN PROTEIN p ON p.ID = m.PROTEIN_ID WHERE m.PEPTIDE_ID = pe.ID)
+            "WITH page AS (SELECT pr.ID, pe.ID AS PEP, pe.MODIFIED_SEQUENCE AS SEQ, pe.UNMODIFIED_SEQUENCE AS U, pr.CHARGE AS Z,
+               pr.PRECURSOR_MZ AS MZ, pr.LIBRARY_RT AS RT, {} AS IM
              FROM PRECURSOR pr JOIN PRECURSOR_PEPTIDE_MAPPING pm ON pm.PRECURSOR_ID = pr.ID JOIN PEPTIDE pe ON pe.ID = pm.PEPTIDE_ID
              WHERE pr.DECOY = 0 AND (?3 IS NULL OR pr.CHARGE = ?3) AND (?1 = '' OR lower(pe.MODIFIED_SEQUENCE) LIKE ?2 OR lower(pe.UNMODIFIED_SEQUENCE) LIKE ?2
-               OR EXISTS (SELECT 1 FROM PEPTIDE_PROTEIN_MAPPING m JOIN PROTEIN p ON p.ID = m.PROTEIN_ID WHERE m.PEPTIDE_ID = pe.ID AND lower(p.PROTEIN_ACCESSION) LIKE ?2))
-             ORDER BY pe.UNMODIFIED_SEQUENCE, pr.CHARGE LIMIT ?4 OFFSET ?5", col(&db, "PRECURSOR", "pr", "LIBRARY_DRIFT_TIME"))).map_err(|e| e.to_string())?;
+               OR pe.ID IN (SELECT m.PEPTIDE_ID FROM PEPTIDE_PROTEIN_MAPPING m JOIN PROTEIN p ON p.ID = m.PROTEIN_ID WHERE lower(p.PROTEIN_ACCESSION) LIKE ?2))
+             ORDER BY U, Z LIMIT ?4 OFFSET ?5)
+             SELECT page.ID, SEQ, Z, MZ, RT, IM, group_concat(p.PROTEIN_ACCESSION, ';') FROM page
+             LEFT JOIN PEPTIDE_PROTEIN_MAPPING m ON m.PEPTIDE_ID = page.PEP LEFT JOIN PROTEIN p ON p.ID = m.PROTEIN_ID
+             GROUP BY page.ID ORDER BY U, Z", col(&db, "PRECURSOR", "pr", "LIBRARY_DRIFT_TIME"))).map_err(|e| e.to_string())?;
         let found = st.query_map(params![q, format!("%{q}%"), charge, (limit + 1) as i64, offset as i64], |r| Ok(json!({
             "precursorId": r.get::<_, i64>(0)?.to_string(), "sequence": r.get::<_, String>(1)?, "charge": r.get::<_, Option<i64>>(2)?,
             "precursorMz": r.get::<_, f64>(3)?, "libraryRt": r.get::<_, Option<f64>>(4)?, "libraryIm": r.get::<_, Option<f64>>(5)?,

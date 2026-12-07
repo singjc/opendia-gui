@@ -94,6 +94,11 @@ function ComingSoon({page}: {page:Workspace}) {
   return <section className="coming-soon"><div className="coming-icon"><Icon size={28}/></div><Chip>Planned workspace</Chip><h2>{entry.title}</h2><p>{entry.body}</p><div className="planned-features">{entry.points.map(p=><div key={p}><CheckCircle2 size={15}/>{p}</div>)}</div><p className="muted small">Coming in a future version.</p></section>;
 }
 
+/** One titled part of Scientific settings. A line separates it from the part above. */
+function SettingsGroup({title, hint, children}: {title:string; hint:string; children:ReactNode}) {
+  return <section className="settings-group"><h3>{title}</h3><p className="muted small">{hint}</p>{children}</section>;
+}
+
 function NumberSetting({label, value, onChange, placeholder, min, max, step}: {
   label: string; value: number | null; onChange: (value: number | null) => void;
   placeholder: string; min?: number; max?: number; step?: number;
@@ -769,53 +774,64 @@ export default function App() {
           <div><Settings2 size={18}/><span><strong>Scientific settings</strong><small>Optional. Leave a field blank to use the OpenDIA default.</small></span></div>
           <ChevronDown className={showCommon?'rotated':''} size={19}/></button>
           {showCommon && <div className="advanced-body">
-            <p className="muted small">False discovery rate (FDR) for the reported results:</p>
-            <div className="two-col">
-              <NumberSetting label="Precursor FDR" value={config.reportQ} onChange={v=>set('reportQ',v)} placeholder="0.01 (1%)" min={0} max={1}/>
-              <NumberSetting label="Peptide FDR" value={config.peptideQ} onChange={v=>set('peptideQ',v)} placeholder="0.01 (1%)" min={0} max={1}/>
-              <NumberSetting label="Protein FDR" value={config.proteinQ} onChange={v=>set('proteinQ',v)} placeholder="0.01 (1%)" min={0} max={1}/>
-              <Field label="Peptide and protein FDR applies"><div className="select-wrap"><select aria-label="Inference context" value={config.inferenceContext} onChange={e=>set('inferenceContext',e.target.value as AnalysisConfig['inferenceContext'])}><option value="run-specific">Per run (default)</option><option value="experiment-wide">Across all runs</option></select><ChevronDown size={15}/></div></Field>
-            </div>
-            {config.peakmapsOut&&<><p className="muted small">Saved chromatograms and spectra:</p>
-            <div className="two-col">
-              <NumberSetting label="Save for identifications up to FDR" value={config.peakmapsQ} onChange={v=>set('peakmapsQ',v)} placeholder="0.01 (1%)" min={0} max={1}/>
-              <NumberSetting label="Extra time either side of each peak (s)" value={config.peakmapsRtPadding} onChange={v=>set('peakmapsRtPadding',v)} placeholder="15" min={0}/>
-            </div>
-            <label className="checkrow"><input type="checkbox" checked={config.peakmapsDecoys} onChange={e=>set('peakmapsDecoys',e.target.checked)}/> Also save decoys (for quality control)</label></>}
-            <div className="common-checks">
-              <label className="checkrow"><input type="checkbox" checked={config.noRtRefine} onChange={e=>set('noRtRefine',e.target.checked)}/> Faster analysis: skip retention-time refinement (about half the time, fewer identifications)</label>
-              <label className="checkrow"><input type="checkbox" checked={config.featuresOut} onChange={e=>set('featuresOut',e.target.checked)}/> Save every scoring feature per run (for method development; files can be several GB)</label>
-              <label className="checkrow"><input type="checkbox" checked={config.imArrayAsVssc} onChange={e=>set('imArrayAsVssc',e.target.checked)}/> Treat unlabelled ion-mobility values in mzML files as 1/K0</label>
-            </div>
-            <div className="two-col"><NumberSetting label="Log detail (0 = summary, 10 = everything)" value={config.debugLevel} onChange={v=>set('debugLevel',v)} placeholder="0" min={0} max={10} step={1}/></div>
-            {referenceFlag(config.reference)==='-fasta'&&<><p className="muted small">Digestion of your protein database (FASTA):</p>
-            <div className="two-col">
-              <Field label="Enzyme"><div className="select-wrap"><select aria-label="Enzyme" value={config.enzyme} onChange={e=>set('enzyme',e.target.value)}>{ENZYMES.map(name=><option key={name} value={name}>{name}{name===DEFAULT_CONFIG.enzyme?' (default)':''}</option>)}</select><ChevronDown size={15}/></div></Field>
-              <NumberSetting label="Missed cleavages" value={config.missedCleavages} onChange={v=>set('missedCleavages',v)} placeholder="1" min={0} step={1}/>
-              <NumberSetting label="Minimum peptide length" value={config.minLength} onChange={v=>set('minLength',v)} placeholder="7" min={4} step={1}/>
-              <NumberSetting label="Maximum peptide length" value={config.maxLength} onChange={v=>set('maxLength',v)} placeholder="30" min={4} step={1}/>
-            </div>
-            <p className="muted small">Modifications:</p>
-            <ModificationSettings fixed={config.fixedMods} variable={config.variableMods} onChange={(fixedMods,variableMods)=>setConfig(previous=>({...previous,fixedMods,variableMods}))}/>
-            <div className="two-col"><NumberSetting label="Maximum variable modifications per peptide" value={config.maxVariableMods} onChange={v=>set('maxVariableMods',v)} placeholder="1" min={0} max={5} step={1}/></div>
-            <p className="muted small">Library prediction:</p>
-            <div className="two-col">
-              <NumberSetting label="Peptides kept after the quick survey (0 = keep all)" value={config.prefilterPairs} onChange={v=>set('prefilterPairs',v)} placeholder="1,600,000" min={0} step={1}/>
-              <NumberSetting label="Runs used for the survey (0 = all)" value={config.surveyRuns} onChange={v=>set('surveyRuns',v)} placeholder="All" min={0} step={1}/>
-              <NumberSetting label="Fragments per peptide in the library" value={config.fragments} onChange={v=>set('fragments',v)} placeholder="12" min={5} max={99} step={1}/>
-              <NumberSetting label="Minimum precursor charge" value={config.minCharge} onChange={v=>set('minCharge',v)} placeholder="2" min={1} step={1}/>
-              <NumberSetting label="Maximum precursor charge" value={config.maxCharge} onChange={v=>set('maxCharge',v)} placeholder="4" min={1} step={1}/>
-              <Field label="Instrument (for prediction)"><div className="select-wrap"><select aria-label="PeptDeep instrument" value={config.fastaInstrument} onChange={e=>set('fastaInstrument',e.target.value as AnalysisConfig['fastaInstrument'])}>
-                <option value="auto">Automatic (from the file type)</option><option value="QE">QE</option><option value="Lumos">Lumos</option><option value="timsTOF">timsTOF</option><option value="SciexTOF">SciexTOF</option><option value="ThermoTOF">ThermoTOF</option>
-              </select><ChevronDown size={15}/></div></Field>
-              <NumberSetting label="Collision energy (NCE)" value={config.fastaNce} onChange={v=>set('fastaNce',v)} placeholder="30" min={0} max={100}/>
-              <Field label="Predicted ion mobility"><div className="select-wrap"><select aria-label="Predicted ion mobility" value={config.libraryIm} onChange={e=>set('libraryIm',e.target.value as AnalysisConfig['libraryIm'])}><option value="auto">Automatic (on for timsTOF)</option><option value="on">On</option><option value="off">Off</option></select><ChevronDown size={15}/></div></Field>
-            </div></>}
-            {referenceFlag(config.reference)==='-lib'&&<><p className="muted small">Spectral library options:</p>
-            <div className="two-col">
-              <Field label="Second library for scoring (optional)"><input aria-label="Scoring library" value={config.scoringLibrary} onChange={e=>set('scoringLibrary',e.target.value)} placeholder="Same peptides, more fragments"/></Field>
-              <Field label="Decoys"><div className="select-wrap"><select aria-label="Library decoys" value={config.libraryDecoys} onChange={e=>set('libraryDecoys',e.target.value as AnalysisConfig['libraryDecoys'])}><option value="library">Use the decoys in the library</option><option value="predict">Generate new decoys (PQP only)</option></select><ChevronDown size={15}/></div></Field>
-            </div></>}
+            {referenceFlag(config.reference)==='-fasta'?<>
+            <SettingsGroup title="Protein database (FASTA)" hint="How OpenDIA cuts your proteins into peptides, and the modifications that the peptides can carry.">
+              <h4>Digestion</h4>
+              <div className="two-col">
+                <Field label="Enzyme"><div className="select-wrap"><select aria-label="Enzyme" value={config.enzyme} onChange={e=>set('enzyme',e.target.value)}>{ENZYMES.map(name=><option key={name} value={name}>{name}{name===DEFAULT_CONFIG.enzyme?' (default)':''}</option>)}</select><ChevronDown size={15}/></div></Field>
+                <NumberSetting label="Missed cleavages" value={config.missedCleavages} onChange={v=>set('missedCleavages',v)} placeholder="1" min={0} step={1}/>
+                <NumberSetting label="Minimum peptide length" value={config.minLength} onChange={v=>set('minLength',v)} placeholder="7" min={4} step={1}/>
+                <NumberSetting label="Maximum peptide length" value={config.maxLength} onChange={v=>set('maxLength',v)} placeholder="30" min={4} step={1}/>
+              </div>
+              <h4>Modifications</h4>
+              <ModificationSettings fixed={config.fixedMods} variable={config.variableMods} onChange={(fixedMods,variableMods)=>setConfig(previous=>({...previous,fixedMods,variableMods}))}/>
+              <div className="two-col"><NumberSetting label="Maximum variable modifications per peptide" value={config.maxVariableMods} onChange={v=>set('maxVariableMods',v)} placeholder="1" min={0} max={5} step={1}/></div>
+            </SettingsGroup>
+            <SettingsGroup title="Library prediction" hint="How OpenDIA predicts the spectral library of these peptides, and how many it keeps after a quick survey of your runs.">
+              <div className="two-col">
+                <NumberSetting label="Peptides kept after the quick survey (0 = keep all)" value={config.prefilterPairs} onChange={v=>set('prefilterPairs',v)} placeholder="1,600,000" min={0} step={1}/>
+                <NumberSetting label="Runs used for the survey (0 = all)" value={config.surveyRuns} onChange={v=>set('surveyRuns',v)} placeholder="All" min={0} step={1}/>
+                <NumberSetting label="Fragments per peptide in the library" value={config.fragments} onChange={v=>set('fragments',v)} placeholder="12" min={5} max={99} step={1}/>
+                <NumberSetting label="Minimum precursor charge" value={config.minCharge} onChange={v=>set('minCharge',v)} placeholder="2" min={1} step={1}/>
+                <NumberSetting label="Maximum precursor charge" value={config.maxCharge} onChange={v=>set('maxCharge',v)} placeholder="4" min={1} step={1}/>
+                <Field label="Instrument (for prediction)"><div className="select-wrap"><select aria-label="PeptDeep instrument" value={config.fastaInstrument} onChange={e=>set('fastaInstrument',e.target.value as AnalysisConfig['fastaInstrument'])}>
+                  <option value="auto">Automatic (from the file type)</option><option value="QE">QE</option><option value="Lumos">Lumos</option><option value="timsTOF">timsTOF</option><option value="SciexTOF">SciexTOF</option><option value="ThermoTOF">ThermoTOF</option>
+                </select><ChevronDown size={15}/></div></Field>
+                <NumberSetting label="Collision energy (NCE)" value={config.fastaNce} onChange={v=>set('fastaNce',v)} placeholder="30" min={0} max={100}/>
+                <Field label="Predicted ion mobility"><div className="select-wrap"><select aria-label="Predicted ion mobility" value={config.libraryIm} onChange={e=>set('libraryIm',e.target.value as AnalysisConfig['libraryIm'])}><option value="auto">Automatic (on for timsTOF)</option><option value="on">On</option><option value="off">Off</option></select><ChevronDown size={15}/></div></Field>
+              </div>
+            </SettingsGroup></>
+            :<SettingsGroup title="Spectral library" hint="Options for the library that you chose.">
+              <div className="two-col">
+                <Field label="Second library for scoring (optional)"><input aria-label="Scoring library" value={config.scoringLibrary} onChange={e=>set('scoringLibrary',e.target.value)} placeholder="Same peptides, more fragments"/></Field>
+                <Field label="Decoys"><div className="select-wrap"><select aria-label="Library decoys" value={config.libraryDecoys} onChange={e=>set('libraryDecoys',e.target.value as AnalysisConfig['libraryDecoys'])}><option value="library">Use the decoys in the library</option><option value="predict">Generate new decoys (PQP only)</option></select><ChevronDown size={15}/></div></Field>
+              </div>
+            </SettingsGroup>}
+            <SettingsGroup title="Calibration" hint="How OpenDIA learns retention time, mass accuracy and ion mobility from each run.">
+              <div className="common-checks">
+                <label className="checkrow"><input type="checkbox" checked={config.noRtRefine} onChange={e=>set('noRtRefine',e.target.checked)}/> Faster analysis: skip retention-time refinement (about half the time, fewer identifications)</label>
+                <label className="checkrow"><input type="checkbox" checked={config.imArrayAsVssc} onChange={e=>set('imArrayAsVssc',e.target.checked)}/> Treat unlabelled ion-mobility values in mzML files as 1/K0</label>
+              </div>
+            </SettingsGroup>
+            <SettingsGroup title="False discovery rate (FDR)" hint="Cut-offs for the reported results.">
+              <div className="two-col">
+                <NumberSetting label="Precursor FDR" value={config.reportQ} onChange={v=>set('reportQ',v)} placeholder="0.01 (1%)" min={0} max={1}/>
+                <NumberSetting label="Peptide FDR" value={config.peptideQ} onChange={v=>set('peptideQ',v)} placeholder="0.01 (1%)" min={0} max={1}/>
+                <NumberSetting label="Protein FDR" value={config.proteinQ} onChange={v=>set('proteinQ',v)} placeholder="0.01 (1%)" min={0} max={1}/>
+                <Field label="Peptide and protein FDR applies"><div className="select-wrap"><select aria-label="Inference context" value={config.inferenceContext} onChange={e=>set('inferenceContext',e.target.value as AnalysisConfig['inferenceContext'])}><option value="run-specific">Per run (default)</option><option value="experiment-wide">Across all runs</option></select><ChevronDown size={15}/></div></Field>
+              </div>
+            </SettingsGroup>
+            <SettingsGroup title="Output and log" hint="What OpenDIA saves besides the result tables, and how much it writes to the log.">
+              {config.peakmapsOut&&<><h4>Chromatograms and spectra</h4><div className="two-col">
+                <NumberSetting label="Save for identifications up to FDR" value={config.peakmapsQ} onChange={v=>set('peakmapsQ',v)} placeholder="0.01 (1%)" min={0} max={1}/>
+                <NumberSetting label="Extra time either side of each peak (s)" value={config.peakmapsRtPadding} onChange={v=>set('peakmapsRtPadding',v)} placeholder="15" min={0}/>
+              </div>
+              <label className="checkrow"><input type="checkbox" checked={config.peakmapsDecoys} onChange={e=>set('peakmapsDecoys',e.target.checked)}/> Also save decoys (for quality control)</label></>}
+              <div className="common-checks">
+                <label className="checkrow"><input type="checkbox" checked={config.featuresOut} onChange={e=>set('featuresOut',e.target.checked)}/> Save every scoring feature per run (for method development; files can be several GB)</label>
+              </div>
+              <div className="two-col"><NumberSetting label="Log detail (0 = summary, 10 = everything)" value={config.debugLevel} onChange={v=>set('debugLevel',v)} placeholder="0" min={0} max={10} step={1}/></div>
+            </SettingsGroup>
           </div>}
         </section>
         <section className="work-card below-card"><button className="expander" type="button" aria-expanded={showAdvanced} onClick={()=>setShowAdvanced(!showAdvanced)}><div><Settings2 size={18}/><span><strong>Advanced options</strong><small>Extra OpenDIA command-line options</small></span></div><ChevronDown className={showAdvanced?'rotated':''} size={19}/></button>

@@ -45,7 +45,8 @@ export function releaseChangelog(changelog, {tag, date, commits = [], compare = 
   const parts = [title];
   if (intro) parts.push(intro);
   if (notes) parts.push(notes);
-  if (commits.length) parts.push(`### Commits\n\n${commits.map((line) => `- ${line}`).join('\n')}`);
+  // `@name` in a commit subject (for example @rpath) would mention a GitHub user and list them as a contributor.
+  if (commits.length) parts.push(`### Commits\n\n${commits.map((line) => `- ${line.replace(/(^|[\s(])@([\w-]+)/g, '$1`@$2`')}`).join('\n')}`);
   if (compare) parts.push(`Full list of changes: ${compare}`);
   if (parts.length === 1) parts.push('No notable changes.');
   const section = parts.join('\n\n');

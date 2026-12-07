@@ -53,7 +53,7 @@ Built from OpenMS [41400f3abf](https://github.com/OpenMS/OpenMS/commit/41400f3ab
 
 - Prepare 0.1.0-alpha.2: engine from OpenMS develop 41400f3, changelog (8667f87)
 - Engine (macOS): remove duplicate LC_RPATH entries that dylibbundler adds; engine workflow can attach to an existing release (59d2b87)
-- Remove the outdated vendor-format notice; engine smoke test shows the output and @rpath libraries when the packaged OpenDIA fails to start (1146dff)
+- Remove the outdated vendor-format notice; engine smoke test shows the output and `@rpath` libraries when the packaged OpenDIA fails to start (1146dff)
 
 Full list of changes: https://github.com/singjc/opendia-gui/compare/engine-v0.1.0-alpha.1...engine-v0.1.0-alpha.2
 
@@ -138,7 +138,7 @@ Full list of changes: https://github.com/singjc/opendia-gui/compare/engine-v0.1.
 ### Commits
 
 - Engine (macOS): remove duplicate LC_RPATH entries that dylibbundler adds; engine workflow can attach to an existing release (59d2b87)
-- Remove the outdated vendor-format notice; engine smoke test shows the output and @rpath libraries when the packaged OpenDIA fails to start (1146dff)
+- Remove the outdated vendor-format notice; engine smoke test shows the output and `@rpath` libraries when the packaged OpenDIA fails to start (1146dff)
 - Scientific settings: titled sections with separators (FASTA or library, library prediction, calibration, FDR, output and log) (6f5742a)
 - Analysis: FASTA digestion and modification settings (enzyme, max variable mods, common PTM toggles, any UniMod residue modification), in the web and desktop command builders (37ca80f)
 - Guided tours match the current app: UniProt download, OpenDIA program, Use another computer, Raw data runs/peptide/signal steps, quantification anchor (7bc6fb6)

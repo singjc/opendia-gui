@@ -62,6 +62,11 @@ test('an engine release leaves the app notes for the next app release', () => {
   assert.match(changelog, /## \[Unreleased\]\n\n### Added\n\n- Install button\.[\s\S]*## \[engine 0\.3\.0\][\s\S]*## \[0\.1\.0\]/);
 });
 
+test('an @name in a commit subject is not a GitHub mention', () => {
+  const {section} = releaseChangelog(start, {tag: 'engine-v0.3.0', date: '2026-12-10', commits: ['Show @rpath libraries (1234567)']});
+  assert.match(section, /- Show `@rpath` libraries/);
+});
+
 test('release tags and the checked-in changelog are valid', () => {
   assert.equal(sectionTitle('v1.2.3', '2026-01-02'), '## [1.2.3] - 2026-01-02');
   assert.throws(() => sectionTitle('release-1', '2026-01-02'), /Not a release tag/);

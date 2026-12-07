@@ -5,7 +5,9 @@
 //! are little-endian u32; integer residuals are packed high-nibble first.
 //! This is an independent minimal decoder, not a copy of upstream code.
 
-const MAX_POINTS: usize = 200_000;
+/// Upper bound against corrupt input. Profile spectra in raw mzML files can hold millions of points;
+/// trace arrays have their own smaller limit in `traces.rs`.
+const MAX_POINTS: usize = 50_000_000;
 
 fn fixed_point(input: &[u8]) -> Result<f64, String> {
     if input.len() < 8 {
@@ -84,7 +86,7 @@ pub(super) fn decode(input: &[u8], kind: u8) -> Result<Vec<f64>, String> {
                     break;
                 }
                 if output.len() >= MAX_POINTS {
-                    return Err("Numpress array exceeds 200,000 points".into());
+                    return Err("Numpress array exceeds 50 million points".into());
                 }
                 let diff = nibbles.integer()? as i32 as i64;
                 let extrapolated = prev1
@@ -106,7 +108,7 @@ pub(super) fn decode(input: &[u8], kind: u8) -> Result<Vec<f64>, String> {
                 return Err("Truncated Numpress SLOF payload".into());
             }
             if (input.len() - 8) / 2 > MAX_POINTS {
-                return Err("Numpress array exceeds 200,000 points".into());
+                return Err("Numpress array exceeds 50 million points".into());
             }
             for bytes in input[8..].chunks_exact(2) {
                 output.push(((u16::from_le_bytes([bytes[0], bytes[1]]) as f64) / scale).exp_m1());
@@ -123,7 +125,7 @@ pub(super) fn decode(input: &[u8], kind: u8) -> Result<Vec<f64>, String> {
                     break;
                 }
                 if output.len() >= MAX_POINTS {
-                    return Err("Numpress array exceeds 200,000 points".into());
+                    return Err("Numpress array exceeds 50 million points".into());
                 }
                 output.push(nibbles.integer()? as f64);
             }

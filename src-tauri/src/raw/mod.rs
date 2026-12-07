@@ -43,7 +43,7 @@ pub(crate) fn cached(path: &str, build: impl FnOnce() -> Result<Vec<ScanMeta>, S
     use std::hash::{Hash, Hasher};
     let md = std::fs::metadata(path).map_err(|e| e.to_string())?;
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (1u8, path, md.len(), md.modified().ok()).hash(&mut h);
+    (2u8, path, md.len(), md.modified().ok()).hash(&mut h);
     let dir = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir).join(".opendia/raw-cache");
     let file = dir.join(format!("{:016x}.json", h.finish()));

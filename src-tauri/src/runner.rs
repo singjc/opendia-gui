@@ -38,6 +38,10 @@ pub struct AnalysisConfig {
     features_out: bool,
     no_rt_refine: bool,
     im_array_as_vssc: bool,
+    enzyme: String,
+    fixed_mods: Vec<String>,
+    variable_mods: Vec<String>,
+    max_variable_mods: Option<f64>,
     prefilter_pairs: Option<f64>,
     survey_runs: Option<f64>,
     missed_cleavages: Option<f64>,
@@ -75,6 +79,10 @@ impl Default for AnalysisConfig {
             features_out: false,
             no_rt_refine: false,
             im_array_as_vssc: false,
+            enzyme: DEFAULT_ENZYME.into(),
+            fixed_mods: DEFAULT_FIXED_MODS.iter().map(|m| m.to_string()).collect(),
+            variable_mods: DEFAULT_VARIABLE_MODS.iter().map(|m| m.to_string()).collect(),
+            max_variable_mods: None,
             prefilter_pairs: None,
             survey_runs: None,
             missed_cleavages: None,
@@ -90,6 +98,25 @@ impl Default for AnalysisConfig {
     }
 }
 
+const DEFAULT_ENZYME: &str = "Trypsin/P";
+const DEFAULT_FIXED_MODS: &[&str] = &["Carbamidomethyl (C)"];
+const DEFAULT_VARIABLE_MODS: &[&str] = &["Oxidation (M)"];
+
+/// A residue modification as OpenMS names it, "Phospho (S)". OpenDIA checks the name; terminal ones are refused.
+fn is_residue_mod(name: &str) -> bool {
+    let b = name.as_bytes();
+    b.len() > 4
+        && !b[0].is_ascii_whitespace()
+        && b[0] != b'-'
+        && name.ends_with(')')
+        && b[b.len() - 2].is_ascii_uppercase()
+        && name[..b.len() - 2].ends_with(" (")
+}
+
+fn same_mods(list: &[String], defaults: &[&str]) -> bool {
+    list.len() == defaults.len() && list.iter().all(|m| defaults.contains(&m.as_str()))
+}
+
 /// Options written by the GUI. Advanced arguments may add others but never override these.
 const RESERVED: &[&str] = &[
     "in", "lib", "fasta", "out_dir", "ini", "write_ini", "help", "helphelp", "version", "threads", "debug",
@@ -99,7 +126,8 @@ const RESERVED: &[&str] = &[
     "calibration:im_array_as_vssc", "fasta_library:prefilter_pairs", "fasta_library:survey_runs",
     "fasta_library:missed_cleavages", "fasta_library:min_length", "fasta_library:max_length",
     "fasta_library:min_charge", "fasta_library:max_charge", "fasta_library:fragments",
-    "fasta_library:instrument", "fasta_library:nce", "fasta_library:library_im",
+    "fasta_library:instrument", "fasta_library:nce", "fasta_library:library_im", "fasta_library:enzyme",
+    "fasta_library:fixed_mods", "fasta_library:variable_mods", "fasta_library:max_variable_mods",
 ];
 
 fn is_fasta(path: &Path) -> bool {
@@ -109,7 +137,7 @@ fn is_fasta(path: &Path) -> bool {
 }
 
 /// (flag, value, min, max, integer)
-fn number_rules(c: &AnalysisConfig) -> [(&'static str, Option<f64>, f64, f64, bool); 15] {
+fn number_rules(c: &AnalysisConfig) -> [(&'static str, Option<f64>, f64, f64, bool); 16] {
     [
         ("report:q", c.report_q, 0.0, 1.0, false),
         ("report:peptide_q", c.peptide_q, 0.0, 1.0, false),
@@ -120,6 +148,7 @@ fn number_rules(c: &AnalysisConfig) -> [(&'static str, Option<f64>, f64, f64, bo
         ("fasta_library:prefilter_pairs", c.prefilter_pairs, 0.0, 1e9, true),
         ("fasta_library:survey_runs", c.survey_runs, 0.0, 1e6, true),
         ("fasta_library:missed_cleavages", c.missed_cleavages, 0.0, 10.0, true),
+        ("fasta_library:max_variable_mods", c.max_variable_mods, 0.0, 5.0, true),
         ("fasta_library:min_length", c.min_length, 4.0, 100.0, true),
         ("fasta_library:max_length", c.max_length, 4.0, 100.0, true),
         ("fasta_library:min_charge", c.min_charge, 1.0, 10.0, true),
@@ -295,6 +324,16 @@ fn validate(config: &AnalysisConfig, registry: &FormatRegistry) -> Result<Vec<St
         || !matches!(config.library_im.as_str(), "auto" | "on" | "off")
     {
         return Err("Invalid analysis option value".into());
+    }
+    let enzyme = config.enzyme.trim();
+    if enzyme.is_empty() || enzyme.starts_with('-') || enzyme != config.enzyme {
+        return Err("Invalid enzyme".into());
+    }
+    if let Some(bad) = config.fixed_mods.iter().chain(&config.variable_mods).find(|m| !is_residue_mod(m)) {
+        return Err(format!("\"{bad}\" is not a residue modification such as Phospho (S)"));
+    }
+    if let Some(both) = config.fixed_mods.iter().find(|m| config.variable_mods.contains(m)) {
+        return Err(format!("{both} cannot be both fixed and variable"));
     }
     if config.library_decoys == "predict" && is_fasta(Path::new(&config.reference)) {
         return Err("Predicted decoys apply to -lib libraries, not FASTA".into());
@@ -515,6 +554,18 @@ fn build_args(
             continue;
         }
         args.extend([format!("-{flag}"), v.to_string()]);
+    }
+    if fasta && config.enzyme != DEFAULT_ENZYME {
+        args.extend(["-fasta_library:enzyme".into(), config.enzyme.clone()]);
+    }
+    // An empty list is allowed: the option with no values (for example no variable modifications).
+    if fasta && !same_mods(&config.fixed_mods, DEFAULT_FIXED_MODS) {
+        args.push("-fasta_library:fixed_mods".into());
+        args.extend(config.fixed_mods.iter().cloned());
+    }
+    if fasta && !same_mods(&config.variable_mods, DEFAULT_VARIABLE_MODS) {
+        args.push("-fasta_library:variable_mods".into());
+        args.extend(config.variable_mods.iter().cloned());
     }
     if fasta && config.fasta_instrument != "auto" {
         args.extend(["-fasta_library:instrument".into(), config.fasta_instrument.clone()]);
@@ -771,6 +822,44 @@ mod tests {
         assert!(args.windows(2).any(|p| p[0] == "-report:q" && p[1] == "0.05"));
         assert!(args.iter().any(|a| a == "-report:peakmaps_out"));
         assert!(!args.iter().any(|a| a.starts_with("-fasta_library:")));
+    }
+    #[test]
+    fn fasta_digestion_and_modifications() {
+        let dir = tempfile::tempdir().unwrap();
+        let raw = dir.path().join("sample.mzML");
+        let reference = dir.path().join("human.fasta");
+        File::create(&raw).unwrap();
+        File::create(&reference).unwrap();
+        let base = AnalysisConfig {
+            executable: std::env::current_exe().unwrap().to_string_lossy().into_owned(),
+            raw_files: vec![raw.to_string_lossy().into_owned()],
+            reference: reference.to_string_lossy().into_owned(),
+            output_dir: dir.path().to_string_lossy().into_owned(),
+            ..AnalysisConfig::default()
+        };
+        let registry = registry().unwrap();
+        let args = build_args(&base, &[raw.clone()], &reference, validate(&base, &registry).unwrap());
+        assert!(!args.iter().any(|a| a.contains("enzyme") || a.contains("_mods")), "defaults send nothing");
+        let config = AnalysisConfig {
+            enzyme: "Lys-C".into(),
+            fixed_mods: vec![],
+            variable_mods: vec!["Oxidation (M)".into(), "Phospho (S)".into(), "Ala->Arg (A)".into()],
+            max_variable_mods: Some(2.0),
+            ..base.clone()
+        };
+        let args = build_args(&config, &[raw], &reference, validate(&config, &registry).unwrap());
+        let i = args.iter().position(|a| a == "-fasta_library:fixed_mods").unwrap();
+        assert_eq!(args[i + 1..i + 5], ["-fasta_library:variable_mods", "Oxidation (M)", "Phospho (S)", "Ala->Arg (A)"]);
+        assert!(args.windows(2).any(|p| p[0] == "-fasta_library:enzyme" && p[1] == "Lys-C"));
+        assert!(args.windows(2).any(|p| p[0] == "-fasta_library:max_variable_mods" && p[1] == "2"));
+        for bad in ["Acetyl (Protein N-term)", "-in (X)", "Phospho", "Phospho (s)"] {
+            let c = AnalysisConfig { variable_mods: vec![bad.into()], ..base.clone() };
+            assert!(validate(&c, &registry).is_err(), "{bad}");
+        }
+        let both = AnalysisConfig { variable_mods: vec!["Carbamidomethyl (C)".into()], ..base.clone() };
+        assert!(validate(&both, &registry).is_err());
+        assert!(validate(&AnalysisConfig { enzyme: "-in".into(), ..base }, &registry).is_err());
+        assert!(split_advanced("-fasta_library:variable_mods x").is_err());
     }
     #[test]
     fn managed_parameters_cannot_be_overridden() {

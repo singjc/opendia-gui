@@ -21,6 +21,10 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 - Web version: **Install OpenDIA** downloads the engine from the latest release.
 - Web app on GitHub Pages: it runs analyses with OpenDIA on your computer. `opendia-worker` and
   `npm run web:local` print a web app link with a key; the page then calls OpenDIA on `127.0.0.1`.
+- Analysis: with a FASTA, Scientific settings show the digestion (enzyme from the OpenMS list,
+  missed cleavages, peptide length) and the modifications: buttons for carbamidomethyl (C),
+  oxidation (M) and phospho (S, T, Y), any other UniMod residue modification by name, and the
+  maximum number of variable modifications per peptide.
 - Analysis: **Download from UniProt** builds the protein database for one or more organisms
   (common ones listed, others by name or taxonomy ID), reviewed proteins only or all, optional
   isoforms, 379 common contaminants and the iRT peptides, with protein counts before downloading.

@@ -20,6 +20,25 @@ test('library references map to -lib and FASTA to -fasta with FASTA-only options
   assert.ok(!fasta.includes('-report:peakmaps_out')&&!fasta.includes('-report:peakmaps_q'));
 });
 
+test('FASTA digestion and modifications: only changed values are sent, an empty list is allowed, bad names are refused',async()=>{
+  const flags=args=>args.filter(a=>/enzyme|_mods/.test(a));
+  assert.deepEqual(flags(buildArgs({...base,reference:'/db/h.fasta'})),[],'defaults send nothing');
+  const args=buildArgs({...base,reference:'/db/h.fasta',enzyme:'Lys-C',maxVariableMods:2,fixedMods:[],variableMods:['Oxidation (M)','Phospho (S)','Ala->Arg (A)']});
+  assert.deepEqual(args.slice(args.indexOf('-fasta_library:fixed_mods'),args.indexOf('-fasta_library:fixed_mods')+5),
+    ['-fasta_library:fixed_mods','-fasta_library:variable_mods','Oxidation (M)','Phospho (S)','Ala->Arg (A)']);
+  assert.ok(args.includes('Lys-C')&&args.includes('-fasta_library:max_variable_mods'));
+  assert.deepEqual(flags(buildArgs({...base,reference:'/lib/a.pqp',enzyme:'Lys-C',variableMods:[]})),[],'not sent with -lib');
+  assert.throws(()=>buildArgs({...base,reference:'/db/h.fasta',enzyme:'Bogus'}),/Unknown enzyme/);
+  assert.throws(()=>buildArgs({...base,reference:'/db/h.fasta',variableMods:['Acetyl (Protein N-term)']}),/residue modification/);
+  assert.throws(()=>buildArgs({...base,reference:'/db/h.fasta',variableMods:['-in (X)']}),/residue modification/);
+  assert.throws(()=>buildArgs({...base,reference:'/db/h.fasta',variableMods:['Carbamidomethyl (C)']}),/both fixed and variable/);
+  assert.throws(()=>validateAdvanced(splitArgs('-fasta_library:variable_mods x')),/managed/);
+  assert.deepEqual(migrateConfig({fixedMods:null,variableMods:[1]}).variableMods,['Oxidation (M)']);
+  const known=(await import('../resources/unimod-mods.json',{with:{type:'json'}})).default;
+  for(const mod of ['Carbamidomethyl (C)','Oxidation (M)','Phospho (S)','Phospho (T)','Phospho (Y)','Deamidated (N)'])assert.ok(known.includes(mod),mod);
+  assert.ok(known.every(mod=>buildArgs({...base,reference:'/db/h.fasta',variableMods:[mod],fixedMods:[]})),'every listed name passes the check');
+});
+
 test('invalid values and GUI-owned advanced flags are rejected',()=>{
   assert.throws(()=>buildArgs({...base,reference:'/lib/a.pqp',reportQ:2}),/between 0 and 1/);
   assert.throws(()=>buildArgs({...base,reference:'/db/a.fasta',minLength:20,maxLength:10}),/length/);

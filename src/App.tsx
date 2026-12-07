@@ -9,7 +9,8 @@ import {
   Library, LoaderCircle, Play, Plus, Settings2, Square, Terminal,
   Trash2, TriangleAlert, X, ChartNoAxesCombined, Save, Search, FileText, Maximize2, Minimize2, Server
 } from 'lucide-react';
-import { buildArgs, formatCommand, splitArgs, validateAdvanced, migrateConfig, referenceFlag, DEFAULT_CONFIG, type AnalysisConfig } from './command.ts';
+import { buildArgs, formatCommand, splitArgs, validateAdvanced, migrateConfig, referenceFlag, DEFAULT_CONFIG, ENZYMES, type AnalysisConfig } from './command.ts';
+import ModificationSettings from './ModificationSettings.tsx';
 import { detectFormat } from './formats.ts';
 import { parseHelp, filterHelp, helpDefaultArgument, type HelpSection } from './help.ts';
 import WorkerPathPicker from './WorkerPathPicker.tsx';
@@ -787,14 +788,21 @@ export default function App() {
               <label className="checkrow"><input type="checkbox" checked={config.imArrayAsVssc} onChange={e=>set('imArrayAsVssc',e.target.checked)}/> Treat unlabelled ion-mobility values in mzML files as 1/K0</label>
             </div>
             <div className="two-col"><NumberSetting label="Log detail (0 = summary, 10 = everything)" value={config.debugLevel} onChange={v=>set('debugLevel',v)} placeholder="0" min={0} max={10} step={1}/></div>
-            {referenceFlag(config.reference)==='-fasta'&&<><p className="muted small">Predicted library from your FASTA:</p>
+            {referenceFlag(config.reference)==='-fasta'&&<><p className="muted small">Digestion of your protein database (FASTA):</p>
+            <div className="two-col">
+              <Field label="Enzyme"><div className="select-wrap"><select aria-label="Enzyme" value={config.enzyme} onChange={e=>set('enzyme',e.target.value)}>{ENZYMES.map(name=><option key={name} value={name}>{name}{name===DEFAULT_CONFIG.enzyme?' (default)':''}</option>)}</select><ChevronDown size={15}/></div></Field>
+              <NumberSetting label="Missed cleavages" value={config.missedCleavages} onChange={v=>set('missedCleavages',v)} placeholder="1" min={0} step={1}/>
+              <NumberSetting label="Minimum peptide length" value={config.minLength} onChange={v=>set('minLength',v)} placeholder="7" min={4} step={1}/>
+              <NumberSetting label="Maximum peptide length" value={config.maxLength} onChange={v=>set('maxLength',v)} placeholder="30" min={4} step={1}/>
+            </div>
+            <p className="muted small">Modifications:</p>
+            <ModificationSettings fixed={config.fixedMods} variable={config.variableMods} onChange={(fixedMods,variableMods)=>setConfig(previous=>({...previous,fixedMods,variableMods}))}/>
+            <div className="two-col"><NumberSetting label="Maximum variable modifications per peptide" value={config.maxVariableMods} onChange={v=>set('maxVariableMods',v)} placeholder="1" min={0} max={5} step={1}/></div>
+            <p className="muted small">Library prediction:</p>
             <div className="two-col">
               <NumberSetting label="Peptides kept after the quick survey (0 = keep all)" value={config.prefilterPairs} onChange={v=>set('prefilterPairs',v)} placeholder="1,600,000" min={0} step={1}/>
               <NumberSetting label="Runs used for the survey (0 = all)" value={config.surveyRuns} onChange={v=>set('surveyRuns',v)} placeholder="All" min={0} step={1}/>
-              <NumberSetting label="Missed cleavages" value={config.missedCleavages} onChange={v=>set('missedCleavages',v)} placeholder="1" min={0} step={1}/>
               <NumberSetting label="Fragments per peptide in the library" value={config.fragments} onChange={v=>set('fragments',v)} placeholder="12" min={5} max={99} step={1}/>
-              <NumberSetting label="Minimum peptide length" value={config.minLength} onChange={v=>set('minLength',v)} placeholder="7" min={4} step={1}/>
-              <NumberSetting label="Maximum peptide length" value={config.maxLength} onChange={v=>set('maxLength',v)} placeholder="30" min={4} step={1}/>
               <NumberSetting label="Minimum precursor charge" value={config.minCharge} onChange={v=>set('minCharge',v)} placeholder="2" min={1} step={1}/>
               <NumberSetting label="Maximum precursor charge" value={config.maxCharge} onChange={v=>set('maxCharge',v)} placeholder="4" min={1} step={1}/>
               <Field label="Instrument (for prediction)"><div className="select-wrap"><select aria-label="PeptDeep instrument" value={config.fastaInstrument} onChange={e=>set('fastaInstrument',e.target.value as AnalysisConfig['fastaInstrument'])}>
@@ -802,7 +810,7 @@ export default function App() {
               </select><ChevronDown size={15}/></div></Field>
               <NumberSetting label="Collision energy (NCE)" value={config.fastaNce} onChange={v=>set('fastaNce',v)} placeholder="30" min={0} max={100}/>
               <Field label="Predicted ion mobility"><div className="select-wrap"><select aria-label="Predicted ion mobility" value={config.libraryIm} onChange={e=>set('libraryIm',e.target.value as AnalysisConfig['libraryIm'])}><option value="auto">Automatic (on for timsTOF)</option><option value="on">On</option><option value="off">Off</option></select><ChevronDown size={15}/></div></Field>
-            </div><small className="field-foot">Digestion uses trypsin, with carbamidomethyl (C) fixed and oxidation (M) variable. To change these, use Advanced options.</small></>}
+            </div></>}
             {referenceFlag(config.reference)==='-lib'&&<><p className="muted small">Spectral library options:</p>
             <div className="two-col">
               <Field label="Second library for scoring (optional)"><input aria-label="Scoring library" value={config.scoringLibrary} onChange={e=>set('scoringLibrary',e.target.value)} placeholder="Same peptides, more fragments"/></Field>

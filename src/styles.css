@@ -762,3 +762,4 @@ button.qc-bar-row:hover,button.qc-bar-row.selected{background:#eaf4fc;border-rad
 .run-ov-grid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:12px;align-items:stretch}.run-ov-grid>.raw-plot-frame{display:flex;flex-direction:column}.run-ov-grid .run-ov-windows{flex:1}.run-ov-windows{width:100%;display:block}
 .run-ov-nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.run-ov-spectra{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
 @media(max-width:1000px){.run-ov-grid,.run-ov-spectra{grid-template-columns:1fr}}
+.mod-add{display:flex;gap:8px;align-items:center;margin-top:10px}.mod-add input{flex:1;min-width:0}.mod-add .select-wrap{flex:none;width:120px}.mod-settings .raw-pep-chip .icon-button{padding:0 0 0 4px;vertical-align:middle}

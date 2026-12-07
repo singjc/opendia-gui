@@ -31,6 +31,12 @@ export type AnalysisConfig = {
   noRtRefine: boolean;
   imArrayAsVssc: boolean;
   // FASTA library
+  /** OpenMS enzyme name (-fasta_library:enzyme). */
+  enzyme: string;
+  /** UniMod residue modifications, "Name (residue)", as OpenMS names them. */
+  fixedMods: string[];
+  variableMods: string[];
+  maxVariableMods: number | null;
   prefilterPairs: number | null;
   surveyRuns: number | null;
   missedCleavages: number | null;
@@ -44,6 +50,17 @@ export type AnalysisConfig = {
   libraryIm: 'auto' | 'on' | 'off';
 };
 
+/** The enzymes of OpenMS (share/OpenMS/CHEMISTRY/Enzymes.xml), common ones first. OpenDIA's default is Trypsin/P. */
+export const ENZYMES = ['Trypsin/P', 'Trypsin', 'Lys-C', 'Lys-C/P', 'Lys-N', 'Arg-C', 'Arg-C/P', 'Asp-N', 'Asp-N/B', 'Asp-N_ambic',
+  'Glu-C+P', 'V8-E', 'V8-DE', 'Chymotrypsin', 'Chymotrypsin/P', 'TrypChymo', 'PepsinA', 'PepsinA + P', 'CNBr', 'Formic_acid',
+  'leukocyte elastase', 'proline endopeptidase', 'glutamyl endopeptidase', 'Alpha-lytic protease', '2-iodobenzoate',
+  'iodosobenzoate', 'staphylococcal protease/D', 'proline-endopeptidase/HKR', 'cyanogen-bromide', 'Clostripain/P',
+  'elastase-trypsin-chymotrypsin', 'no cleavage', 'unspecific cleavage'];
+
+/** A residue modification as OpenMS names it: "Phospho (S)". Terminal ones ("Acetyl (Protein N-term)") are not allowed. */
+export const isResidueMod = (name: string) => /^[^\s-].* \([A-Z]\)$/.test(name);
+const sameMods = (a: string[], b: string[]) => a.length === b.length && a.every(mod => b.includes(mod));
+
 export const DEFAULT_CONFIG: AnalysisConfig = {
   executable: '', rawFiles: [], reference: '', outputDir: '', threads: null, extraArgs: '',
   scoringLibrary: '', libraryDecoys: 'library', debugLevel: null,
@@ -51,6 +68,7 @@ export const DEFAULT_CONFIG: AnalysisConfig = {
   // Peak maps feed the Results chromatogram/mobilogram/spectrum viewer; they cost one extra spectrum replay.
   peakmapsOut: true, peakmapsQ: null, peakmapsRtPadding: null, peakmapsDecoys: false, featuresOut: false,
   noRtRefine: false, imArrayAsVssc: false,
+  enzyme: 'Trypsin/P', fixedMods: ['Carbamidomethyl (C)'], variableMods: ['Oxidation (M)'], maxVariableMods: null,
   prefilterPairs: null, surveyRuns: null, missedCleavages: null, minLength: null, maxLength: null,
   minCharge: null, maxCharge: null, fragments: null, fastaInstrument: 'auto', fastaNce: null, libraryIm: 'auto',
 };
@@ -62,7 +80,9 @@ export function migrateConfig(stored: Record<string, unknown> | null | undefined
     const value = stored?.[key];
     const fallback = (DEFAULT_CONFIG as Record<string, unknown>)[key];
     // Numeric settings default to null (OpenDIA default); anything else keeps the type of its default.
-    const valid = fallback === null ? value === null || typeof value === 'number' : typeof value === typeof fallback;
+    const valid = fallback === null ? value === null || typeof value === 'number'
+      : Array.isArray(fallback) ? Array.isArray(value) && value.every(item => typeof item === 'string')
+      : typeof value === typeof fallback;
     if (value !== undefined && valid) next[key] = value;
   }
   if (!Array.isArray(next.rawFiles)) next.rawFiles = [];
@@ -80,7 +100,8 @@ const RESERVED = new Set(['in', 'lib', 'fasta', 'out_dir', 'ini', 'write_ini', '
   'report:features_out', 'calibration:no_rt_refine', 'calibration:im_array_as_vssc', 'fasta_library:prefilter_pairs',
   'fasta_library:survey_runs', 'fasta_library:missed_cleavages', 'fasta_library:min_length', 'fasta_library:max_length',
   'fasta_library:min_charge', 'fasta_library:max_charge', 'fasta_library:fragments', 'fasta_library:instrument',
-  'fasta_library:nce', 'fasta_library:library_im']);
+  'fasta_library:nce', 'fasta_library:library_im', 'fasta_library:enzyme', 'fasta_library:fixed_mods', 'fasta_library:variable_mods',
+  'fasta_library:max_variable_mods']);
 
 // Tokenizer for argument arrays only. Never pass the result to a shell.
 export function splitArgs(text: string): string[] {
@@ -128,6 +149,7 @@ function numberRules(c: AnalysisConfig): NumberRule[] {
     ['Survey prefilter pairs', '-fasta_library:prefilter_pairs', c.prefilterPairs, 0, 1e9, true],
     ['Survey runs', '-fasta_library:survey_runs', c.surveyRuns, 0, 1e6, true],
     ['Missed cleavages', '-fasta_library:missed_cleavages', c.missedCleavages, 0, 10, true],
+    ['Maximum variable modifications', '-fasta_library:max_variable_mods', c.maxVariableMods, 0, 5, true],
     ['Minimum peptide length', '-fasta_library:min_length', c.minLength, 4, 100, true],
     ['Maximum peptide length', '-fasta_library:max_length', c.maxLength, 4, 100, true],
     ['Minimum precursor charge', '-fasta_library:min_charge', c.minCharge, 1, 10, true],
@@ -159,6 +181,9 @@ export function buildArgs(config: AnalysisConfig): string[] {
     ['PeptDeep instrument', c.fastaInstrument, ['auto', 'QE', 'Lumos', 'timsTOF', 'SciexTOF', 'ThermoTOF']],
     ['Library ion mobility', c.libraryIm, ['auto', 'on', 'off']]];
   for (const [label, value, allowed] of enums) if (!allowed.includes(value)) errors.push(`Invalid ${label}.`);
+  if (!ENZYMES.includes(c.enzyme)) errors.push(`Unknown enzyme "${c.enzyme}".`);
+  for (const mod of [...c.fixedMods, ...c.variableMods]) if (!isResidueMod(mod)) errors.push(`"${mod}" is not a residue modification such as Phospho (S).`);
+  for (const mod of c.fixedMods) if (c.variableMods.includes(mod)) errors.push(`${mod} cannot be both fixed and variable.`);
   if (c.scoringLibrary.trim() && !/\.(pqp|parquet)$/i.test(c.scoringLibrary.trim())) errors.push('The scoring library must be a .pqp or OpenDIA .parquet file.');
   const fasta = referenceFlag(c.reference) === '-fasta';
   if (c.libraryDecoys === 'predict' && fasta) errors.push('Predicted decoys apply to -lib libraries; FASTA libraries already contain paired decoys.');
@@ -182,6 +207,10 @@ export function buildArgs(config: AnalysisConfig): string[] {
     if (flag.startsWith('-report:peakmaps') && !c.peakmapsOut) continue;
     args.push(flag, String(value));
   }
+  if (fasta && c.enzyme !== DEFAULT_CONFIG.enzyme) args.push('-fasta_library:enzyme', c.enzyme);
+  // An empty list is allowed: the option with no values (for example no variable modifications).
+  if (fasta && !sameMods(c.fixedMods, DEFAULT_CONFIG.fixedMods)) args.push('-fasta_library:fixed_mods', ...c.fixedMods);
+  if (fasta && !sameMods(c.variableMods, DEFAULT_CONFIG.variableMods)) args.push('-fasta_library:variable_mods', ...c.variableMods);
   if (fasta && c.fastaInstrument !== 'auto') args.push('-fasta_library:instrument', c.fastaInstrument);
   if (fasta && c.libraryIm !== 'auto') args.push('-fasta_library:library_im', c.libraryIm);
   return [...args, ...extras];

@@ -96,9 +96,17 @@ The page where an analysis is set up and started.
 2. **Analysis settings.** Where to save the results (each analysis gets its own subfolder), how
    many CPU cores to use (default: all but two), the result table format, and whether to save the
    chromatograms and spectra needed to inspect each identification afterwards.
-3. **Scientific settings** (optional). FDR thresholds (precursor, peptide, protein), digestion and
-   charge limits for FASTA libraries, the instrument and collision energy used for prediction,
-   library decoys, and the survey size. A blank field means "use OpenDIA's default".
+3. **Scientific settings** (optional). FDR thresholds (precursor, peptide, protein), library
+   decoys, and the survey size. With a FASTA file, this section also shows the digestion (enzyme,
+   missed cleavages, peptide length), the modifications, the charge limits, and the instrument and
+   collision energy used for prediction. A blank field means "use OpenDIA's default".
+
+   **Modifications.** Buttons turn on the common ones: carbamidomethyl (C) fixed (on by default),
+   oxidation (M) variable (on by default) and phospho (S, T, Y) variable. **Other modification**
+   adds any UniMod residue modification by its OpenMS name, for example `Deamidated (N)`; the list
+   suggests the names (`resources/unimod-mods.json`, made from the OpenMS UniMod file by
+   `scripts/unimod-mods.mjs`). Terminal modifications, such as protein N-terminal acetylation, are
+   not available: OpenDIA makes no decoys for them.
 4. **Advanced options.** Any other OpenDIA command-line option. Options that the form already sets
    are refused here so they cannot conflict.
 5. **Command preview** shows the exact command that will run.

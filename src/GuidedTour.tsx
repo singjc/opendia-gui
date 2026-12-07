@@ -22,7 +22,7 @@ export default function GuidedTour({steps,tab,onTabChange,onClose}:Props) {
     if (tab !== step.tab) {onTabChange(step.tab);return;}
     // A data-dependent control may not exist yet: focus the tab itself rather than a hidden element.
     const element = document.querySelector<HTMLElement>(`[data-tour="${step.target}"]`);
-    const fallback = document.querySelector<HTMLElement>(`[data-tour="${step.tab==='Results'?'results-content':step.tab==='Chromatograms'?'raw-explorer':'nav-'+step.tab}"]`);
+    const fallback = document.querySelector<HTMLElement>(`[data-tour="${step.tab==='Results'?'results-content':step.tab==='Chromatograms'?'raw-peptide':'nav-'+step.tab}"]`);
     const focus = element && element.getClientRects().length ? element : fallback;
     if (!focus) {setRect(null);return;}
     focus.scrollIntoView({behavior:'auto',block:'center',inline:'nearest'});

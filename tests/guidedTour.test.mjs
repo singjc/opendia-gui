@@ -70,7 +70,7 @@ test('guided tour covers the recent workflow without claiming unimplemented scie
 
 test('dynamic tour panels fall back to stable workspace content without opening controls',()=>{
   const tour=readFileSync(join(process.cwd(),'src','GuidedTour.tsx'),'utf8');
-  assert.match(tour,/step\.tab==='Chromatograms'\?'raw-explorer'/);
+  assert.match(tour,/step\.tab==='Chromatograms'\?'raw-peptide'/);
   assert.match(tour,/step\.tab==='Chromatograms'\?'Raw data'/);
   assert.match(tour,/scrollIntoView/);
   assert.doesNotMatch(tour,/\.click\(\)/);

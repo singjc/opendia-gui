@@ -127,7 +127,7 @@ export default function RawPeptideView({rawFiles,reference,resultsReady,results=
     <h2>Look at your raw data</h2>
     <p className="muted small">Check a run, then pick a peptide to see its precursor and fragment signal in each run. Reads mzML, Bruker .d and Thermo .raw files.</p>
     <div className="raw-pep-step"><span className="section-number">1</span><div><strong>Runs</strong>
-      <div className="raw-pep-chips">{files.map(f=><button type="button" key={f} className={`raw-pep-chip ${chosen.includes(f)?'on':''}`} aria-pressed={chosen.includes(f)}
+      <div className="raw-pep-chips" data-tour="raw-runs">{files.map(f=><button type="button" key={f} className={`raw-pep-chip ${chosen.includes(f)?'on':''}`} aria-pressed={chosen.includes(f)}
         onClick={()=>setChosen(c=>c.includes(f)?c.filter(x=>x!==f):[...c,f])}>{chosen.includes(f)?'✓ ':''}{runLabel(f)}</button>)}
         <button type="button" className="button secondary small-btn" disabled={!onConfigureInputs} onClick={onConfigureInputs}><ArrowRight size={13}/> Add or remove runs</button></div>
       {rawFiles.length>files.length&&<p className="muted small">{rawFiles.length-files.length} run(s) in another format are not shown. Convert them to mzML to look at them here.</p>}
@@ -140,14 +140,14 @@ export default function RawPeptideView({rawFiles,reference,resultsReady,results=
         {ovOpen&&<RunOverview path={ovFile} overview={ov??null} error={overviews[ovFile]?.error} target={ovTarget}
           onPickTime={pep&&views[ovFile]?.extract?(rt=>void loadScan(ovFile,rt)):undefined}/>}
       </section></div></div>
-    <div className="raw-pep-step"><span className="section-number">2</span><div style={{minWidth:0,flex:1}}><strong>Peptide</strong>
+    <div className="raw-pep-step" data-tour="raw-peptide-pick"><span className="section-number">2</span><div style={{minWidth:0,flex:1}}><strong>Peptide</strong>
       <div className="raw-pep-tabs" role="tablist">{([['results','From the results'],['library','From the library'],['typed','Type a peptide']] as const).map(([k,t])=>
         <button type="button" role="tab" key={k} aria-selected={source===k} className={source===k?'on':''} onClick={()=>setSource(k)}>{t}</button>)}</div>
       {source==='results'&&<ResultsPicker ready={resultsReady} local={results} reference={reference} onPick={setPep} onError={setPepError}/>}
       {source==='library'&&<LibraryPicker reference={reference} onPick={setPep} onError={setPepError}/>}
       {source==='typed'&&<TypedPeptide onPick={setPep} onError={setPepError}/>}
       {pepError&&<p className="inline-error" role="alert">{pepError}</p>}</div></div>
-    {pep&&<div className="raw-pep-step"><span className="section-number">3</span><div style={{minWidth:0,flex:1}}>
+    {pep&&<div className="raw-pep-step" data-tour="raw-signal"><span className="section-number">3</span><div style={{minWidth:0,flex:1}}>
       <strong>Signal of {pep.sequence}, charge {pep.charge}</strong> <span className="muted small">· precursor m/z {pep.precursorMz.toFixed(4)}{pep.im!==null?` · 1/K0 ${pep.im.toFixed(3)}`:''} · {pep.source}</span>
       <div className="raw-pep-row">
         <label>m/z tolerance<select value={ppm} onChange={e=>setPpm(+e.target.value)}>{[10,20,50].map(v=><option key={v} value={v}>{v} ppm</option>)}</select></label>

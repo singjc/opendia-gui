@@ -171,10 +171,13 @@ jobs:
 
       - name: Build opendia-worker (Linux, macOS)
         # One executable that runs the web version on a workstation or cluster (docs/GUI.md). It uses dist/ from
-        # the app build. No opendia-science: this runner's glibc is newer than the one of most clusters.
+        # the app build and contains opendia-science (raw data, plots, UniProt download, assistant).
+        # On Linux the helper needs the glibc of this runner or newer (the newest GLIBC_ version is printed).
         if: runner.os != 'Windows'
         run: |
-          node scripts/build-worker.mjs --out build/worker --science ''
+          cargo build --release --manifest-path src-tauri/Cargo.toml --bin opendia-science
+          if [[ $RUNNER_OS == Linux ]]; then objdump -T src-tauri/target/release/opendia-science | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1; fi
+          node scripts/build-worker.mjs --out build/worker --science src-tauri/target/release/opendia-science
           cp build/worker/opendia-worker-* dist-app/
           ./dist-app/opendia-worker-* --help | head -1
 

@@ -174,7 +174,7 @@ refuses other names.
 |---|---|
 | Run analyses, the log and the run timer, History | Yes |
 | Results tables and quantification | Yes |
-| Calibration, score plots, chromatograms and spectra, **Download from UniProt**, Assistant | Only when the worker contains the `opendia-science` helper. The release files do not contain it yet. |
+| Calibration, score plots, chromatograms and spectra, Raw data, **Download from UniProt**, Assistant | Yes. The worker contains the `opendia-science` helper. On Linux the helper needs Ubuntu 24.04, RHEL 10 or a newer Linux. |
 | **Add files**, **Browse…** | Yes. They open OpenDIA's own file dialog, with the files of the other computer. Do not use **System dialog…** in it: that dialog appears on the screen of the other computer. |
 | Drag and drop of files from your own computer | Copies the files to the other computer first. For large runs, copy them with `scp` or `rsync` instead. |
 
@@ -189,6 +189,7 @@ refuses other names.
 | `install-engine` says `HTTP 404` | The repository is private: set `GITHUB_TOKEN`. |
 | `install-engine` cannot connect | The computer has no internet. On a cluster, run it on a login node. |
 | `GLIBC_2.28 not found` | The Linux of that computer is too old for `opendia-worker`. |
+| `GLIBC_2.38 not found` (or `2.39`) in a plot, Raw data or UniProt error | The Linux of that computer is too old for the `opendia-science` helper. Analyses and result tables still work. |
 | "Could not read the calibration reports: Unknown science operation" | The `opendia-science` helper in the worker is older than the app. Use a newer `opendia-worker`. |
 
 ## Without opendia-worker

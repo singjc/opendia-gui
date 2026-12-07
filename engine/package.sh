@@ -143,12 +143,18 @@ openms_ref=$(git -C "$source" rev-parse HEAD 2>/dev/null || echo unknown)
 printf '{"version":"%s","platform":"%s","openmsRef":"%s"}\n' "$version" "$platform" "$openms_ref" > "$stage/engine.json"
 
 # ---- smoke test: the packaged OpenDIA starts from its own folder ---------------
+status=0
 if [[ $platform == windows-* ]]; then
-  (cd "$out" && cmd //c "$name\\OpenDIA.cmd --help" > "$out/help.txt" 2>&1)
+  (cd "$out" && cmd //c "$name\\OpenDIA.cmd --help" > "$out/help.txt" 2>&1) || status=$?
 else
-  (cd "$out" && env -u LD_LIBRARY_PATH -u DYLD_LIBRARY_PATH "$stage/OpenDIA" --help > "$out/help.txt" 2>&1)
+  (cd "$out" && env -u LD_LIBRARY_PATH -u DYLD_LIBRARY_PATH "$stage/OpenDIA" --help > "$out/help.txt" 2>&1) || status=$?
 fi
-grep -q 'OpenDIA' "$out/help.txt" || { cat "$out/help.txt" >&2; echo "Packaged OpenDIA did not start" >&2; exit 1; }
+if ((status)) || ! grep -q 'OpenDIA' "$out/help.txt"; then
+  cat "$out/help.txt" >&2
+  # A crash at start is often a library that the loader cannot find: show what is still looked up through @rpath.
+  if [[ $platform == macos-* ]]; then otool -L "$stage/bin/$exe" "$stage"/lib/* | grep -E '^[^[:space:]]|@rpath|@loader_path' >&2 || true; fi
+  echo "Packaged OpenDIA did not start (exit $status)" >&2; exit 1
+fi
 rm -f "$out/help.txt"
 
 # ---- archive -------------------------------------------------------------

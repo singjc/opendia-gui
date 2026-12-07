@@ -1,11 +1,11 @@
 /** Raw data tab: one peptide's precursor and fragment signal, read from the raw files (not from saved results). */
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {ArrowRight,Download,Search,X} from 'lucide-react';
+import {ArrowRight,ChevronDown,ChevronRight,Download,Search,X} from 'lucide-react';
 import TracePlot,{TraceLegend,OTHER_PEAKS,type LegendControls,type Trace,type TraceBounds} from './TracePlot';
 import {indexWorkerResults,listWorkerTsvArtifacts,pageWorkerResults} from './webAnalysis';
 import type {ResultColumn,ResultData,ResultRow} from './results';
 import {rawCall} from './rawApi';
-import RawDataExplorer,{type RawInspectionRequest,type RawOverview} from './RawDataExplorer';
+import RunOverview,{RunStats,type RawInspectionRequest,type RawOverview} from './RunOverview';
 
 type Ion={label:string;mz:number};
 type RunPeak={left:number;right:number;apex:number;q:number|null};
@@ -131,12 +131,15 @@ export default function RawPeptideView({rawFiles,reference,resultsReady,results=
         onClick={()=>setChosen(c=>c.includes(f)?c.filter(x=>x!==f):[...c,f])}>{chosen.includes(f)?'✓ ':''}{runLabel(f)}</button>)}
         <button type="button" className="button secondary small-btn" disabled={!onConfigureInputs} onClick={onConfigureInputs}><ArrowRight size={13}/> Add or remove runs</button></div>
       {rawFiles.length>files.length&&<p className="muted small">{rawFiles.length-files.length} run(s) in another format are not shown. Convert them to mzML to look at them here.</p>}
-      <details className="raw-pep-overview" open={ovOpen} onToggle={e=>setOvOpen((e.currentTarget as HTMLDetailsElement).open)}>
-        <summary><strong>Run overview</strong> <span className="muted small">{runLabel(ovFile)}{ov?` · ${ov.totalSpectra.toLocaleString()} spectra · ${fmt((ov.rtEnd-ov.rtStart)/60)} min${ov.distinctIsolationWindows?` · ${ov.distinctWindowsExact===false?'≥':''}${ov.distinctIsolationWindows} DIA windows`:''}`:''}</span></summary>
-        <div className="raw-pep-row" data-tour="raw-input"><label>Run<select aria-label="Run for the overview" value={ovFile} onChange={e=>{setOvRun(e.target.value);if(mode==='single'&&chosen.includes(e.target.value))setSingle(e.target.value);}}>{files.map(f=><option key={f} value={f}>{runLabel(f)}</option>)}</select></label></div>
-        {ovOpen&&<RawDataExplorer path={ovFile} overview={ov??null} error={overviews[ovFile]?.error} target={ovTarget}
+      <section className="raw-pep-overview">
+        <div className="run-ov-head" data-tour="raw-input">
+          <button type="button" className="run-ov-toggle" aria-expanded={ovOpen} onClick={()=>setOvOpen(o=>!o)}>{ovOpen?<ChevronDown size={16}/>:<ChevronRight size={16}/>} Run overview</button>
+          {files.length>1?<select aria-label="Run for the overview" value={ovFile} onChange={e=>{setOvRun(e.target.value);if(mode==='single'&&chosen.includes(e.target.value))setSingle(e.target.value);}}>{files.map(f=><option key={f} value={f}>{runLabel(f)}</option>)}</select>:<span className="muted small">{runLabel(ovFile)}</span>}
+          {ov&&<RunStats overview={ov}/>}
+        </div>
+        {ovOpen&&<RunOverview path={ovFile} overview={ov??null} error={overviews[ovFile]?.error} target={ovTarget}
           onPickTime={pep&&views[ovFile]?.extract?(rt=>void loadScan(ovFile,rt)):undefined}/>}
-      </details></div></div>
+      </section></div></div>
     <div className="raw-pep-step"><span className="section-number">2</span><div style={{minWidth:0,flex:1}}><strong>Peptide</strong>
       <div className="raw-pep-tabs" role="tablist">{([['results','From the results'],['library','From the library'],['typed','Type a peptide']] as const).map(([k,t])=>
         <button type="button" role="tab" key={k} aria-selected={source===k} className={source===k?'on':''} onClick={()=>setSource(k)}>{t}</button>)}</div>

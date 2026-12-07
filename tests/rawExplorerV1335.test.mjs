@@ -48,10 +48,10 @@ let input='';process.stdin.on('data',d=>input+=d).on('end',()=>{
 });
 
 test('raw data tab stays separate from scored Results and reports sampled peak-map provenance',()=>{
-  const frontend=readFileSync('src/RawDataExplorer.tsx','utf8');
+  const frontend=readFileSync('src/RunOverview.tsx','utf8');
   const viewer=readFileSync('src/ChromatogramViewer.tsx','utf8');
   const reader=readFileSync('src-tauri/src/raw/mod.rs','utf8');
-  assert.match(frontend,/a sample of \{overview\.sampledMs1/);
+  assert.match(frontend,/rawCall<Cycle>\('scheme'/);
   assert.doesNotMatch(viewer,/Previously extracted chromatograms|read_saved_traces/);
   assert.match(reader,/let n = ids\.len\(\)\.min\(320\)/);
 });

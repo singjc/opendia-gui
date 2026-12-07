@@ -40,9 +40,10 @@ export type SharedTraceAxis={domain:TraceBounds;view:TraceBounds|null;onChange:(
 const clamp=(v:number,min:number,max:number)=>Math.max(min,Math.min(max,v));
 const coord=(value:number)=>Number.isFinite(value) ? Number(value.toPrecision(6)).toLocaleString(undefined,{maximumFractionDigits:6}) : '—';
 const intensity=(value:number)=>value>=1e5?value.toExponential(2):value<1?coord(value):Math.round(value).toLocaleString();
-export default function TracePlot({result,compact=false,legend,title,peak,sharedX,exportName,relativeIntensity=false,colorKeys,compactHover=false,onPick,marker=null,peakLabels=false,actions}:{result:TraceResponse;compact?:boolean;legend?:LegendControls;title?:string;peak?:FeaturePeak|null;sharedX?:SharedTraceAxis;exportName?:string;relativeIntensity?:boolean;colorKeys?:string[];compactHover?:boolean;
+export default function TracePlot({result,compact=false,legend,title,peak,sharedX,exportName,relativeIntensity=false,colorKeys,compactHover=false,onPick,marker=null,peakLabels=false,actions,bare=false}:{result:TraceResponse;compact?:boolean;legend?:LegendControls;title?:string;peak?:FeaturePeak|null;sharedX?:SharedTraceAxis;exportName?:string;relativeIntensity?:boolean;colorKeys?:string[];compactHover?:boolean;
   /** Click without dragging: report the x value (Raw data: choose the scan time). */ onPick?:(x:number)=>void;marker?:number|null;
-  /** kind 'spectrum': label each matched peak with its name and m/z. */ peakLabels?:boolean;actions?:ReactNode}){
+  /** kind 'spectrum': label each matched peak with its name and m/z. */ peakLabels?:boolean;actions?:ReactNode;
+  /** Hide the help line and the plot's own legend (single-trace plots). */ bare?:boolean}){
   const sticks=result.kind==='spectrum';
   const traces=result.traces;
   const BOTTOM=compact?458:341;
@@ -273,12 +274,12 @@ export default function TracePlot({result,compact=false,legend,title,peak,shared
         <text transform={`translate(22 ${TOP+HEIGHT/2}) rotate(-90)`} className="trace-axis-label" textAnchor="middle">{valueLabel}</text>
         <text x={(LEFT+RIGHT)/2} y={viewHeight-7} textAnchor="middle" className="trace-axis-label">{axis}</text>
         <g clipPath={`url(#${clipId})`}>
-          {peak&&<g aria-label={`Detected peak ${result.kind==='xic'?'retention time':'ion mobility'} range`}>
+          {peak&&<g aria-label={result.kind==='spectrum'?'Isolation window':`Detected peak ${result.kind==='xic'?'retention time':'ion mobility'} range`}>
             <rect x={px(peak.left)} y={TOP} width={px(peak.right)-px(peak.left)} height={HEIGHT} fill="#5a99ce" fillOpacity="0.14"/>
             <line x1={px(peak.left)} x2={px(peak.left)} y1={TOP} y2={BOTTOM} stroke="#357fac" strokeDasharray="5 4"/>
             <line x1={px(peak.right)} x2={px(peak.right)} y1={TOP} y2={BOTTOM} stroke="#357fac" strokeDasharray="5 4"/>
             {peak.apex!==null&&<line x1={px(peak.apex)} x2={px(peak.apex)} y1={TOP} y2={BOTTOM} stroke="#246796" strokeWidth="1.7"/>}
-            <title>{`Detected peak: ${peak.left}–${peak.right} ${result.kind==='xic'?'s':'1/K₀'}${peak.apex===null?'':` · top at ${peak.apex}`}`}</title>
+            <title>{`${result.kind==='spectrum'?'Isolation window':'Detected peak'}: ${peak.left}–${peak.right} ${result.kind==='xic'?'s':result.kind==='spectrum'?'m/z':'1/K₀'}${peak.apex===null?'':` · top at ${peak.apex}`}`}</title>
           </g>}
           {sticks?visible.map(t=>t.x.map((x,i)=>x<current.min||x>current.max?null:<line key={`${t.index}-${i}`} x1={px(x)} x2={px(x)} y1={BOTTOM} y2={py(t.y[i])} stroke={traceColor(ionLabel(t.label),keys)}
             strokeWidth={t.label===OTHER_PEAKS?1.2:highlighted===ionLabel(t.label)?3.6:2.2} opacity={highlighted!==null&&highlighted!==ionLabel(t.label)&&t.label!==OTHER_PEAKS?0.15:1}/>)):lines.map(line=><polyline key={line.index} fill="none" vectorEffect="non-scaling-stroke" stroke={traceColor(ionLabel(traces[line.index].label),keys)}
@@ -298,9 +299,9 @@ export default function TracePlot({result,compact=false,legend,title,peak,shared
           <text x="9" y={compactHover?71:88} fontSize={compactHover?10:15} fill="#47627a">{observation?observation.trace.note??(compactHover?`P: ${observation.trace.precursorId??'—'} · T: ${observation.trace.transitionId??'MS1'}`:`Precursor: ${observation.trace.precursorId??'—'} · Transition: ${observation.trace.transitionId??'MS1'}`):'No measured point within cursor tolerance'}</text>
         </g>}
       </svg>
-      {peak&&<p className="muted small">{(()=>{const v=(n:number)=>Number.isFinite(n)?n.toFixed(result.kind==='xic'?1:3):'—';const unit=result.kind==='xic'?' s':' 1/K₀';return `Detected peak: ${v(peak.left)}–${v(peak.right)}${unit}${peak.apex===null?'':` · top at ${v(peak.apex)}${unit}`}`;})()}</p>}
-      <div className="trace-range muted small">Showing {coord(current.min)}–{coord(current.max)} · Scroll to zoom · {boxMode?'Drag a box to zoom':'Drag to move'} {onPick?' · Click to show the scan at that time':''} · Click a line to highlight it · Use the eye icon to hide it</div>
-      {!legend&&<TraceLegend traces={traces} controls={ownLegend}/>}
+      {peak&&result.kind!=='spectrum'&&<p className="muted small">{(()=>{const v=(n:number)=>Number.isFinite(n)?n.toFixed(result.kind==='xic'?1:3):'—';const unit=result.kind==='xic'?' s':' 1/K₀';return `Detected peak: ${v(peak.left)}–${v(peak.right)}${unit}${peak.apex===null?'':` · top at ${v(peak.apex)}${unit}`}`;})()}</p>}
+      {!bare&&<div className="trace-range muted small">Showing {coord(current.min)}–{coord(current.max)} · Scroll to zoom · {boxMode?'Drag a box to zoom':'Drag to move'} {onPick?' · Click to show the scan at that time':''} · Click a line to highlight it · Use the eye icon to hide it</div>}
+      {!legend&&!bare&&<TraceLegend traces={traces} controls={ownLegend}/>}
       {exportError&&<p className="inline-error" role="alert">{exportError}</p>}
       {exportMessage&&<p className="muted small" role="status">{exportMessage}</p>}
     </>:<p className="muted small">No traces matched all identity constraints.</p>}

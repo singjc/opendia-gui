@@ -159,7 +159,7 @@ fn scheme(run: &dyn RawRun, i: usize, before: usize, after: usize) -> Result<Val
             let (2, Some([lo, hi])) = (s.ms, s.iso) else { continue };
             if !s.rt.is_finite() { continue; }
             valid += 1;
-            if events.len() < 4096 { events.push(json!({"scanIndex": id, "rt": s.rt, "low": lo, "high": hi, "groupIndex": gi})); }
+            if events.len() < 4096 { events.push(json!({"scanIndex": id, "rt": s.rt, "low": lo, "high": hi, "im": s.im, "groupIndex": gi})); }
         }
     }
     Ok(json!({"groupIndex": g, "groupCount": starts.len(), "groupStartScan": starts[g], "previousGroupStart": g.checked_sub(1).map(|k| starts[k]),

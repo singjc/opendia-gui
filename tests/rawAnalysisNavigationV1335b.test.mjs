@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 test('Analysis owns file selection; inspect opens Raw Data with same exact path',()=>{
   const app=readFileSync('src/App.tsx','utf8');
   const viewer=readFileSync('src/ChromatogramViewer.tsx','utf8');
-  const raw=readFileSync('src/RawDataExplorer.tsx','utf8');
+  const raw=readFileSync('src/RunOverview.tsx','utf8');
   const view=readFileSync('src/RawPeptideView.tsx','utf8');
   assert.match(app,/function inspectSelectedRaw\(path:string\)/);
   assert.match(app,/setWorkspace\('Chromatograms'\)/);
@@ -16,7 +16,7 @@ test('Analysis owns file selection; inspect opens Raw Data with same exact path'
   assert.match(view,/handled\.current===r\.nonce\|\|!files\.includes\(r\.path\)/);
   assert.match(view,/setSingle\(r\.path\);setMode\('single'\);setOvRun\(r\.path\);setOvOpen\(true\)/);
   assert.match(view,/Convert them to mzML to look at them here/);
-  assert.match(raw,/requestEpoch\.current/);
-  assert.match(raw,/if\(epoch===requestEpoch.current\)\{setSpectrum\(result\)/);
+  assert.match(raw,/if\(e!==epoch\.current\)return/);
+  assert.match(raw,/if\(e===winEpoch\.current\)setMs2\(s\)/);
   assert.doesNotMatch(raw,/WorkerPathPicker|showPicker|Select an indexed \.mzML file for this preview/);
 });

@@ -33,7 +33,7 @@ flowchart LR
 | Calibration plots | `CalibrationSection.tsx`, `calibration.ts` (report parser and model curves) |
 | Score QC and FDR | `ScoreQCPlot.tsx`, `FdrCurve.tsx`, `ScoredCandidateTable.tsx`, `scoring.ts` |
 | Evidence of one identification | `LinkedTraceDock.tsx`, `TracePlot.tsx`, `PeakMapPanel.tsx`, `peakMap.ts`, `traceLink.ts`, `traceMath.ts`, `compareXic.ts` |
-| Raw data | `ChromatogramViewer.tsx`, `RawDataExplorer.tsx`, `RawPlot.tsx`, `AcquisitionScheme.tsx`, `spectrumAxis.ts` |
+| Raw data | `ChromatogramViewer.tsx` (page), `RawPeptideView.tsx` (runs and peptide signal), `RunOverview.tsx` (run numbers, MS1 map, DIA windows of one cycle, MS1 and MS2 spectra), `RawPlot.tsx` (MS1 map), `rawApi.ts`, `spectrumAxis.ts` |
 | Assistant | `AssistantWorkspace.tsx`, `assistant.ts` (preferences, live answer state), `AssistantMarkdown.tsx`, `OllamaSetup.tsx`, `ollamaInstall.ts`, `webAssistant.ts` |
 | Guided tour, logs | `GuidedTour.tsx`, `guidedTour.ts`, `logs.ts` |
 | Calls into the native readers (Tauri or worker) | `scienceService.ts` |

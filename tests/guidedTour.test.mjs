@@ -34,10 +34,10 @@ test('popup stays inside the viewport near chart edges',()=>{
 
 
 test('tour targets are anchored in existing UI or use explicitly conditional controls',()=>{
-  const sources=['App.tsx','ResultsExplorer.tsx','CalibrationSection.tsx','ChromatogramViewer.tsx','RawDataExplorer.tsx','RawPeptideView.tsx','AssistantWorkspace.tsx','OllamaSetup.tsx','ScoredCandidateTable.tsx','LinkedTraceDock.tsx','AcquisitionScheme.tsx','RawPlot.tsx']
+  const sources=['App.tsx','ResultsExplorer.tsx','CalibrationSection.tsx','ChromatogramViewer.tsx','RunOverview.tsx','RawPeptideView.tsx','AssistantWorkspace.tsx','OllamaSetup.tsx','ScoredCandidateTable.tsx','LinkedTraceDock.tsx','RawPlot.tsx']
     .map(name=>readFileSync(join(process.cwd(),'src',name),'utf8')).join('\n');
   for(const step of fullTour()){
-    assert.ok(sources.includes(`data-tour="${step.target}"`) || (step.target==='raw-ms1-map' && sources.includes('data-tour={ms2?"raw-ms2-map":"raw-ms1-map"}')) || step.target.startsWith('nav-'),step.target);
+    assert.ok(sources.includes(`data-tour="${step.target}"`) || step.target.startsWith('nav-'),step.target);
   }
 });
 
@@ -60,7 +60,7 @@ test('guided tour covers the recent workflow without claiming unimplemented scie
   const history=TOURS.History.map(step=>step.description+' '+(step.note??'')).join(' ');
   for(const term of [/Save settings/i,/system file picker/i,/Inspect/i,/without copying/i])assert.match(analysis,term);
   for(const term of [/only the visible rows are loaded/i,/decoys/i,/Compare runs/i,/its own peak boundaries/i])assert.match(results,term);
-  for(const term of [/Bruker \.d/i,/Thermo \.raw/i,/\.NET 8/i,/SCIEX \.wiff.*mzML/i,/average cycle time/i,/Selected group/i,/Full-run sample/i,/zoom along m\/z/i,/sample/i])assert.match(raw,term);
+  for(const term of [/Bruker \.d/i,/Thermo \.raw/i,/\.NET 8/i,/SCIEX \.wiff.*mzML/i,/average cycle time/i,/1\/K0/i,/previous or next cycle/i,/isolation window/i,/sample/i])assert.match(raw,term);
   assert.match(history,/across browser sessions/i);
   assert.match(history,/desktop session/i);
   assert.match(history,/Remove from History/i);

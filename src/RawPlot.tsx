@@ -3,7 +3,6 @@ import {RotateCcw,ZoomIn,ZoomOut} from 'lucide-react';
 import {visibleSpectrumMax} from './spectrumAxis';
 
 type Point=[number,number,number,number];
-type Isolation=[number,number,number,number];
 type Bounds={x0:number;x1:number;y0:number;y1:number};
 const fmt=(v:number)=>Number.isFinite(v)?v.toLocaleString(undefined,{maximumFractionDigits:2}):'—';
 const margin={left:105,right:65,top:20,bottom:70};
@@ -93,80 +92,42 @@ function Controls({zoom,reset}:{zoom:(n:number)=>void;reset:()=>void}){
     <button className="button secondary" type="button" onClick={reset} title="Reset view" aria-label="Reset plot view"><RotateCcw size={15}/></button>
   </div>;
 }
-/** Two distinct scientific views: MS1 observed peaks, or MS2 isolation events at the midpoint of measured bounds. */
-export function RawPeakMap({points,events=[],rtStart,rtEnd,kind='ms1',showIsolation=false,selectedIsolation=null,onSelectScan,selectedScan,target=null}:{points:Point[];target?:{mz:number;rt:number|null;label:string}|null;events?:Isolation[];rtStart:number;rtEnd:number;kind?:'ms1'|'ms2';showIsolation?:boolean;selectedIsolation?:{rt:number;low:number;high:number;scanIndex:number}|null;onSelectScan:(id:number)=>void;selectedScan?:number|null}){
-  const ms2=kind==='ms2';
-  const mzValues=points.map(p=>p[1]);
-  if(ms2&&showIsolation)for(const [,lo,hi] of events)mzValues.push(lo,hi);
-  const mzMin=mzValues.length?Math.min(...mzValues):0,mzMax=mzValues.length?Math.max(...mzValues):1;
+/** MS1 peak map (a sample of the strongest MS1 peaks). Click a point to choose that time and m/z.
+ * `selected` draws the chosen time and isolation window; `target` draws the chosen peptide's precursor. */
+export function RawPeakMap({points,rtStart,rtEnd,selected=null,target=null,onPick}:{points:Point[];rtStart:number;rtEnd:number;selected?:{rt:number;low:number|null;high:number|null}|null;target?:{mz:number;rt:number|null;label:string}|null;onPick:(id:number,rt:number,mz:number)=>void}){
+  const mzMin=points.length?Math.min(...points.map(p=>p[1])):0,mzMax=points.length?Math.max(...points.map(p=>p[1])):1;
   const {view,zoom,reset,events:gestures,moved,svgRef,svgPosition}=useViewport({x0:rtStart,x1:rtEnd,y0:mzMin,y1:mzMax});
-  const [hover,setHover]=useState('');
-  const [focusedScan,setFocusedScan]=useState<number|null>(null);
-  const [highlightWindow,setHighlightWindow]=useState(true);
   const highest=useMemo(()=>Math.max(1,...points.map(p=>p[2])),[points]);
   const x=(rt:number)=>margin.left+(rt-view.x0)/(view.x1-view.x0)*plotWidth;
   const y=(mz:number)=>margin.top+(1-(mz-view.y0)/(view.y1-view.y0))*plotHeight;
-  const measured=useMemo(()=>[
-    ...points.map(([rt,mz,,id])=>({rt,mz,id})),
-    ...(ms2&&showIsolation?events.map(([rt,lo,hi,id])=>({rt,mz:(lo+hi)/2,id})):[])
-  ],[ms2,events,points,showIsolation]);
   const mapClick=(event:React.MouseEvent<SVGSVGElement>)=>{
-    if(moved.current||(event.target as Element).closest('[data-measured-scan]'))return;
+    if(moved.current)return;
     const p=svgPosition(event,event.currentTarget);
     if(!inRange(p.x,margin.left,margin.left+plotWidth)||!inRange(p.y,margin.top,margin.top+plotHeight))return;
-    // Only select a nearby *measured* sampled scan; never synthesize a scan for empty space.
-    let id:number|null=null,best=24*24;
-    for(const item of measured){
-      if(!inRange(item.rt,view.x0,view.x1)||!inRange(item.mz,view.y0,view.y1))continue;
-      const distance=(x(item.rt)-p.x)**2+(y(item.mz)-p.y)**2;
-      if(distance<best){best=distance;id=item.id;}
-    }
-    if(id!==null)onSelectScan(id);
+    // Choose the nearest measured point; never invent a scan for empty space.
+    let best:Point|null=null,d=24*24;
+    for(const q of points){if(!inRange(q[0],view.x0,view.x1)||!inRange(q[1],view.y0,view.y1))continue;const e=(x(q[0])-p.x)**2+(y(q[1])-p.y)**2;if(e<d){d=e;best=q;}}
+    if(best)onPick(best[3],best[0],best[1]);
   };
-  const pointMarks=useMemo(()=>points.filter(([rt,mz])=>inRange(rt,view.x0,view.x1)&&inRange(mz,view.y0,view.y1)).map(([rt,mz,intensity,id],i)=><circle data-measured-scan={kind} key={`${id}-${i}`} cx={x(rt)} cy={y(mz)} r={selectedScan===id?3.4:2.1} fill={selectedScan===id?'#125b95':'#1678b7'} opacity={selectedScan===id?1:.15+.8*Math.log1p(intensity)/Math.log1p(highest)} onMouseEnter={()=>setHover(`MS${ms2?2:1} scan ${id} · RT ${fmt(rt)} s · m/z ${fmt(mz)} · intensity ${fmt(intensity)}`)} onClick={()=>{if(!moved.current)onSelectScan(id);}}><title>{`MS${ms2?2:1} scan ${id} · RT ${fmt(rt)} s · m/z ${fmt(mz)} · intensity ${fmt(intensity)}`}</title></circle>),[points,view,highest,onSelectScan,selectedScan,ms2,kind]);
-  const isolationMarks=useMemo(()=>ms2&&showIsolation?events.filter(([rt,lo,hi])=>inRange(rt,view.x0,view.x1)&&hi>=view.y0&&lo<=view.y1).map(([rt,lo,hi,id],i)=>{
-    const centre=(lo+hi)/2,active=focusedScan===id||selectedScan===id;
-    return <g key={`w${id}-${i}`} data-measured-scan="ms2-isolation" onMouseEnter={()=>{setFocusedScan(id);setHover(`MS2 scan ${id} · RT ${fmt(rt)} s · isolation ${fmt(lo)}–${fmt(hi)} m/z`);}} onMouseLeave={()=>setFocusedScan(old=>old===id?null:old)} onClick={()=>{if(!moved.current)onSelectScan(id);}}>
-      {active&&<line x1={x(rt)} x2={x(rt)} y1={y(hi)} y2={y(lo)} stroke="#b45309" strokeWidth="2.2" opacity=".9"/>}
-      <circle cx={x(rt)} cy={y(centre)} r={active?4.5:2.1} fill={active?'#b45309':'#df861f'} opacity={active?1:.45}/>
-      <title>{`Measured MS2 isolation event · scan ${id} · RT ${fmt(rt)} s · isolation ${fmt(lo)}–${fmt(hi)} m/z`}</title>
-    </g>;
-  }):[],[ms2,showIsolation,events,view,onSelectScan,selectedScan,focusedScan]);
-  return <div className="raw-plot-frame" data-tour={ms2?"raw-ms2-map":"raw-ms1-map"}>
-    <div className="raw-plot-toolbar"><strong>{ms2?'MS2 measured peak map':'MS1 measured peak map'}</strong><span className="muted small">Wheel: zoom · drag: pan · click a point: spectrum</span><Controls zoom={zoom} reset={reset}/></div>
-    <svg ref={svgRef} className="raw-interactive-plot" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={ms2?'Interactive sampled MS2 fragment peak map with optional isolation events':'Interactive sampled MS1 peak map'} onDoubleClick={reset} onClick={mapClick} {...gestures}>
+  const marks=useMemo(()=>points.filter(([rt,mz])=>inRange(rt,view.x0,view.x1)&&inRange(mz,view.y0,view.y1)).map(([rt,mz,intensity,id],i)=>
+    <circle key={`${id}-${i}`} cx={x(rt)} cy={y(mz)} r={2.1} fill="#1678b7" opacity={.15+.8*Math.log1p(intensity)/Math.log1p(highest)}><title>{`RT ${fmt(rt)} s · m/z ${fmt(mz)} · intensity ${fmt(intensity)}`}</title></circle>),[points,view,highest]);
+  const win=selected&&selected.low!==null&&selected.high!==null?{lo:Math.max(view.y0,selected.low),hi:Math.min(view.y1,selected.high)}:null;
+  return <div className="raw-plot-frame" data-tour="raw-ms1-map">
+    <div className="raw-plot-toolbar"><strong>MS1 signal</strong><span className="muted small">Click a point to open its scans · scroll to zoom · drag to move</span><Controls zoom={zoom} reset={reset}/></div>
+    <svg ref={svgRef} className="raw-interactive-plot" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="MS1 peak map" onDoubleClick={reset} onClick={mapClick} {...gestures}>
       <PlotChrome view={view} xLabel="Retention time (s)" yLabel="m/z"/>
       <svg x={margin.left} y={margin.top} width={plotWidth} height={plotHeight} viewBox={`${margin.left} ${margin.top} ${plotWidth} ${plotHeight}`} overflow="hidden">
-        {pointMarks}{isolationMarks}
-        {!ms2&&highlightWindow&&selectedIsolation&&selectedIsolation.high>=view.y0&&selectedIsolation.low<=view.y1&&selectedIsolation.rt>=view.x0&&selectedIsolation.rt<=view.x1&&<g pointerEvents="none" aria-label="Recorded selected isolation window on MS1 map">
-          <line x1={x(selectedIsolation.rt)} x2={x(selectedIsolation.rt)} y1={margin.top} y2={margin.top+plotHeight} stroke="#c68124" strokeDasharray="5 5" strokeWidth="1.6"/>
-          <rect x={x(selectedIsolation.rt)-10} y={y(Math.min(view.y1,selectedIsolation.high))} width="20" height={Math.max(1,y(Math.max(view.y0,selectedIsolation.low))-y(Math.min(view.y1,selectedIsolation.high)))} fill="#f3ac48" fillOpacity=".23" stroke="#b87519" strokeDasharray="4 3" strokeWidth="1.8"/>
-        </g>}
-        {!ms2&&target&&inRange(target.mz,view.y0,view.y1)&&<g pointerEvents="none" aria-label="Chosen peptide precursor">
+        {marks}
+        {target&&inRange(target.mz,view.y0,view.y1)&&<g pointerEvents="none" aria-label="Chosen peptide precursor">
           <line x1={margin.left} x2={margin.left+plotWidth} y1={y(target.mz)} y2={y(target.mz)} stroke="#15803d" strokeDasharray="6 4" strokeWidth="1.4"/>
           {target.rt!==null&&inRange(target.rt,view.x0,view.x1)&&<circle cx={x(target.rt)} cy={y(target.mz)} r="7" fill="none" stroke="#15803d" strokeWidth="2"/>}
           <text x={margin.left+6} y={y(target.mz)-5} fontSize="12" fontWeight="700" fill="#15803d" stroke="#fff" strokeWidth="3" paintOrder="stroke">{target.label}</text>
         </g>}
+        {selected&&inRange(selected.rt,view.x0,view.x1)&&<g pointerEvents="none" aria-label="Selected scan">
+          <line x1={x(selected.rt)} x2={x(selected.rt)} y1={margin.top} y2={margin.top+plotHeight} stroke="#c2410c" strokeDasharray="5 4" strokeWidth="1.5"/>
+          {win&&win.hi>win.lo&&<rect x={x(selected.rt)-7} y={y(win.hi)} width="14" height={Math.max(2,y(win.lo)-y(win.hi))} fill="#f97316" fillOpacity=".3" stroke="#c2410c" strokeWidth="1.6"/>}
+        </g>}
       </svg>
     </svg>
-    {!ms2&&<label className="raw-isolation-toggle raw-isolation-highlight"><input type="checkbox" checked={highlightWindow} onChange={event=>setHighlightWindow(event.target.checked)}/> Highlight selected precursor isolation range {selectedIsolation?<span className="muted small">({fmt(selectedIsolation.low)}–{fmt(selectedIsolation.high)} m/z · MS2 scan {selectedIsolation.scanIndex})</span>:<span className="muted small">(select an MS2 window in the scheme)</span>}<span className="muted small">Event marker width is illustrative; it does not represent isolation duration.</span></label>}
-    <div className="raw-plot-info" role="status">{hover||(ms2?'Blue: measured MS2 fragment peaks. Orange: sampled isolation-window midpoints; hover for the recorded bounds.':'Click a measured peak or nearby sampled region to inspect its original scan.')}</div>
-  </div>;
-}
-export function RawSpectrumPlot({peaks}:{peaks:[number,number][]}){
-  const maxMz=Math.max(1,...peaks.map(p=>p[0])),maxI=Math.max(0,...peaks.map(p=>p[1]));
-  const {view,zoom,reset,events,svgRef}=useViewport({x0:0,x1:maxMz,y0:0,y1:(maxI>0?maxI:1)*1.04},peaks);
-  const [hover,setHover]=useState('');
-  const x=(mz:number)=>margin.left+(mz-view.x0)/(view.x1-view.x0)*plotWidth;
-  const y=(i:number)=>margin.top+(1-(i-view.y0)/(view.y1-view.y0))*plotHeight;
-  return <div className="raw-plot-frame">
-    <div className="raw-plot-toolbar"><strong>Measured mass spectrum</strong><span className="muted small">Wheel: m/z zoom · drag: horizontal pan · intensity auto-scales</span><Controls zoom={zoom} reset={reset}/></div>
-    <svg ref={svgRef} className="raw-interactive-plot" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Interactive measured spectrum" onDoubleClick={reset} {...events}>
-      <PlotChrome view={view} xLabel="m/z" yLabel="Intensity"/>
-      <svg x={margin.left} y={margin.top} width={plotWidth} height={plotHeight} viewBox={`${margin.left} ${margin.top} ${plotWidth} ${plotHeight}`} overflow="hidden">
-        {peaks.filter(([mz,intensity])=>inRange(mz,view.x0,view.x1)&&intensity>=view.y0).map(([mz,intensity],i)=><line key={`${mz}-${i}`} x1={x(mz)} x2={x(mz)} y1={y(Math.max(view.y0,0))} y2={y(intensity)} stroke="#277db5" strokeWidth="1.5" onMouseEnter={()=>setHover(`m/z ${fmt(mz)} · intensity ${fmt(intensity)}`)}><title>{`m/z ${mz}, measured intensity ${intensity}`}</title></line>)}
-      </svg>
-    </svg>
-    <div className="raw-plot-info" role="status">{hover||'Hover over a measured spectral peak for its m/z and intensity.'}</div>
   </div>;
 }

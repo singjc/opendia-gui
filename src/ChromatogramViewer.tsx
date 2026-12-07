@@ -1,6 +1,6 @@
 import {isTauri} from '@tauri-apps/api/core';
 import RawPeptideView from './RawPeptideView';
-import type {RawInspectionRequest} from './RawDataExplorer.tsx';
+import type {RawInspectionRequest} from './RunOverview';
 import type {ResultData} from './results';
 
 /** Raw data tab: run overview and peptide signal, read from the raw files. */

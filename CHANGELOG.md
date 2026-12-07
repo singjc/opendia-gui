@@ -76,3 +76,20 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 - Raw data: mzML files with Numpress short-logged-float intensities (for example converted timsTOF
   data) no longer fail with "Numpress array exceeds 200,000 points".
+
+## [engine 0.1.0-alpha.1] - 2026-12-07
+
+Built from OpenMS [95450db9e2](https://github.com/singjc/OpenMS/commit/95450db9e2a40978b7505b51204810a3542db812).
+
+### Commits
+
+- Release 0.1.0-alpha.1: alpha versions, changelog, pre-release engine fallback, alpha Pages build option (e01e974)
+- Pin engine to feat/opendia-xipm-annotation 95450db9 (Parquet fragment types, OpenMS #11054) (f753903)
+- Pin engine to feat/opendia-xipm-annotation f15ce43c (review fixes of OpenMS #11054) (817f4b4)
+- Pin engine to feat/opendia-xipm-annotation (PR #11053 + fragment annotations in XIPM) (d0f7fe4)
+- Calibration: one row per topic (RT, mass and peak width, ion mobility), wide calibration peptides card; pin engine to PR #11053 head ca929ee5 (e152a24)
+- Calibration: read <run>.calibration.parquet (anchors, RT error, ppm evidence); pin engine to OpenMS PR #11053 (3325dc1)
+- engine: package the PeptDeep models from build/src/openms/share (current OpenMS) (c5652f2)
+- CI: choose platforms when running the engine and app workflows by hand (05ff565)
+- Release CI: engine and app workflows, bundled engine, versioning, Install OpenDIA (eb13f47)
+- Portable OpenDIA engine package: libraries, OpenMS data, PeptDeep models, Thermo assemblies, bundled .NET, launchers, PATH installers and smoke test (517fe98)

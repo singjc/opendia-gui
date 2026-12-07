@@ -71,13 +71,16 @@ flowchart LR
         ssh -N -L 8765:127.0.0.1:8766 user@workstation
    2. Open this link in your web browser:
         http://127.0.0.1:8765/?key=3f0c…
+      Or use the web app, which then calls OpenDIA on your computer:
+        https://singjc.github.io/opendia-gui/#worker=8765&key=3f0c…
    ```
 
    The port on the other computer is the first free one from 8765 (`8766` above), because other
    users of a shared computer can have 8765.
 2. On your own computer, run the `ssh` command in a terminal. It shows no output. Keep it open.
-3. Open the link in your browser. You can also paste it in **Use another computer** in the sidebar
-   of any OpenDIA web page, also the GitHub Pages version.
+3. Open one of the two links in your browser. You can also paste the first one in **Use another
+   computer** in the sidebar of any OpenDIA web page. The GitHub Pages web app then stays on its
+   page and calls OpenDIA through the tunnel.
 
 The sidebar then shows the name of the other computer (bottom left) and its CPU and memory use.
 

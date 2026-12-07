@@ -54,7 +54,7 @@ test('web surface does not expose fake OSW scores or an unrestricted browser AI 
   const results=source('src/ResultsExplorer.tsx');
   const main=source('src/main.tsx');
   assert.match(app,/isDesktop\|\|workerConnected\?<AssistantWorkspace/);
-  assert.match(source('src/webAssistant.ts'),/isWorkerOrigin/);
+  assert.match(source('src/webAssistant.ts'),/workerReachable\(\)/);
   assert.match(source('scripts/web-analysis-server.mjs'),/\/api\/local\/assistant\/chat/);
   assert.match(app,/No runs added yet/);
   assert.match(results,/scienceAvailable\)\?<div className="score-section"/);
@@ -119,7 +119,17 @@ test('browser worker token cannot be sent to a remote or public-origin web previ
   const app=source('src/App.tsx');
   assert.match(app,/connectWorker\(\)/); // same-origin cookie session; no token entry
   assert.doesNotMatch(app,/type="password" aria-label="Local worker session token"/);
-  assert.match(source('src/webAnalysis.ts'),/credentials:'same-origin'/);
+  // The worker page uses its cookie; the hosted web app sends the key only to http://127.0.0.1 and no cookies.
+  const link=source('src/workerLink.ts');
+  assert.match(link,/url: `http:\/\/127\.0\.0\.1:\$\{hosted\.port\}\$\{path\}`, headers: \{'X-OpenDIA-Session': hosted\.key\}, credentials: 'omit'/);
+  assert.match(link,/credentials: 'same-origin'/);
+  for(const file of ['webAnalysis','webControl','webAssistant','fastaDownload','rawApi','scienceService'])
+    assert.doesNotMatch(source(`src/${file}.ts`),/[^.\w]fetch\(/,`${file} calls the worker through workerFetch`);
+  const {parseWorkerLink}=await import('../src/workerLink.ts');
+  const key='a'.repeat(48);
+  assert.deepEqual(parseWorkerLink(`#worker=8765&key=${key}`),{port:8765,key});
+  for(const bad of ['',`#worker=0&key=${key}`,`#worker=8765&key=${key.slice(1)}`,'#worker=8765&key=../x',`#worker=70000&key=${key}`])
+    assert.equal(parseWorkerLink(bad),null,bad);
 });
 
 

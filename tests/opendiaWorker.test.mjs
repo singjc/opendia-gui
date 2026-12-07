@@ -83,6 +83,9 @@ test('opendia-worker tells the user how to connect', () => {
   assert.match(job, /Slurm job 42/);
   assert.match(job, /stops when the job ends/);
   assert.match(job, /http:\/\/127\.0\.0\.1:9000\/\?key=/);
+  const web = connectInstructions({port: 8765, key: KEY, host: 'node042', user: 'ana', localPort: 9000, appUrl: 'https://singjc.github.io/opendia-gui/'});
+  assert.match(web, new RegExp(`https://singjc\\.github\\.io/opendia-gui/#worker=9000&key=${KEY}`), 'web app link uses the local tunnel port');
+  assert.doesNotMatch(plain, /github\.io/);
 });
 
 test('opendia-worker keeps one state file per computer and port, and forgets stopped workers', () => {

@@ -12,8 +12,21 @@ your computer, not by a website.
 | Files | Native file dialogs | OpenDIA's own file dialog, with the files of the computer that runs OpenDIA |
 | On another computer | Needs a remote desktop | `opendia-worker` and an SSH tunnel ([guide](REMOTE.md)) |
 
-A third, read-only variant (the "browser preview" published to GitHub Pages) can only open result
-tables you pick; it cannot run analyses.
+### The web app on GitHub Pages
+
+<https://singjc.github.io/opendia-gui/> shows the same screens. Alone, it can only open result
+tables that you pick. To run analyses with it, start OpenDIA on your computer (`opendia-worker
+start`, or `npm run web:local`) and open the web app link that it shows
+(`https://singjc.github.io/opendia-gui/#worker=8765&key=…`). The page then calls OpenDIA on
+`127.0.0.1` with this key. Files and results stay on your computer. Nothing goes to GitHub: the
+key is after `#`, and the browser does not send that part to the web site.
+
+- Chrome and Edge ask once to let the site use apps on your device. Choose **Allow**. If you
+  blocked it, allow it again in the site settings (the icon left of the address).
+- If your browser blocks the connection (some Safari versions do), open the
+  `http://127.0.0.1:…/?key=…` link instead. It shows the same app.
+- The key stays in this browser tab only. In a new tab, open the link again, or paste the
+  `http://127.0.0.1:…/?key=…` link in **Use another computer**.
 
 ### Run OpenDIA on another computer (workstation or cluster)
 

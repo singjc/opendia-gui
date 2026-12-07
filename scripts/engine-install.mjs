@@ -28,6 +28,13 @@ export function releaseRepository(env = process.env) {
   catch { return 'singjc/opendia-gui'; }
 }
 
+/** Hosted web app (GitHub Pages of the release repository), overridable with OPENDIA_WEB_APP. It may call the worker. */
+export function hostedAppUrl(env = process.env) {
+  if (env.OPENDIA_WEB_APP) return env.OPENDIA_WEB_APP;
+  const [owner, repo] = releaseRepository(env).split('/');
+  return `https://${owner.toLowerCase()}.github.io/${repo}/`;
+}
+
 /** Where downloaded engines are kept: one folder per version. */
 export function defaultInstallRoot(env = process.env, platform = process.platform) {
   if (platform === 'win32') return join(env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'OpenDIA');

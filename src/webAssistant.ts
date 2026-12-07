@@ -1,18 +1,18 @@
-/** Same-origin calls to the localhost worker's assistant endpoints. */
-import {isWorkerOrigin} from './webAnalysis.ts';
+/** Calls to the localhost worker's assistant endpoints. */
+import {workerFetch, workerReachable} from './workerLink.ts';
 import type {AgentEvent, AgentReply, AgentRequest, AssistantProvider} from './assistant.ts';
 
 function checkOrigin(){
-  if(!isWorkerOrigin(window.location.hostname,window.location.protocol))
-    throw new Error('Open OpenDIA on this computer (http://127.0.0.1:8765/) to use the assistant.');
+  if(!workerReachable())
+    throw new Error('The assistant needs OpenDIA running on this computer. Start it (opendia-worker start) and open the link that it shows.');
 }
 
 async function api(path:string, body?:object):Promise<Record<string,unknown>> {
   checkOrigin();
-  const response=await fetch(`/api/local/assistant/${path}`,{
+  const response=await workerFetch(`/api/local/assistant/${path}`,{
     method:body?'POST':'GET',
     headers:body?{'Content-Type':'application/json'}:{},
-    body:body?JSON.stringify(body):undefined,credentials:'same-origin',cache:'no-store',
+    body:body?JSON.stringify(body):undefined,
   });
   const reply=await response.json() as Record<string,unknown>&{error?:string};
   if(!response.ok)throw new Error(reply.error||`Assistant service HTTP ${response.status}`);
@@ -34,9 +34,8 @@ export async function browserMcpCommand():Promise<{command:string; folder:string
 /** Streams `{event}` lines, then resolves with the final `{ok,result|error}` line. */
 export async function browserAgentChat(request:AgentRequest, onEvent:(event:AgentEvent)=>void, signal:AbortSignal):Promise<AgentReply>{
   checkOrigin();
-  const response=await fetch('/api/local/assistant/chat',{
-    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({request}),
-    credentials:'same-origin',cache:'no-store',signal,
+  const response=await workerFetch('/api/local/assistant/chat',{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({request}),signal,
   });
   if(!response.ok||!response.body){
     let message=`Assistant service HTTP ${response.status}`;

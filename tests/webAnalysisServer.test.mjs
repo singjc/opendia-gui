@@ -91,6 +91,23 @@ else {writeFileSync(out+'/run.results.tsv','filename\\tFullPeptideName\\tm_score
     assert.equal((await fetch(url+'/api/local/status')).status,401);
     assert.equal((await request(url,'bad','/api/local/status')).status,401);
     assert.equal((await request(url,token,'/api/local/status',null,'https://evil.example')).status,403);
+    // The hosted web app (GitHub Pages) calls the API with CORS and the key in a header, never with the cookie.
+    const app='https://singjc.github.io';
+    const preflight=await fetch(url+'/api/local/job',{method:'OPTIONS',headers:{Origin:app,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'content-type,x-opendia-session','Access-Control-Request-Private-Network':'true'}});
+    assert.equal(preflight.status,204);
+    assert.equal(preflight.headers.get('access-control-allow-origin'),app);
+    assert.match(preflight.headers.get('access-control-allow-headers'),/X-OpenDIA-Session/);
+    assert.equal(preflight.headers.get('access-control-allow-private-network'),'true');
+    const hosted=await fetch(url+'/api/local/status',{headers:{Origin:app,'Sec-Fetch-Site':'cross-site','X-OpenDIA-Session':token}});
+    assert.equal(hosted.status,200);
+    assert.equal(hosted.headers.get('access-control-allow-origin'),app);
+    assert.equal((await fetch(url+'/api/local/status',{headers:{Origin:app,'Sec-Fetch-Site':'cross-site',Cookie:cookie}})).status,401);
+    assert.equal((await request(url,'bad','/api/local/status',null,app)).status,401);
+    assert.equal((await request(url,token,'/api/local/job/cancel',{},app)).status,409,'hosted POST passes the origin check');
+    assert.equal((await fetch(url+'/',{headers:{Origin:app,'Sec-Fetch-Site':'cross-site'}})).status,403);
+    assert.equal((await fetch(url+'/api/local/status',{method:'OPTIONS',headers:{Origin:'https://evil.example'}})).status,405);
+    assert.equal((await fetch(url+'/api/local/status',{headers:{Origin:'https://evil.example','Sec-Fetch-Site':'cross-site','X-OpenDIA-Session':token}})).headers.get('access-control-allow-origin'),null);
+    assert.match(worker.appLink,new RegExp(`^https://singjc\\.github\\.io/opendia-gui/#worker=${new URL(url).port}&key=${token}$`));
     const workerStatus=(await request(url,token,'/api/local/status')).body;
     assert.equal(workerStatus.connected,true);
     assert.equal(workerStatus.protocolVersion,LOCAL_WORKER_PROTOCOL);

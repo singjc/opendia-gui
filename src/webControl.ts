@@ -1,7 +1,6 @@
-import {isWorkerOrigin} from './webAnalysis.ts';
+import {workerFetch} from './workerLink.ts';
 async function api<T>(path:string,body?:object):Promise<T>{
-  if(!isWorkerOrigin(window.location.hostname,window.location.protocol))throw new Error('Start the integrated localhost worker.');
-  const response=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+  const response=await workerFetch(path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
   const value=await response.json() as T & {error?:string};
   if(!response.ok)throw new Error(value.error||`Worker HTTP ${response.status}`);
   return value;

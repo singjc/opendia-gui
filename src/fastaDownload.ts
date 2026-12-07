@@ -1,6 +1,7 @@
 /** Download a protein database (FASTA) from UniProt. The Rust backend does the work: Tauri
  * commands on the desktop, the localhost worker's Rust helper in the web version. */
 import {invoke, isTauri} from '@tauri-apps/api/core';
+import {workerFetch} from './workerLink.ts';
 import {listen} from '@tauri-apps/api/event';
 
 export type Organism = {taxonId:number; name:string; scientific?:string; reviewed?:number; rank?:string};
@@ -116,7 +117,7 @@ export function fileName(path:string):string {
 
 // Backend calls. Desktop: Tauri commands. Web: the localhost worker.
 async function worker<T>(path:string, body?:object):Promise<T> {
-  const response = await fetch(path, {method:body ? 'POST' : 'GET', credentials:'same-origin', cache:'no-store',
+  const response = await workerFetch(path, {method:body ? 'POST' : 'GET',
     headers:body ? {'Content-Type':'application/json'} : {}, body:body ? JSON.stringify(body) : undefined});
   const value = await response.json() as T & {error?:string};
   if (!response.ok) throw new Error(value.error || `Worker HTTP ${response.status}`);

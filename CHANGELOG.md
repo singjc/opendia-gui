@@ -19,6 +19,8 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
   SCIEX `.wiff` input.
 - Portable OpenDIA engine package for each platform, with installers that put `OpenDIA` on PATH.
 - Web version: **Install OpenDIA** downloads the engine from the latest release.
+- Web app on GitHub Pages: it runs analyses with OpenDIA on your computer. `opendia-worker` and
+  `npm run web:local` print a web app link with a key; the page then calls OpenDIA on `127.0.0.1`.
 - Analysis: **Download from UniProt** builds the protein database for one or more organisms
   (common ones listed, others by name or taxonomy ID), reviewed proteins only or all, optional
   isoforms, 379 common contaminants and the iRT peptides, with protein counts before downloading.

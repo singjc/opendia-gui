@@ -72,7 +72,7 @@ export function schedulerJob(env = process.env) {
 }
 
 /** What the user does on their own computer to reach this worker. */
-export function connectInstructions({port, key, host, user, job = null, localPort = DEFAULT_PORT, logFile = ''}) {
+export function connectInstructions({port, key, host, user, job = null, localPort = DEFAULT_PORT, logFile = '', appUrl = ''}) {
   const forward = `-L ${localPort}:127.0.0.1:${port}`;
   const lines = [
     `OpenDIA is running on ${host}, port ${port}.${logFile ? ` Log: ${logFile}` : ''}`,
@@ -91,6 +91,7 @@ export function connectInstructions({port, key, host, user, job = null, localPor
   }
   lines.push('  2. Open this link in your web browser:',
     `       http://127.0.0.1:${localPort}/?key=${key}`,
+    ...(appUrl ? ['     Or use the web app, which then calls OpenDIA on your computer:', `       ${appUrl}#worker=${localPort}&key=${key}`] : []),
     `     If port ${localPort} is in use on your computer, use another number in both places.`,
     '',
     'Analyses keep running when you close the browser or the terminal.',
@@ -212,7 +213,8 @@ export async function main(argv, {env = process.env, out = console.log, err = co
   const {command, options} = parsed;
   if (typeof __OPENDIA_RELEASE_REPO__ === 'string' && !env.OPENDIA_RELEASE_REPO) env.OPENDIA_RELEASE_REPO = __OPENDIA_RELEASE_REPO__;
   const home = stateHome(env), host = hostname(), user = currentUser(), job = schedulerJob(env);
-  const instructions = state => connectInstructions({port: state.port, key: state.key, host: state.host, user, job, logFile: state.log});
+  const appUrl = (await import('./engine-install.mjs')).hostedAppUrl(env);
+  const instructions = state => connectInstructions({port: state.port, key: state.key, host: state.host, user, job, logFile: state.log, appUrl});
 
   if (command === 'help') { out(USAGE); return 0; }
 
@@ -274,7 +276,7 @@ export async function main(argv, {env = process.env, out = console.log, err = co
     let worker;
     try {
       const files = appFiles(home);
-      worker = await createLocalWorker({...options, port, ...files, sessionToken: key, requireKey: true});
+      worker = await createLocalWorker({...options, port, ...files, sessionToken: key, requireKey: true, appUrl});
     } catch (error) { err(`OpenDIA could not start: ${error.message}`); return 1; }
     const state = {pid: process.pid, host, port, key, version: WORKER_VERSION, startedAt: Date.now(), log: env.OPENDIA_WORKER_LOG || ''};
     const file = writeState(home, state);

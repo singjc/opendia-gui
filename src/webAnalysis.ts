@@ -1,4 +1,5 @@
-/** Browser-to-localhost worker calls: same-origin session cookie, no manually entered token. */
+/** Browser-to-localhost worker calls: the worker page's session cookie, or the key of the hosted web app's link. */
+import {hostedWorker, workerFetch, workerTarget} from './workerLink.ts';
 // Bump when the browser/worker upload contract changes; a stale worker must never
 // appear "connected" while silently rejecting newer input formats.
 export const LOCAL_WORKER_PROTOCOL = 34;
@@ -37,6 +38,7 @@ export const suggestedThreads = (cpus: number | null | undefined): number =>
   cpus && Number.isFinite(cpus) && cpus > 0 ? Math.max(1, Math.floor(cpus) - 2) : 0;
 export function checkWorkerProtocol(info:LocalWorkerStatus):LocalWorkerStatus {
   if (info.protocolVersion !== LOCAL_WORKER_PROTOCOL) {
+    if (hostedWorker()) throw new Error(`This web app and the OpenDIA on your computer are different versions (${LOCAL_WORKER_PROTOCOL} and ${info.protocolVersion ?? 'older'}). Install the newest opendia-worker, or open the link http://127.0.0.1:… that it shows.`);
     throw new Error(`Incompatible local OpenDIA worker (expected protocol ${LOCAL_WORKER_PROTOCOL}, got ${info.protocolVersion ?? 'older version'}). Stop the worker running on port 8765, restart the integrated worker from this checkout, then refresh the page.`);
   }
   return info;
@@ -65,13 +67,10 @@ export function isWorkerOrigin(hostname:string,protocol:string):boolean {
 }
 
 async function request(token:string,path:string,body?:object):Promise<Response>{
-  if(typeof window==='undefined'||!isWorkerOrigin(window.location.hostname,window.location.protocol))
-    throw new Error('Local analysis requires opening the worker at http://127.0.0.1:<port>/; never enter a worker token on a public site.');
-  const response=await fetch(path,{
+  const response=await workerFetch(path,{
     method:body?'POST':'GET',
     headers:{...(token?{'X-OpenDIA-Session':token}:{}),...(body?{'Content-Type':'application/json'}:{})},
     body:body?JSON.stringify(body):undefined,
-    cache:'no-store',credentials:'same-origin',
   });
   if(!response.ok){
     const message=await response.json().catch(()=>({error:`Worker HTTP ${response.status}`})) as {error?:string};
@@ -147,13 +146,14 @@ export function uploadWorkerFile(token:string, file:File, kind:'raw'|'reference'
 }
 
 function binaryUpload(token:string,path:string,file:File,onProgress?:(fraction:number)=>void):Promise<{path:string}> {
-  if(typeof window==='undefined'||!isWorkerOrigin(window.location.hostname,window.location.protocol))
-    return Promise.reject(new Error('Uploads are only permitted in the localhost worker browser.'));
+  let target:ReturnType<typeof workerTarget>;
+  try{target=workerTarget(path);}catch(error){return Promise.reject(error);}
   return new Promise((resolve,reject)=>{
     const xhr=new XMLHttpRequest();
-    xhr.open('POST',path);
+    xhr.open('POST',target.url);
     if(token) xhr.setRequestHeader('X-OpenDIA-Session',token);
-    xhr.withCredentials=true; // Same-origin HttpOnly session cookie; never crosses origins.
+    for(const [name,value] of Object.entries(target.headers))xhr.setRequestHeader(name,value);
+    xhr.withCredentials=target.credentials==='same-origin'; // The worker page's HttpOnly cookie; the hosted app sends the key.
     xhr.setRequestHeader('Content-Type','application/octet-stream');
     xhr.upload.onprogress=e=>{if(e.lengthComputable)onProgress?.(e.loaded/e.total);};
     xhr.onerror=()=>reject(new Error(`Upload failed: ${file.name}`));

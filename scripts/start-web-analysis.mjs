@@ -17,9 +17,10 @@ if(invalid){
   if(options.port!==undefined)options.port=Number(options.port);
   try{
     const worker=await createLocalWorker(options);
-    const {url}=worker;
+    const {url,appLink}=worker;
     console.log(`OpenDIA analysis and React GUI: ${url}`);
     console.log('Open this one URL. The browser authenticates automatically; no token to paste.');
+    if(appLink)console.log(`Or use the web app, which then calls this worker: ${appLink}`);
     console.log('Local uploads are staged privately under the configured output root; do not expose this worker publicly.');
     for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>{
       console.log('Stopping worker and removing session uploads...');

@@ -14,7 +14,7 @@ import {LOCAL_WORKER_PROTOCOL} from '../src/webAnalysis.ts';
 import {pickNativePaths} from './native-file-dialog.mjs';
 import {ensureResultsIndex,indexedResultsSummary,indexedResultsPage} from './worker-results-index.mjs';
 import {prepareCompressedMzML} from './prepare-compressed-mzml.mjs';
-import {findEngine, engineEnv, enginePlatform, latestEngine, installEngine, installedEngineVersion} from './engine-install.mjs';
+import {findEngine, engineEnv, enginePlatform, latestEngine, installEngine, installedEngineVersion, hostedAppUrl} from './engine-install.mjs';
 
 const sourceRoot=resolve(process.cwd()); // Run from the OpenDIA GUI repository root.
 const execFileAsync=promisify(execFile);
@@ -50,7 +50,7 @@ function typedFields(raw){
 
 // resourceRoot holds dist/, resources/formats.json and scripts/stage-bruker-zip.py: the repository, or the folder that the
 // opendia-worker binary unpacks.
-export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=join(homedir(),'OpenDIA-results'),resourceRoot=sourceRoot,distRoot=join(resourceRoot,'dist'),port=8765,scienceExecutable,ollamaPort=11434,nativePicker=pickNativePaths,sessionToken=randomBytes(24).toString('hex'),findInstalledEngine=findEngine,releaseFetch=fetch,engineInstallRoot,requireKey=false}={}){
+export async function createLocalWorker({appUrl=hostedAppUrl(),engine,dataRoot=homedir(),outputRoot=join(homedir(),'OpenDIA-results'),resourceRoot=sourceRoot,distRoot=join(resourceRoot,'dist'),port=8765,scienceExecutable,ollamaPort=11434,nativePicker=pickNativePaths,sessionToken=randomBytes(24).toString('hex'),findInstalledEngine=findEngine,releaseFetch=fetch,engineInstallRoot,requireKey=false}={}){
   if(!Number.isInteger(port)||port<0||port>65535)throw wrong('Invalid port.');
   if(!Number.isInteger(ollamaPort)||ollamaPort<1||ollamaPort>65535)throw wrong('Invalid local Ollama port.');
   // dataRoot is only where the file browser opens; outputRoot is the default results
@@ -342,14 +342,15 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
   let current=null;
   let base='';
   const authBytes=Buffer.from(sessionToken);
+  const hostedOrigin=appUrl?new URL(appUrl).origin:null;
   // A session cookie is issued only by the app's own loopback HTML response.
   // Preserve the explicit header for existing native clients and test tooling.
   // Cookies do not depend on the port: one cookie name per browser-visible port, so that two workers (or a local
   // worker and an SSH tunnel) on 127.0.0.1 do not replace each other's session. The Host header is checked first.
   const sessionCookie=req=>`opendia_session_${String(req.headers.host).split(':').at(-1)}`;
-  function authorized(req){
+  function authorized(req,headerOnly=false){
     const header=req.headers['x-opendia-session'];
-    const cookie=typeof req.headers.cookie==='string'
+    const cookie=!headerOnly&&typeof req.headers.cookie==='string'
       ? req.headers.cookie.match(new RegExp(`(?:^|;\\s*)${sessionCookie(req)}=([a-f0-9]{48})(?:;|$)`))?.[1]
       : undefined;
     return [header,cookie].some(given=>{
@@ -938,13 +939,22 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
       if(typeof host!=='string'||!/^127\.0\.0\.1:\d{1,5}$/.test(host))throw wrong('Unexpected Host header.',403);
       const origin=`http://${host}`;
       const url=new URL(req.url||'/',base), pathname=url.pathname;
+      // The hosted web app (GitHub Pages) may call the API with CORS. It has no cookie: it sends the key in a header.
+      const hosted=pathname.startsWith('/api/local/')&&req.headers.origin===hostedOrigin;
+      const appOrigin=given=>given===origin||(hosted&&given===hostedOrigin);
+      if(hosted){res.setHeader('Access-Control-Allow-Origin',hostedOrigin);res.setHeader('Vary','Origin');}
+      if(hosted&&req.method==='OPTIONS'){
+        res.writeHead(204,{'Access-Control-Allow-Methods':'GET, POST','Access-Control-Allow-Headers':'Content-Type, X-OpenDIA-Session','Access-Control-Max-Age':'600',
+          ...(req.headers['access-control-request-private-network']==='true'?{'Access-Control-Allow-Private-Network':'true'}:{})});
+        return res.end();
+      }
       if(req.method!=='GET'&&req.method!=='HEAD'&&req.method!=='POST')throw wrong('Method not allowed.',405);
       // Keep localhost browser authority local, including when invoked by another site.
-      if(req.headers['sec-fetch-site']==='cross-site')throw wrong('Cross-site requests are not permitted.',403);
+      if(req.headers['sec-fetch-site']==='cross-site'&&!hosted)throw wrong('Cross-site requests are not permitted.',403);
       if(pathname.startsWith('/api/local/')){
-        if(req.headers.origin && req.headers.origin!==origin)throw wrong('Unexpected Origin header.',403);
+        if(req.headers.origin && !appOrigin(req.headers.origin))throw wrong('Unexpected Origin header.',403);
         if(pathname==='/api/local/health'&&req.method==='GET')return json(res,200,{service:'OpenDIA localhost worker',connected:false});
-        if(!authorized(req))throw wrong('Worker session token is missing or incorrect.',401);
+        if(!authorized(req,hosted))throw wrong('Worker session token is missing or incorrect.',401);
         if(req.method==='GET'&&pathname==='/api/local/status')return json(res,200,{connected:true,mode:'localhost-only',engine:exe,engineInstalled:Boolean(exe),engineVersion:installedEngineVersion(exe),enginePlatform:enginePlatform(),engineInstall,dataRoot:data,outputRoot:outputs,cpuCount:availableParallelism(),hostname:hostname(),scienceAvailable,rawAvailable,protocolVersion:LOCAL_WORKER_PROTOCOL});
         if(req.method==='GET'&&pathname==='/api/local/system')return json(res,200,systemUsage());
         if(req.method==='GET'&&pathname==='/api/local/engine/latest'){
@@ -952,7 +962,7 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
           catch(error){throw wrong(String(error?.message||error).slice(0,400),502);}
         }
         if(req.method==='POST'&&pathname==='/api/local/engine/install'){
-          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
+          if(!appOrigin(req.headers.origin))throw wrong('Expected a request from the OpenDIA app.',403);
           return json(res,202,startEngineInstall());
         }
         if(req.method==='GET'&&pathname==='/api/local/help')return json(res,200,{text:await engineHelp(url.searchParams.get('detailed')==='1')});
@@ -960,32 +970,32 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
           return json(res,200,{taxa:await uniprotCall('taxonomy_search',{query:String(url.searchParams.get('q')||'').slice(0,80)})});
         if(req.method==='GET'&&pathname==='/api/local/fasta/download')return json(res,200,{download:fastaDownload,defaultFolder:fastaFolder});
         if(req.method==='POST'&&pathname.startsWith('/api/local/fasta/')){
-          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
+          if(!appOrigin(req.headers.origin))throw wrong('Expected a request from the OpenDIA app.',403);
           if(pathname==='/api/local/fasta/counts')return json(res,200,await uniprotCall('fasta_counts',{options:checkedFastaOptions((await readJson(req)).options)}));
           if(pathname==='/api/local/fasta/download')return json(res,202,startFastaDownload(await readJson(req)));
           if(pathname==='/api/local/fasta/cancel')return json(res,200,cancelFastaDownload());
         }
         if(req.method==='GET'&&pathname==='/api/local/fs/entries')return json(res,200,browseEntries(url.searchParams.get('kind'),url.searchParams.get('path'),{hidden:url.searchParams.get('hidden')==='1'}));
         if(req.method==='POST'&&pathname==='/api/local/fs/mkdir'){
-          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
+          if(!appOrigin(req.headers.origin))throw wrong('Expected a request from the OpenDIA app.',403);
           return json(res,200,makeFolder(await readJson(req)));
         }
         if(req.method==='GET'&&pathname==='/api/local/output/dirs')return json(res,200,{directories:outputFolders()});
         if(req.method==='POST'&&(pathname==='/api/local/raw/preview'||pathname==='/api/local/raw')){
-          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
+          if(!appOrigin(req.headers.origin))throw wrong('Expected a request from the OpenDIA app.',403);
           return json(res,200,{ok:true,result:await rawRequest(await readJson(req),res)});
         }
         if(req.method==='POST'&&pathname==='/api/local/dialog'){
-          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
+          if(!appOrigin(req.headers.origin))throw wrong('Expected a request from the OpenDIA app.',403);
           const {kind}=await readJson(req);return json(res,200,await nativeDialog(kind));
         }
         if(req.method==='POST'&&pathname==='/api/local/inputs/validate'){
-          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
+          if(!appOrigin(req.headers.origin))throw wrong('Expected a request from the OpenDIA app.',403);
           const {rawFiles,reference}=await readJson(req);
           return json(res,200,validateSavedInputs(rawFiles,reference));
         }
         if(req.method==='POST'&&pathname==='/api/local/manifest'){
-          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
+          if(!appOrigin(req.headers.origin))throw wrong('Expected a request from the OpenDIA app.',403);
           const {name,content}=await readJson(req);return json(res,200,{files:manifestFiles(name,content)});
         }
         if(req.method==='GET'&&pathname==='/api/local/assistant/models'){
@@ -993,16 +1003,16 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
           return json(res,200,{models:(reply.models||[]).map(m=>m.name).filter(n=>typeof n==='string').slice(0,100)});
         }
         if(req.method==='POST'&&pathname==='/api/local/assistant/pull'){
-          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
+          if(!appOrigin(req.headers.origin))throw wrong('Expected a request from the OpenDIA app.',403);
           const {model}=await readJson(req);await ollama('pull',{model:checkedModel(model),stream:false},60*60*1000);
           return json(res,200,{ok:true});
         }
         if(req.method==='POST'&&pathname==='/api/local/assistant/chat'){
-          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
+          if(!appOrigin(req.headers.origin))throw wrong('Expected a request from the OpenDIA app.',403);
           return streamAssistant(res,checkedAgentRequest((await readJson(req,1024*1024)).request));
         }
         if(req.method==='POST'&&pathname==='/api/local/assistant/cloud-models'){
-          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
+          if(!appOrigin(req.headers.origin))throw wrong('Expected a request from the OpenDIA app.',403);
           const {provider,apiKey}=await readJson(req);
           if(!['openai','anthropic'].includes(provider)||typeof apiKey!=='string'||apiKey.length>512)throw wrong('Invalid model list request.');
           return json(res,200,{models:await assistantCall('cloud_models',{provider,apiKey})});
@@ -1013,21 +1023,21 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
         if(req.method==='GET'&&pathname==='/api/local/history')return json(res,200,{jobs:historyList()});
         if(req.method==='GET'&&pathname==='/api/local/history/log')return json(res,200,historyLog(url.searchParams.get('id')));
         if(req.method==='POST'&&pathname==='/api/local/history/forget'){
-          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
+          if(!appOrigin(req.headers.origin))throw wrong('Expected a request from the OpenDIA app.',403);
           return json(res,200,forgetHistory((await readJson(req)).id));
         }
         if(req.method==='POST'&&pathname==='/api/local/history/delete-files'){
-          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
+          if(!appOrigin(req.headers.origin))throw wrong('Expected a request from the OpenDIA app.',403);
           const {id,confirmation}=await readJson(req);
           return json(res,200,await deleteHistoryFiles(id,confirmation));
         }
         if(req.method==='POST'&&pathname==='/api/local/upload'){
-          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
+          if(!appOrigin(req.headers.origin))throw wrong('Expected a request from the OpenDIA app.',403);
           if(req.headers['content-type']!=='application/octet-stream')throw wrong('Expected streamed binary upload.');
           return json(res,201,await receiveUpload(req,url));
         }
         if(req.method==='POST'){
-          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
+          if(!appOrigin(req.headers.origin))throw wrong('Expected a request from the OpenDIA app.',403);
           if(pathname==='/api/local/directory/start')return json(res,201,startFolder(...((data)=>[data.name,data.expectedFiles])(await readJson(req))));
           if(pathname==='/api/local/directory/finish')return json(res,201,finishFolder((await readJson(req)).id));
           if(pathname==='/api/local/directory/file'){
@@ -1039,7 +1049,7 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
           if(pathname==='/api/local/job/cancel')return json(res,200,cancel());
         }
         if(req.method==='POST'&&pathname==='/api/local/science'){
-          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
+          if(!appOrigin(req.headers.origin))throw wrong('Expected a request from the OpenDIA app.',403);
           return json(res,200,{ok:true,result:await scienceRequest(await readJson(req))});
         }
         if(req.method==='GET'&&pathname==='/api/local/results/index'){
@@ -1050,7 +1060,7 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
           return json(res,200,{summary:indexedResultsSummary(index)});
         }
         if(req.method==='POST'&&pathname==='/api/local/results/page'){
-          if(req.headers.origin!==origin)throw wrong('Expected same-origin browser request.',403);
+          if(!appOrigin(req.headers.origin))throw wrong('Expected a request from the OpenDIA app.',403);
           const {name,...query}=await readJson(req);
           if(!Number.isSafeInteger(query.offset)||query.offset<0||!Number.isInteger(query.limit)||query.limit<1||query.limit>200)throw wrong('Invalid Results page bounds.',400);
           const artifact=jobArtifacts().find(item=>item.kind==='results'&&item.name===name);
@@ -1111,7 +1121,7 @@ export async function createLocalWorker({engine,dataRoot=homedir(),outputRoot=jo
   });
   await new Promise((resolveStart,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',resolveStart);});
   base=`http://127.0.0.1:${server.address().port}`;
-  return {server,url:base,token:sessionToken,close:()=>new Promise(resolveClose=>{
+  return {server,url:base,token:sessionToken,appLink:appUrl?`${appUrl}#worker=${server.address().port}&key=${sessionToken}`:null,close:()=>new Promise(resolveClose=>{
     if(current&&current.status==='running'){try{cancel();}catch{}}
     server.close(()=>{rmSync(uploadRoot,{recursive:true,force:true});resolveClose();});
   })};

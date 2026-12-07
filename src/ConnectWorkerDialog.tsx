@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Copy, ExternalLink, Server, X } from 'lucide-react';
 import { parseWorkerAddress, withLocalPort } from './remoteWorker.ts';
+import { onWorkerPage, saveHostedWorker } from './workerLink.ts';
 
 /**
  * "Use another computer": opens OpenDIA that runs on another computer (through an SSH tunnel) or on another port
@@ -16,6 +17,9 @@ export default function ConnectWorkerDialog({desktop, current, onClose}: {deskto
   const ready = 'url' in parsed;
   async function go() {
     if (!ready) return;
+    // The hosted web app stays on its page and calls OpenDIA with the key; the worker page goes to the other worker.
+    const key = new URL(parsed.url).searchParams.get('key');
+    if (!desktop && !onWorkerPage() && key) { saveHostedWorker({port: parsed.port, key}); window.location.reload(); return; }
     if (!desktop) { window.location.assign(parsed.url); return; }
     try { await navigator.clipboard.writeText(parsed.url); setCopied(true); } catch { setCopied(false); }
   }

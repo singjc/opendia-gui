@@ -16,6 +16,7 @@ import WorkerPathPicker from './WorkerPathPicker.tsx';
 import {filterLogLines, progressPercent, nextRunTimes, elapsedLabel, NO_RUN_TIMES, type LogKind, type RunTimes} from './logs.ts';
 import SystemUsagePanel from './SystemUsagePanel.tsx';
 import ConnectWorkerDialog from './ConnectWorkerDialog.tsx';
+import {hostedWorker, workerReachable} from './workerLink.ts';
 import ResultsExplorer from './ResultsExplorer.tsx';
 import ChromatogramViewer from './ChromatogramViewer.tsx';
 import AssistantWorkspace from './AssistantWorkspace.tsx';
@@ -23,7 +24,7 @@ import GuidedTour from './GuidedTour.tsx';
 import {fullTour, tourFor} from './guidedTour.ts';
 import opendiaLogo from './assets/opendia-logo.svg';
 import type {ResultData} from './results.ts';
-import {connectWorker, startWorkerJob, pollWorkerJob, cancelWorkerJob, isWorkerOrigin, uploadWorkerFile, uploadWorkerDirectory, collectDroppedBrukerDirectory, browserRunBlocker, listWorkerHistory, forgetWorkerHistory, deleteWorkerHistoryFiles, readWorkerHistoryLog, suggestedThreads} from './webAnalysis.ts';
+import {connectWorker, startWorkerJob, pollWorkerJob, cancelWorkerJob, uploadWorkerFile, uploadWorkerDirectory, collectDroppedBrukerDirectory, browserRunBlocker, listWorkerHistory, forgetWorkerHistory, deleteWorkerHistoryFiles, readWorkerHistoryLog, suggestedThreads} from './webAnalysis.ts';
 import type {BrukerMember, PersistedWorkerJob, LocalWorkerStatus} from './webAnalysis.ts';
 import {EngineInstallPanel} from './EngineInstall.tsx';
 import {FastaDownloadPanel} from './FastaDownload.tsx';
@@ -212,7 +213,7 @@ export default function App() {
   const browserProfilePicker=useRef<HTMLInputElement>(null);
   const manifestPicker = useRef<HTMLInputElement>(null);
   const [uploading,setUploading] = useState<{name:string;percent:number}|null>(null);
-  const onWorkerOrigin=!isDesktop && isWorkerOrigin(window.location.hostname,window.location.protocol);
+  const onWorkerOrigin=!isDesktop && workerReachable();
 
   const set = <K extends keyof AnalysisConfig>(field:K, value:AnalysisConfig[K])=>setConfig(prev=>({...prev,[field]:value}));
   const running = status === 'running' || status === 'preparing';
@@ -689,7 +690,10 @@ export default function App() {
 
     <main className="main">
       <header className="topbar"><div className="breadcrumb">OpenDIA <span>/</span> <strong>{workspace==='Chromatograms'?'Raw data':workspace}</strong></div><div className="topbar-right"><span className={`dot ${running?'pulse':''}`}/>{running?'Analysis running':isDesktop||workerConnected?'Connected':'Not connected'}<button type="button" className="button secondary small-btn tour-launch" onClick={()=>{setTourTab(workspace);setTourMode('tab');}}><BookOpen size={15}/> Tour this tab</button><button type="button" data-tour="analysis-help" className="icon-button" title="All OpenDIA settings" aria-label="All OpenDIA settings" onClick={()=>setShowHelp(true)}><CircleHelp size={18}/></button></div></header>
-      {!isDesktop && workspace==='Analysis' && !workerConnected && <div className="web-preview-banner" role="status"><strong>Not connected:</strong> start OpenDIA on this computer and open its address (usually http://127.0.0.1:8765/) to run analyses. <button type="button" className="text-button" onClick={()=>setShowConnect(true)}>Use another computer</button></div>}
+      {!isDesktop && workspace==='Analysis' && !workerConnected && <div className="web-preview-banner" role="status">{hostedWorker()
+        ? <><strong>Not connected</strong> to OpenDIA on this computer (port {hostedWorker()?.port}). <button type="button" className="text-button" onClick={()=>window.location.reload()}>Try again</button> </>
+        : <><strong>Not connected:</strong> start OpenDIA on this computer with <code>opendia-worker start</code> and open the link that it shows to run analyses. <a href="https://github.com/singjc/opendia-gui/releases" target="_blank" rel="noreferrer">Get OpenDIA</a> </>}
+        <button type="button" className="text-button" onClick={()=>setShowConnect(true)}>Use another computer</button></div>}
       {workspace==='Analysis'?<div className="content">
         <div className="page-head" data-tour="analysis-profile"><div><p className="eyebrow">ANALYSIS WORKSPACE</p><h1>New analysis</h1><p>Add your DIA runs and a protein database or spectral library, then press Run.</p></div><div className="profile-actions"><button type="button" className="button secondary small-btn" disabled={running} onClick={()=>void loadProfile()}><FolderOpen size={15}/> Load settings</button>
           <button type="button" className="button secondary small-btn" onClick={()=>void saveProfile()}><Save size={15}/> Save settings</button>
@@ -845,7 +849,7 @@ export default function App() {
       </div>:workspace==='Results'?null:workspace==='Chromatograms'?null:workspace==='Assistant'?null:<div className="content"><div className="page-head"><div><p className="eyebrow">COMING SOON</p><h1>{workspace}</h1><p>Not available yet.</p></div></div><div data-tour="libraries-overview"><ComingSoon page={workspace}/></div></div>}
       {/* Preserve manual search, loaded traces, zoom and legend state across workspace switches. */}
       <div style={{display:workspace==='Chromatograms'?'block':'none'}}><ChromatogramViewer workerConnected={!isDesktop&&workerConnected} rawFiles={config.rawFiles} reference={config.reference} resultsReady={!!completedOutput?.outputDir} results={isDesktop?resultData:null} inspectionRequest={rawInspection} onConfigureInputs={()=>setWorkspace('Analysis')}/></div>
-      <div style={{display:workspace==='Assistant'?'block':'none'}}>{isDesktop||workerConnected?<AssistantWorkspace config={config} status={status} logs={logs} analysisDir={completedOutput?.outputDir||null}/>:<section className="content"><div className="work-card web-preview-disabled"><Bot size={28}/><h2>The assistant needs OpenDIA running on this computer</h2><p>Start OpenDIA and open http://127.0.0.1:8765/ to chat about your analysis.</p></div></section>}</div>
+      <div style={{display:workspace==='Assistant'?'block':'none'}}>{isDesktop||workerConnected?<AssistantWorkspace config={config} status={status} logs={logs} analysisDir={completedOutput?.outputDir||null}/>:<section className="content"><div className="work-card web-preview-disabled"><Bot size={28}/><h2>The assistant needs OpenDIA running on this computer</h2><p>Start OpenDIA on this computer (opendia-worker start) and open the link that it shows to chat about your analysis.</p></div></section>}</div>
       <div style={{display:workspace==='Results'?'block':'none'}}><ResultsExplorer data={resultData} setData={setResultData} fileName={resultFileName} setFileName={setResultFileName} linkedRun={completedOutput} resultSelectionNonce={resultSelectionNonce} workerConnected={!isDesktop&&workerConnected} scienceAvailable={!isDesktop&&!!workerInfo?.scienceAvailable&&workerConnected}/></div>
     </main>
     {deleteCandidate&&!isDesktop&&<div className="history-delete-backdrop">

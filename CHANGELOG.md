@@ -27,6 +27,18 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
   fragments are named from their type and number.
 - Raw data: the peptide search in a large PQP library takes under a second (it took minutes).
 
+## [engine 0.1.0-alpha.2] - 2026-12-07
+
+Built from OpenMS [41400f3abf](https://github.com/OpenMS/OpenMS/commit/41400f3abf38298f8f3c3c302e8795b695c46c69).
+
+### Commits
+
+- Prepare 0.1.0-alpha.2: engine from OpenMS develop 41400f3, changelog (8667f87)
+- Engine (macOS): remove duplicate LC_RPATH entries that dylibbundler adds; engine workflow can attach to an existing release (59d2b87)
+- Remove the outdated vendor-format notice; engine smoke test shows the output and @rpath libraries when the packaged OpenDIA fails to start (1146dff)
+
+Full list of changes: https://github.com/singjc/opendia-gui/compare/engine-v0.1.0-alpha.1...engine-v0.1.0-alpha.2
+
 ## [0.1.0-alpha.1] - 2026-12-07
 
 ### Added

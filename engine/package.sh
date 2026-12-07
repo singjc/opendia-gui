@@ -66,6 +66,15 @@ case "$platform" in
     for dir in ${search[@]+"${search[@]}"}; do args+=(-s "$dir"); done
     # dylibbundler asks on stdin for libraries it cannot find; answer "quit" so CI fails instead of hanging.
     dylibbundler "${args[@]}" < <(yes quit)
+    # dylibbundler adds its rpath once per @rpath dependency; dyld refuses a file with duplicate LC_RPATH.
+    for file in "$stage/bin/$exe" "$stage"/lib/*; do
+      chmod u+w "$file"
+      for dup in $(otool -l "$file" | awk '$1 == "path" {print $2}' | sort | uniq -d); do
+        while [ "$(otool -l "$file" | awk -v p="$dup" '$1 == "path" && $2 == p' | wc -l)" -gt 1 ]; do
+          install_name_tool -delete_rpath "$dup" "$file"
+        done
+      done
+    done
     for file in "$stage/bin/$exe" "$stage"/lib/*; do codesign --force --sign - "$file"; done
     # Every non-system library must now come from the package itself.
     if otool -L "$stage/bin/$exe" "$stage"/lib/* | grep -E '^[[:space:]]+/' | grep -vE '^[[:space:]]+/(usr/lib|System)/'; then

@@ -38,6 +38,10 @@ pre-releases.
 If the first build hits the 6-hour limit while building the OpenMS dependencies, re-run the failed
 jobs: the dependencies built so far are cached.
 
+To rebuild a published engine release from the current `main` (for example after a packaging
+fix), run the workflow with **release_tag** set:
+`gh workflow run engine.yml -f release_tag=engine-v0.2.0`. It replaces the attached archives.
+
 ## Release the app
 
 1. Check that the `Unreleased` section of [CHANGELOG.md](CHANGELOG.md) describes the release, then

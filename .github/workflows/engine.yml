@@ -19,6 +19,10 @@ on:
         description: 'Platforms to build: all, or a comma list of linux-x64, macos-arm64, windows-x64'
         required: false
         default: all
+      release_tag:
+        description: 'Optional: attach the archives to this existing engine-v* release'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -28,7 +32,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  RELEASE_TAG: ${{ github.event.release.tag_name }}
+  RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
 
 jobs:
   plan:
@@ -276,7 +280,7 @@ jobs:
   release:
     name: Attach to the release
     needs: verify
-    if: github.event_name == 'release'
+    if: github.event_name == 'release' || inputs.release_tag != ''
     runs-on: ubuntu-24.04
     permissions:
       contents: write

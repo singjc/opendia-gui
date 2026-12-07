@@ -9,6 +9,14 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [0.1.0-alpha.1] - 2026-12-07
+
+### Added
+
 - Raw data: look at a peptide's precursor and fragment signal straight from the raw files (mzML,
   Bruker `.d`, Thermo `.raw`), picked from the results, the library or typed in, in one run or
   compared across runs, with the spectrum and ion mobility at any time. A run overview shows the
@@ -82,6 +90,96 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 - Raw data: mzML files with Numpress short-logged-float intensities (for example converted timsTOF
   data) no longer fail with "Numpress array exceeds 200,000 points".
+
+### Commits
+
+- Engine (macOS): remove duplicate LC_RPATH entries that dylibbundler adds; engine workflow can attach to an existing release (59d2b87)
+- Remove the outdated vendor-format notice; engine smoke test shows the output and @rpath libraries when the packaged OpenDIA fails to start (1146dff)
+- Scientific settings: titled sections with separators (FASTA or library, library prediction, calibration, FDR, output and log) (6f5742a)
+- Analysis: FASTA digestion and modification settings (enzyme, max variable mods, common PTM toggles, any UniMod residue modification), in the web and desktop command builders (37ca80f)
+- Guided tours match the current app: UniProt download, OpenDIA program, Use another computer, Raw data runs/peptide/signal steps, quantification anchor (7bc6fb6)
+- Web app on GitHub Pages runs analyses with OpenDIA on this computer: worker link with key after #, CORS for the hosted origin with header-only key (a46ee22)
+- Web preview: smoke test matches the current UI; sidebar shows the real app version (bfaabf9)
+- Release 0.1.0-alpha.1: alpha versions, changelog, pre-release engine fallback, alpha Pages build option (e01e974)
+- mzML reader: fix swapped Numpress SLOF/PIC, read diaPASEF 1/K0 ranges and ion mobility arrays, raise Numpress point limit (c964bc3)
+- Raw data: simpler run overview (stats chips, MS1 map, DIA windows of one cycle, MS1 and MS2 spectra, cycle arrows) (ff550a9)
+- Raw data tab: run overview built into the raw data explorer (auto-loaded metrics, peptide marker on MS1 map, map clicks move peptide plots); remove saved .xic/.xim section (5902102)
+- Raw data: Thermo .raw reader (thermorawfilereader, feature thermo), desktop raw_call command, desktop Results picker (1da7fa5)
+- Raw reader: use Bruker MzCalibration table for .d m/z (same model as the OpenDIA engine) (2bb16b7)
+- Raw data explorer v2: Rust raw reader (mzML, Bruker .d), peptide signal view, worker /api/local/raw (8e13fe9)
+- File dialog: typing a new folder name no longer triggers list shortcuts; create once (7e8fff0)
+- Web version: a file dialog that works like the system one (bccfc5f)
+- Docs: Use OpenDIA on a workstation or cluster (docs/REMOTE.md) (1c7c42f)
+- build-worker: refuse an opendia-science that is older than the Rust source (3d2c728)
+- opendia-worker: one executable to run OpenDIA on a workstation or cluster, and Use another computer (2975f1b)
+- Run timer in the log, CPU and memory use in the sidebar, SSH tunnel support for the web version (1648dde)
+- Pin engine to feat/opendia-xipm-annotation 95450db9 (Parquet fragment types, OpenMS #11054) (f753903)
+- Pin engine to feat/opendia-xipm-annotation f15ce43c (review fixes of OpenMS #11054) (817f4b4)
+- Pin engine to feat/opendia-xipm-annotation (PR #11053 + fragment annotations in XIPM) (d0f7fe4)
+- Chromatograms: match fragments across runs by transition ID so each keeps one label and colour (cc3a532)
+- Calibration: no ion mobility cards or 1/K0 column for runs without ion mobility (41bdd0e)
+- Calibration: one row per topic (RT, mass and peak width, ion mobility), wide calibration peptides card; pin engine to PR #11053 head ca929ee5 (e152a24)
+- Calibration: label the ion mobility error window like the ion mobility plot (89ee817)
+- Calibration: measured 1/K0 of anchors and an ion mobility error plot; FDR line ignores targets without an FDR estimate (3055312)
+- Calibration: draw rejected anchors above the RT map line (62731b8)
+- Calibration: read <run>.calibration.parquet (anchors, RT error, ppm evidence); pin engine to OpenMS PR #11053 (3325dc1)
+- Results: calibration section with per-run RT, fragment mass, ion mobility and peak width plots (b95e486)
+- Assistant: read-only analysis tools, tool-calling agent for Ollama/OpenAI/Claude, MCP server mode, redesigned chat UI (fbbb0c6)
+- Web: show why the page could not connect to the local worker (e.g. an outdated worker) (74f6c56)
+- Undo unrelated rustfmt churn in runner/scoring/traces from the UniProt commit (d93a353)
+- Analysis: download the protein database from UniProt (b161516)
+- docs: rewrite README, user guide, architecture and development docs, OpenDIA explainer, changelog with release automation (1f08070)
+- engine: package the PeptDeep models from build/src/openms/share (current OpenMS) (c5652f2)
+- README: downloads, releases and Install OpenDIA (922dde7)
+- CI: choose platforms when running the engine and app workflows by hand (05ff565)
+- Release CI: engine and app workflows, bundled engine, versioning, Install OpenDIA (eb13f47)
+- Portable OpenDIA engine package: libraries, OpenMS data, PeptDeep models, Thermo assemblies, bundled .NET, launchers, PATH installers and smoke test (517fe98)
+- Fragment evidence: fit the table, dark map background with visible peak and mobility guides (86858b1)
+- All candidates: fill intensity, global q-value and shared-peptide proteins (6bf97c9)
+- Score plot 1% FDR line, candidates table matches reported table, fragment evidence view (3f17427)
+- CPU default, fixed OpenDIA result files, precursor quantification, tidier trace dock (160b8ef)
+- Pick inputs and save results anywhere; taller chromatogram card (0f2daf1)
+- Plain-language UI copy for end users (0e676d6)
+- web worker: explain data-root rejections with the path, root and fix (13994a1)
+- web worker: recognise OpenDIA develop result folders (.xipm, precursors/matrix tables) (0085af6)
+- Score QC from OpenDIA QPX features; coarser peak-map mobilograms (969a12d)
+- Support the rewritten OpenDIA CLI and XIPM peak maps (5a0af57)
+- Add native and WASM full-spectrum array parity harness (28e8dd2)
+- Prototype local OpenMS WASM host mount without input duplication (7a86f53)
+- Refresh guided tour for Results and Raw Data Explorer (d627b7d)
+- Improve raw plot axes and report MS1-based cycle time (89c3c88)
+- Add RT zoom and linked MS1 isolation highlight (1714bec)
+- Consolidate OpenDIA GUI through v13.36C acquisition explorer (6966fdd)
+- Add multi-run XIC overlay and bounded parallel loading (d1fad7f)
+- Keep OpenDIA feature tables visible while prefetching rows (95ca146)
+- Start OpenDIA on Analysis in desktop and browser (5773810)
+- Consolidate OpenDIA browser GUI and input table through v13.30.2 (241404c)
+- Consolidate OpenDIA GUI browser worker and history through v13.30 (1404fa2)
+- fix: web mode (79b9ae7)
+- Add and validate local browser analysis with Bruker uploads (bbf862e)
+- Add browser-safe OpenDIA preview and gated web deployment (1ccad29)
+- Fix Ollama setup JSX and add frontend syntax preflight (3d2ac00)
+- Add cross-platform Ollama setup and installer onboarding (e54633f)
+- Add guided walkthroughs for OpenDIA workspaces (a8c230a)
+- Simplify Assistant biology UI and configure Ollama output limits (4761df0)
+- Automatically route biological questions to sourced protein evidence (35a5334)
+- Add sourced protein research and streaming local assistant (abd1182)
+- Fix Ollama model download error type inference (0230fae)
+- Add Ollama model management and permissioned scientific evidence (2593aa1)
+- Extend local Ollama inference timeout to five minutes (861f9b8)
+- Add opt-in local and cloud scientific AI assistant (d2c93fd)
+- update librs (87fdd12)
+- Fix FdrPoint deserialization in scored FDR response (d010621)
+- Fix scored index reuse and add sequence-level QC metrics (26cd880)
+- Add scored IM boundary overlays and FDR-aware result metrics (3f5b988)
+- Restore scored table UX and correct OSWPQ metadata joins (2f277b4)
+- Add bounded scored-feature explorer and stored-q-value QC (422f4aa)
+- Add bounded scored-feature explorer and stored-q-value QC (a0ac078)
+- clean: remove handoffs (fc2024f)
+- Add native trace export, feature RT overlays and column filters (2067c57)
+- Add native trace export, feature RT overlays and column filters (129cc23)
+- Improve trace inspection and fix Results and AppImage packaging (c398349)
+- Initial OpenDIA GUI with interactive trace inspector (ce2589b)
 
 ## [engine 0.1.0-alpha.1] - 2026-12-07
 

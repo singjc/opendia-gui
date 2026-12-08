@@ -2,6 +2,7 @@
 name = "opendia-gui"
 default-run = "opendia-gui"
 version = "0.1.0-alpha.2"
+license = "BSD-3-Clause"
 edition = "2021"
 
 [lib]

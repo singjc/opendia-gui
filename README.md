@@ -88,3 +88,8 @@ Each analysis writes one folder with:
 - [How the code is organised](docs/ARCHITECTURE.md): the frontend, the desktop and web hosts, the engine package.
 - [Development](docs/DEVELOPMENT.md): building, running and testing.
 - [Releasing](RELEASING.md) and the [changelog](CHANGELOG.md).
+
+## License
+
+BSD 3-Clause, see [LICENSE](LICENSE). The OpenDIA engine is built from OpenMS, which has its own
+BSD 3-Clause license.

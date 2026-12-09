@@ -156,16 +156,25 @@ function MobilityErrorPlot({run}:{run:RunCalibration}) {
     xLabel="Distance from the fitted 1/K0 (Vs/cm²)" label="Ion mobility error of calibration peptides" windowName="Accepted window"/>;
 }
 
-function MassPlot({run}:{run:RunCalibration}) {
-  const m=run.ms2;
-  if(!m||!m.weights.length)return <PlotCard title="Fragment mass accuracy" subtitle="No fragment mass model in this report."><p className="cal-missing">Not available</p></PlotCard>;
+const MASS={
+  ms2:{title:'Fragment mass accuracy',what:'fragment',peaks:'fragment peaks',measuredNote:'Mass errors of the anchor fragments, with the model fitted to them. Only peaks inside the red lines are used.',
+    modelNote:'How far measured fragment masses fall from their expected mass. Only peaks inside the red lines are used.'},
+  ms1:{title:'Precursor mass accuracy (MS1)',what:'precursor',peaks:'precursor isotope peaks',measuredNote:'MS1 mass errors of the anchor precursors, with the model fitted to them. Only MS1 peaks inside the red lines count as precursor evidence.',
+    modelNote:'How far measured precursor masses in MS1 fall from their expected mass. Only MS1 peaks inside the red lines count as precursor evidence.'},
+};
+
+function MassPlot({run,level='ms2'}:{run:RunCalibration; level?:'ms1'|'ms2'}) {
+  const m=level==='ms1'?run.ms1:run.ms2;
+  const text=MASS[level];
+  const hist=level==='ms1'?run.evidence?.ms1Ppm:run.evidence?.ms2Ppm;
+  if(!m||!m.weights.length)return <PlotCard title={text.title} subtitle={`No ${text.what} mass model in this report.`}><p className="cal-missing">Not available</p></PlotCard>;
   const model=ms2Model(m);
-  const measured=run.evidence?.ms2Ppm?densities(run.evidence.ms2Ppm):null;
+  const measured=hist?densities(hist):null;
   const top=Math.max(...model.map(p=>p.signal+p.background),...(measured??[]).map(b=>b.density))*1.08;
   const tol=m.tolerancePpm;
   const markers:Marker[]=[{axis:'x',value:m.offsetPpm,color:'#13263d',width:1.6}];
   if(tol!==null)markers.push({axis:'x',value:m.offsetPpm-tol,color:'#b42318',dash:'6 4'},{axis:'x',value:m.offsetPpm+tol,color:'#b42318',dash:'6 4'});
-  const foot=[`Offset ${signed(m.offsetPpm,2)} ppm`,tol!==null?`window ±${tol.toFixed(2)} ppm`:'',m.points!==null?`from ${fmt(m.points)} fragment peaks`:''].filter(Boolean).join(' · ');
+  const foot=[`Offset ${signed(m.offsetPpm,2)} ppm`,tol!==null?`window ±${tol.toFixed(2)} ppm`:'',m.points!==null?`from ${fmt(m.points)} ${text.peaks}`:''].filter(Boolean).join(' · ');
   const series:Series[]=measured
     ?[{kind:'bars',bars:measured.map(b=>({x0:b.x0,x1:b.x1,y:b.density})),color:'#9db8d2',opacity:0.75},
       {kind:'line',points:model.map(p=>[p.x,p.background]),color:'#64748b',dash:'4 3',width:1.5},
@@ -176,13 +185,13 @@ function MassPlot({run}:{run:RunCalibration}) {
   const legend:LegendItem[]=measured
     ?[{label:'Measured',color:'#9db8d2',band:true},{label:'Fitted model',color:'#1d4f80'},{label:'Background part',color:'#64748b',dash:true},{label:'Accepted window',color:'#b42318',dash:true}]
     :[{label:'Real signal',color:'#277fb7aa',band:true},{label:'Background',color:'#94a3b866',band:true},{label:'Accepted window',color:'#b42318',dash:true}];
-  return <PlotCard title="Fragment mass accuracy" subtitle={measured?'Mass errors of the anchor fragments, with the model fitted to them. Only peaks inside the red lines are used.':'How far measured fragment masses fall from their expected mass. Only peaks inside the red lines are used.'} foot={foot} legend={legend}>
-    <ModelPlot label={`Fragment mass error model for ${run.run}`} xDomain={[-m.searchPpm,m.searchPpm]} yDomain={[0,top]} showYTicks={false}
-      xLabel="Mass error (ppm)" yLabel="Share of fragment peaks" markers={markers} series={series}
+  return <PlotCard title={text.title} subtitle={measured?text.measuredNote:text.modelNote} foot={foot} legend={legend}>
+    <ModelPlot label={`${text.title} model for ${run.run}`} xDomain={[-m.searchPpm,m.searchPpm]} yDomain={[0,top]} showYTicks={false}
+      xLabel="Mass error (ppm)" yLabel={`Share of ${text.peaks}`} markers={markers} series={series}
       readout={x=>{const p=model.reduce((best,q)=>Math.abs(q.x-x)<Math.abs(best.x-x)?q:best,model[0]);const total=p.signal+p.background;
         const bin=measured?.find(b=>x>=b.x0&&x<b.x1);
-        const count=bin&&run.evidence?.ms2Ppm?Math.round(bin.density*(bin.x1-bin.x0)*run.evidence.ms2Ppm.total):null;
-        return {y:total,lines:[`Error ${signed(p.x,1)} ppm`,`${total?Math.round(100*p.signal/total):0}% real signal (model)`,...(count!==null?[`${fmt(count)} fragment peaks measured`]:[]),tol!==null&&Math.abs(p.x-m.offsetPpm)<=tol?'Inside the window':'Outside the window']};}}/>
+        const count=bin&&hist?Math.round(bin.density*(bin.x1-bin.x0)*hist.total):null;
+        return {y:total,lines:[`Error ${signed(p.x,1)} ppm`,`${total?Math.round(100*p.signal/total):0}% real signal (model)`,...(count!==null?[`${fmt(count)} ${text.peaks} measured`]:[]),tol!==null&&Math.abs(p.x-m.offsetPpm)<=tol?'Inside the window':'Outside the window']};}}/>
   </PlotCard>;
 }
 
@@ -300,8 +309,11 @@ function RunTable({runs,labels,index,onChange}:{runs:RunCalibration[]; labels:st
   const cell=(v:number|null|undefined,f:(n:number)=>string)=>v===null||v===undefined?'—':f(v);
   // Without any ion mobility data the 1/K0 column would only say "Not measured".
   const anyIm=runs.some(r=>r.imAvailable);
+  const anyMs1=runs.some(r=>r.ms1);
   return <div className="cal-table-wrap"><table className="results-table cal-table">
-    <thead><tr><th>Run</th><th>Anchors</th><th>RT window</th><th>Typical RT error</th><th>Mass offset</th><th>Mass window</th>{anyIm&&<th>1/K0 window</th>}<th>Peak end</th></tr></thead>
+    <thead><tr><th>Run</th><th>Anchors</th><th>RT window</th><th>Typical RT error</th>
+      {anyMs1?<><th>Fragment mass offset</th><th>Fragment mass window</th><th>MS1 mass offset</th><th>MS1 mass window</th></>:<><th>Mass offset</th><th>Mass window</th></>}
+      {anyIm&&<th>1/K0 window</th>}<th>Peak end</th></tr></thead>
     <tbody>{runs.map((r,i)=><tr key={r.run} tabIndex={0} className={i===index?'selected':''} aria-selected={i===index} onClick={()=>onChange(i)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onChange(i);}}}>
       <td title={r.run}>{shortRun(labels[i],44)}{r.error&&<TriangleAlert size={13} className="cal-row-warn" aria-label="Report could not be read fully"/>}</td>
       <td>{cell(r.rt?.anchors,fmt)}</td>
@@ -309,6 +321,7 @@ function RunTable({runs,labels,index,onChange}:{runs:RunCalibration[]; labels:st
       <td>{cell(r.rt?.sigmaS,v=>`${v.toFixed(1)} s`)}</td>
       <td>{cell(r.ms2?.offsetPpm,v=>`${signed(v,2)} ppm`)}</td>
       <td>{cell(r.ms2?.tolerancePpm,v=>`±${v.toFixed(2)} ppm`)}</td>
+      {anyMs1&&<><td>{cell(r.ms1?.offsetPpm,v=>`${signed(v,2)} ppm`)}</td><td>{cell(r.ms1?.tolerancePpm,v=>`±${v.toFixed(2)} ppm`)}</td></>}
       {anyIm&&<td>{r.imAvailable?cell(r.im?.tolerance,v=>`±${v.toFixed(3)}`):r.rt||r.ms2||r.boundary?'Not measured':'—'}</td>}
       <td>{cell(r.boundary?.cap,v=>`${v.toFixed(2)} half widths`)}</td>
     </tr>)}</tbody>
@@ -333,13 +346,15 @@ export default function CalibrationSection({runs,busy,error}:{runs:RunCalibratio
         // One row per topic: each model next to the errors it was fitted to.
         ?<div className="cal-rows">
           <div className="cal-grid"><RtPlot run={current}/><RtErrorPlot run={current}/></div>
-          <div className="cal-grid"><MassPlot run={current}/><BoundaryPlot run={current}/></div>
+          {current.ms1
+            ?<><div className="cal-grid"><MassPlot run={current}/><MassPlot run={current} level="ms1"/></div><div className="cal-grid"><BoundaryPlot run={current}/></div></>
+            :<div className="cal-grid"><MassPlot run={current}/><BoundaryPlot run={current}/></div>}
           {current.im&&<div className="cal-grid"><MobilityPlot run={current}/><MobilityErrorPlot run={current}/></div>}
           <PanelCard run={current}/>
           {!current.error&&<AnchorTable key={current.run} run={current}/>}
         </div>
         :<div className="cal-grid">
-          <RtPlot run={current}/><MassPlot run={current}/>{current.im&&<MobilityPlot run={current}/>}<BoundaryPlot run={current}/>
+          <RtPlot run={current}/><MassPlot run={current}/>{current.ms1&&<MassPlot run={current} level="ms1"/>}{current.im&&<MobilityPlot run={current}/>}<BoundaryPlot run={current}/>
         </div>}
       {runs.length>1&&<><h3 className="cal-table-title">All runs <span>Click a run to show its plots</span></h3><RunTable runs={runs} labels={labels} index={Math.min(index,runs.length-1)} onChange={setIndex}/></>}
       <p className="muted small">{current.evidence

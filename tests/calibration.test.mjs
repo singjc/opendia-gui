@@ -25,6 +25,20 @@ test('a full report parses into every model', ()=>{
   assert.equal(run.imAvailable,true);
   assert.equal(run.im.slope,1.0501);
   assert.equal(run.boundary.cap,1.14);
+  assert.equal(run.ms1,null,'reports without ms1_mz have no MS1 model');
+});
+
+test('the MS1 mass model is read like the fragment model, and skipped when MS1 was not calibrated', ()=>{
+  // From a real OpenDIA 0.1.0-alpha.3 report (Exploris 480).
+  const ms1_mz={available:true,offset_ppm:2.336244141,sigma_ppm:0.9040530436,tolerance_half_width_ppm:4.928012421,points:85832,
+    window_limited:false,signal_weights:[0.6534713898,0.2970472187],signal_sigmas_ppm:[0.6727851358,1.817161788],background_share:0.04948139145};
+  const {ms1}=parseCalibration({run:'A',file:'',report:{...report,ms1_mz},error:null});
+  assert.equal(ms1.offsetPpm,2.336244141);
+  assert.equal(ms1.searchPpm,15);
+  assert.equal(ms1.points,85832);
+  const inside=ms2Model(ms1,30001).filter(p=>p.signal>=p.background);
+  assert.ok(Math.abs((inside.at(-1).x-inside[0].x)/2-ms1.tolerancePpm)<0.01);
+  assert.equal(parseCalibration({run:'A',file:'',report:{...report,ms1_mz:{...ms1_mz,available:false}},error:null}).ms1,null);
 });
 
 test('the fragment mass model crosses background at the stored tolerance', ()=>{

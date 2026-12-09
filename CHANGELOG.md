@@ -9,7 +9,13 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Added
 
+- Results > Calibration: the precursor (MS1) mass accuracy of each run, with the mass errors of the anchors, the
+  fitted model and the accepted window, and the MS1 offset and window in the table of all runs (engines from
+  0.1.0-alpha.3).
+
 ### Changed
+
+- Usage and benchmarks: the tables show the newest results first.
 
 ### Fixed
 

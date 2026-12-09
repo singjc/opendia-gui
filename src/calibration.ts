@@ -16,6 +16,8 @@ export type CalibrationEvidence = {
   };
   rtResidual:PairHistogram|null;
   ms2Ppm:CountHistogram|null;
+  /** Precursor (MS1) mass errors of the anchors; missing in reports from OpenDIA versions without MS1 calibration. */
+  ms1Ppm?:CountHistogram|null;
   imResidual?:PairHistogram|null;
 };
 export type CalibrationReportFile = {run:string; file:string; report:unknown; error:string|null; evidence?:CalibrationEvidence|null};
@@ -29,11 +31,15 @@ export type Ms2Calibration = {
   offsetPpm:number; tolerancePpm:number|null; weights:number[]; sigmas:number[];
   backgroundShare:number; searchPpm:number; points:number|null;
 };
+/** The MS1 mass model has the same form as the fragment mass model. */
+export type MassCalibration = Ms2Calibration;
 export type ImCalibration = {intercept:number; slope:number; tolerance:number|null; points:number|null};
 export type BoundaryCalibration = {distance:number[]; share:number[]; cap:number|null; peaks:number|null};
 export type RunCalibration = {
   run:string; error:string|null;
   rt:RtCalibration|null; ms2:Ms2Calibration|null;
+  /** Precursor (MS1) mass model; null when the report has none or MS1 was not calibrated. */
+  ms1:MassCalibration|null;
   /** `false` when the run has no ion mobility; `im` is then null. */
   imAvailable:boolean; im:ImCalibration|null;
   boundary:BoundaryCalibration|null;
@@ -52,13 +58,28 @@ function pairs(a:unknown,b:unknown):{x:number[];y:number[]}|null {
   return x.length>=2&&x.length===y.length?{x,y}:null;
 }
 
+/** A mass error model (`ms2_mz` or `ms1_mz`): Gaussian signal parts plus a flat background over the search window. */
+function massModel(raw:Obj|null,options:Obj|null):MassCalibration|null {
+  const offset=num(raw?.offset_ppm);
+  if(!raw||offset===null)return null;
+  const background=Math.min(1,Math.max(0,num(raw.background_share)??0));
+  let weights=nums(raw.signal_weights),sigmas=nums(raw.signal_sigmas_ppm);
+  if(!weights.length||weights.length!==sigmas.length){
+    const sigma=num(raw.sigma_ppm);
+    weights=sigma?[1-background]:[];sigmas=sigma?[sigma]:[];
+  }
+  const tolerance=num(raw.tolerance_half_width_ppm);
+  const search=num(options?.search_ppm)??Math.max(10,Math.ceil(2*(tolerance??5)));
+  return {offsetPpm:offset,tolerancePpm:tolerance,weights,sigmas,backgroundShare:background,searchPpm:search,points:num(raw.points)};
+}
+
 /** Parse one report defensively: missing or odd parts become null instead of failing the whole run. */
 export function parseCalibration(file:CalibrationReportFile):RunCalibration {
   const r=obj(file.report);
-  const empty:RunCalibration={run:file.run,error:file.error??(r?null:'The report is empty.'),rt:null,ms2:null,imAvailable:false,im:null,boundary:null,evidence:file.evidence??null,version:null};
+  const empty:RunCalibration={run:file.run,error:file.error??(r?null:'The report is empty.'),rt:null,ms2:null,ms1:null,imAvailable:false,im:null,boundary:null,evidence:file.evidence??null,version:null};
   if(!r)return empty;
   const options=obj(r.options);
-  const rtRaw=obj(r.rt),stage1=obj(r.stage1),ms2Raw=obj(r.ms2_mz),imRaw=obj(r.im),pb=obj(r.peak_boundary);
+  const rtRaw=obj(r.rt),stage1=obj(r.stage1),ms1Raw=obj(r.ms1_mz),imRaw=obj(r.im),pb=obj(r.peak_boundary);
 
   let rt:RtCalibration|null=null;
   const map=pairs(rtRaw?.knots_library_rt,rtRaw?.knots_run_rt_s);
@@ -69,19 +90,8 @@ export function parseCalibration(file:CalibrationReportFile):RunCalibration {
       stage1:first?{library:first.x,run:first.y}:null};
   }
 
-  let ms2:Ms2Calibration|null=null;
-  const offset=num(ms2Raw?.offset_ppm);
-  if(ms2Raw&&offset!==null){
-    const background=Math.min(1,Math.max(0,num(ms2Raw.background_share)??0));
-    let weights=nums(ms2Raw.signal_weights),sigmas=nums(ms2Raw.signal_sigmas_ppm);
-    if(!weights.length||weights.length!==sigmas.length){
-      const sigma=num(ms2Raw.sigma_ppm);
-      weights=sigma?[1-background]:[];sigmas=sigma?[sigma]:[];
-    }
-    const tolerance=num(ms2Raw.tolerance_half_width_ppm);
-    const search=num(options?.search_ppm)??Math.max(10,Math.ceil(2*(tolerance??5)));
-    ms2={offsetPpm:offset,tolerancePpm:tolerance,weights,sigmas,backgroundShare:background,searchPpm:search,points:num(ms2Raw.points)};
-  }
+  const ms2=massModel(obj(r.ms2_mz),options);
+  const ms1=ms1Raw?.available===false?null:massModel(ms1Raw,options);
 
   const imAvailable=imRaw?.available===true;
   const intercept=num(imRaw?.intercept_vssc),slope=num(imRaw?.slope);
@@ -91,7 +101,7 @@ export function parseCalibration(file:CalibrationReportFile):RunCalibration {
   const curve=pairs(pb?.distance,pb?.signal_share);
   const boundary=pb&&curve?{distance:curve.x,share:curve.y,cap:num(pb.half_widths),peaks:num(pb.peaks)}:null;
 
-  return {...empty,error:file.error,rt,ms2,imAvailable,im,boundary,version:num(r.version)};
+  return {...empty,error:file.error,rt,ms2,ms1,imAvailable,im,boundary,version:num(r.version)};
 }
 
 const SQRT_2PI=Math.sqrt(2*Math.PI);

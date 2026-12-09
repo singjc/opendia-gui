@@ -57,6 +57,9 @@ pub struct CalibrationEvidence {
     pub rt_residual: Option<PairHistogram>,
     /// Signed fragment mass errors of the anchors, the points the mass model was fitted to.
     pub ms2_ppm: Option<Histogram>,
+    /// Signed precursor (MS1) mass errors of the anchors' isotope peaks, the points the MS1 mass model was fitted to
+    /// (reports from OpenDIA versions that calibrate the MS1 mass).
+    pub ms1_ppm: Option<Histogram>,
     /// Distance of every candidate peak's 1/K0 from the fitted mobility line, targets against decoys
     /// (runs with ion mobility and reports that store the measured 1/K0).
     pub im_residual: Option<PairHistogram>,
@@ -231,6 +234,7 @@ struct Row {
     q: Option<f64>,
     correlation: Option<f64>,
     ppm: Vec<f64>,
+    ms1_ppm: Vec<f64>,
 }
 
 /// The model JSON of one calibration report file (`.calibration.parquet` footer or `.calibration.json`).
@@ -285,6 +289,7 @@ fn read_parquet(path: &Path) -> Result<(Value, Option<CalibrationEvidence>), Str
             q: number(get("anchor_q")),
             correlation: number(get("candidate_correlation")),
             ppm: floats(get("ms2_ppm")),
+            ms1_ppm: floats(get("ms1_ppm")),
         });
     }
     Ok((report.clone(), Some(summarise(&report, &rows))))
@@ -342,19 +347,21 @@ fn summarise(report: &Value, rows: &[Row]) -> CalibrationEvidence {
         }
     }
 
-    // Fragment mass errors over the search window used by the model.
+    // Fragment and precursor mass errors over the search window used by the models.
     let search = report["options"]["search_ppm"].as_f64().filter(|v| *v > 0.0).unwrap_or(15.0);
-    let mut counts = vec![0u32; PPM_BINS];
-    let mut total = 0usize;
-    for ppm in rows.iter().filter(|r| r.anchor).flat_map(|r| r.ppm.iter()) {
-        total += 1;
-        if let Some(b) = bin(*ppm, -search, search, PPM_BINS) {
-            counts[b] += 1;
+    let ppm_histogram = |values: &dyn Fn(&Row) -> &[f64]| -> Option<Histogram> {
+        let mut counts = vec![0u32; PPM_BINS];
+        let mut total = 0usize;
+        for ppm in rows.iter().filter(|r| r.anchor).flat_map(|r| values(r).iter()) {
+            total += 1;
+            if let Some(b) = bin(*ppm, -search, search, PPM_BINS) {
+                counts[b] += 1;
+            }
         }
-    }
-    if total > 0 {
-        ev.ms2_ppm = Some(Histogram { lower: -search, upper: search, counts, total });
-    }
+        (total > 0).then(|| Histogram { lower: -search, upper: search, counts, total })
+    };
+    ev.ms2_ppm = ppm_histogram(&|r| &r.ppm);
+    ev.ms1_ppm = ppm_histogram(&|r| &r.ms1_ppm);
 
     // Measured 1/K0 against the fitted line, over the 1/K0 search window.
     let im = &report["im"];
@@ -450,7 +457,7 @@ mod tests {
     fn row(id: &str, decoy: bool, lib: f64, rt: f64, anchor: bool, ppm: Vec<f64>) -> Row {
         Row {
             id: id.into(), decoy, present: true, library_rt: Some(lib), library_im: None, candidate_rt: Some(rt), candidate_im: None,
-            anchor, used: anchor, residual: None, q: Some(0.01), correlation: Some(0.9), ppm,
+            anchor, used: anchor, residual: None, q: Some(0.01), correlation: Some(0.9), ppm, ms1_ppm: Vec::new(),
         }
     }
 
@@ -475,7 +482,20 @@ mod tests {
         let ms2 = ev.ms2_ppm.unwrap();
         assert_eq!(ms2.total, 3);
         assert_eq!(ms2.counts.iter().sum::<u32>(), 2, "values outside the search window are counted but not binned");
+        assert!(ev.ms1_ppm.is_none(), "reports without MS1 mass errors have no MS1 histogram");
         assert_eq!(ev.library_rt_range, Some([10.0, 50.0]));
+    }
+
+    #[test]
+    fn precursor_mass_errors_of_anchors_are_binned() {
+        let report: Value = serde_json::json!({"options": {"search_ppm": 15.0}});
+        let mut anchor = row("1", false, 50.0, 600.0, true, vec![]);
+        anchor.ms1_ppm = vec![2.0, 2.5, -20.0];
+        let mut other = row("2", false, 50.0, 600.0, false, vec![]);
+        other.ms1_ppm = vec![1.0];
+        let ms1 = summarise(&report, &[anchor, other]).ms1_ppm.unwrap();
+        assert_eq!((ms1.lower, ms1.upper, ms1.total), (-15.0, 15.0, 3), "only anchors count");
+        assert_eq!(ms1.counts.iter().sum::<u32>(), 2);
     }
 
     #[test]
@@ -541,6 +561,7 @@ mod tests {
                required binary precursor_id (UTF8); required boolean is_decoy; required boolean present;
                required double library_rt; required double candidate_rt_s; required boolean is_anchor;
                required boolean anchor_used; required double rt_residual_s;
+               optional group ms1_ppm (LIST) { repeated group list { optional float element; } }
                optional group ms2_ppm (LIST) { repeated group list { optional float element; } }
              }",
         ).unwrap());
@@ -569,7 +590,7 @@ mod tests {
                     let values = match index { 3 => [50.0, 50.0], 4 => [604.0, 590.0], _ => [4.0, f64::NAN] };
                     w.write_batch(&values, None, None).unwrap();
                 }
-                // Row 1: [1.5, -2.5]; row 2: empty list.
+                // MS1 and MS2 errors, row 1: [1.5, -2.5]; row 2: empty list.
                 ColumnWriter::FloatColumnWriter(w) => { w.write_batch(&[1.5, -2.5], Some(&[3, 3, 1]), Some(&[0, 1, 0])).unwrap(); }
                 _ => unreachable!(),
             }
@@ -589,5 +610,6 @@ mod tests {
         assert_eq!(ev.anchor.precursor_id, vec!["7".to_string()]);
         assert_eq!(ev.anchor.residual, vec![4.0]);
         assert_eq!(ev.ms2_ppm.as_ref().unwrap().total, 2);
+        assert_eq!(ev.ms1_ppm.as_ref().unwrap().total, 2);
     }
 }

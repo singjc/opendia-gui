@@ -93,17 +93,50 @@ function BoxPlot({row}: {row: Bench}) {
   </svg>;
 }
 
+/** How a metric of the latest result compares with the result before it. */
+type Metric = {label: string; get: (row: Bench) => number | null | undefined; show: (v: number) => string;
+  better: 'higher' | 'lower' | 'fdp'; diff: (a: number, b: number) => string};
+const relative = (a: number, b: number) => `${a >= b ? '+' : '−'}${Math.abs(100 * (a - b) / b).toFixed(1)} %`;
+const points = (a: number, b: number) => `${a >= b ? '+' : '−'}${Math.abs(100 * (a - b)).toFixed(2)} points`;
+const METRICS: Metric[] = [
+  {label: 'Precursors per run', get: r => r.precursors_per_run, show: v => number(v), better: 'higher', diff: relative},
+  {label: 'Protein groups per run', get: r => r.protein_groups_per_run, show: v => number(v), better: 'higher', diff: relative},
+  {label: 'Precursor FDP at 1 %', get: r => r.fdp_precursors_paired, show: percent, better: 'fdp', diff: points},
+  {label: 'Protein group FDP at 1 %', get: r => r.fdp_protein_groups_combined, show: percent, better: 'fdp', diff: points},
+  {label: 'Run time', get: r => r.wall_seconds, show: v => minutes(v), better: 'lower', diff: relative},
+  {label: 'Peak memory', get: r => r.peak_memory_gb, show: v => `${v} GB`, better: 'lower', diff: relative},
+];
+
+/**
+ * Arrow for the change from the result before. Changes under 1 % (counts, time, memory) or under 0.05 points (FDP)
+ * show as no change. Green is better and red is worse: more IDs, less time or memory, and an FDP closer to or under the
+ * 1 % target. An FDP that moves but stays under 1 % is neither (blue).
+ */
+function Change({metric, now, before}: {metric: Metric; now: number; before: number | null | undefined}) {
+  if (before == null) return <small className="stats-change none">No earlier result</small>;
+  const fdp = metric.better === 'fdp';
+  const same = fdp ? Math.abs(now - before) < 0.0005 : before === 0 ? now === 0 : Math.abs(now - before) / Math.abs(before) < 0.01;
+  const over = (v: number) => Math.max(0, v - 0.01);
+  const score = fdp ? over(before) - over(now) : metric.better === 'higher' ? now - before : before - now;
+  const kind = same || score === 0 ? 'same' : score > 0 ? 'better' : 'worse';
+  const arrow = same ? '●' : now > before ? '▲' : '▼';
+  return <small className={`stats-change ${kind}`} title={`Before: ${metric.show(before)}`}>{arrow} {same ? 'No change' : metric.diff(now, before)}</small>;
+}
+
 function Latest({rows}: {rows: Bench[]}) {
   return <>{SETS.map(([set, title, pxd]) => {
     const list = rows.filter(row => row.set === set);
     const row = list[list.length - 1];
+    const before = list[list.length - 2];
     return <div key={set} className="stats-bench"><h3>{title} · {pxd && pride(pxd)}</h3>
-      {row ? <><p className="muted small">Engine {row.engine} · {openms(row, list[list.length - 2])} · {row.date} · {row.runs} runs</p>
+      {row ? <><p className="muted small">Engine {row.engine} · {openms(row, before)} · {row.date} · {row.runs} runs
+        {before && <> · compared with {before.engine} ({before.date})</>}</p>
         <div className="stats-tiles">
-          {([['Precursors per run', number(row.precursors_per_run)], ['Protein groups per run', number(row.protein_groups_per_run)],
-            ['Precursor FDP at 1 %', percent(row.fdp_precursors_paired)], ['Protein group FDP at 1 %', percent(row.fdp_protein_groups_combined)],
-            ['Run time', row.wall_seconds == null ? '–' : minutes(row.wall_seconds)], ['Peak memory', row.peak_memory_gb == null ? '–' : `${row.peak_memory_gb} GB`]] as const)
-            .map(([label, value]) => <div key={label}><span>{label}</span><strong>{value}</strong></div>)}
+          {METRICS.map(metric => {
+            const value = metric.get(row);
+            return <div key={metric.label}><span>{metric.label}</span><strong>{value == null ? '–' : metric.show(value)}</strong>
+              {value != null && <Change metric={metric} now={value} before={before && metric.get(before)}/>}</div>;
+          })}
         </div></> : <p className="muted small">No results yet.</p>}
     </div>;
   })}</>;

@@ -2,8 +2,10 @@
 
 Each released OpenDIA engine analyses three public human / yeast / E. coli mixes. The results go into
 `results.json`, and the [Usage and benchmarks](https://singjc.github.io/opendia-gui/stats.html) page shows them in
-four tabs: Latest (the newest engine), History (each value across the engines), Table, and Quantification (box plots
-of the fold changes for each species, with the expected ratio).
+four tabs: Latest (the newest engine, with an arrow for each change from the engine before: green is better, red is
+worse, blue is a change under 1 % or 0.05 FDP points), History (each value across the engines), Table, and
+Quantification (box plots of the fold changes for each species, with the expected ratio). For the FDP, better means
+closer to or under 1 %.
 
 | Set | Data | Mix A | Mix B | Expected log2(A/B) |
 |---|---|---|---|---|

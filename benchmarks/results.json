@@ -1,5 +1,36 @@
 [
  {
+  "set": "diapasef",
+  "engine": "0.1.0-alpha.2",
+  "openms": "41400f3abf",
+  "date": "2026-12-09",
+  "runs": 6,
+  "precursors_per_run": 63078,
+  "protein_groups_per_run": 7756,
+  "fdp_precursors_paired": 0.0066,
+  "fdp_precursors_combined": 0.007,
+  "fdp_protein_groups_combined": 0.0104,
+  "quant": {
+   "Homo sapiens": {
+    "expected": 0.0,
+    "median": -0.208,
+    "protein_groups": 5114
+   },
+   "Saccharomyces cerevisiae": {
+    "expected": 1.0,
+    "median": 0.954,
+    "protein_groups": 1882
+   },
+   "Escherichia coli": {
+    "expected": -2.0,
+    "median": -2.32,
+    "protein_groups": 287
+   }
+  },
+  "wall_seconds": 13705,
+  "peak_memory_gb": 231.0
+ },
+ {
   "set": "exploris",
   "engine": "0.1.0-alpha.2",
   "openms": "41400f3abf",

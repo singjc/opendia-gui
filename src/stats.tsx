@@ -168,7 +168,7 @@ function Table({rows}: {rows: Bench[]}) {
           <td>{number(row.precursors_per_run)}</td><td>{number(row.protein_groups_per_run)}</td><td>{percent(row.fdp_precursors_paired)}</td>
           <td>{percent(row.fdp_protein_groups_combined)}</td>
           <td>{SPECIES.map(([name, label]) => row.quant[name] && <div key={name}>{label} {row.quant[name].median?.toFixed(2) ?? '–'} ({row.quant[name].expected.toFixed(2)})</div>)}</td>
-          <td>{row.wall_seconds == null ? '–' : minutes(row.wall_seconds)}</td><td>{row.peak_memory_gb == null ? '–' : `${row.peak_memory_gb} GB`}</td></tr>)}</tbody></table>
+          <td>{row.wall_seconds == null ? '–' : minutes(row.wall_seconds)}</td><td>{row.peak_memory_gb == null ? '–' : `${row.peak_memory_gb} GB`}</td></tr>).reverse()}</tbody></table>
         : <p className="muted small">No results yet.</p>}
     </div>;
   })}</>;
@@ -289,10 +289,10 @@ function StatsPage() {
       <div className="stats-grid">
         {LABELS.map(([name, title]) => <Bars key={name} title={title} groups={summary.groups[name] ?? []}/>)}
         <ResultsTable title="Results for each engine version" note="Completed analyses only. Mean of all computers, with different data and settings."
-          rows={summary.engines.map(row => ({...row, id: row.key, label: row.key}))}/>
+          rows={summary.engines.map(row => ({...row, id: row.key, label: row.key})).reverse()}/>
         <ResultsTable title="Public datasets" note="Analyses where the user gave a PRIDE / ProteomeXchange ID."
           rows={summary.datasets.map(row => ({...row, id: `${row.pxd} ${row.engine}`,
-            label: <><a href={`https://www.ebi.ac.uk/pride/archive/projects/${row.pxd}`}>{row.pxd}</a> <span className="muted">engine {row.engine}</span></>}))}/>
+            label: <><a href={`https://www.ebi.ac.uk/pride/archive/projects/${row.pxd}`}>{row.pxd}</a> <span className="muted">engine {row.engine}</span></>})).reverse()}/>
       </div>
       <p className="muted small">A group shows only when at least {summary.min_installs} computers sent records for it. Updated {new Date(summary.updated).toLocaleString('en')}.</p>
     </>}

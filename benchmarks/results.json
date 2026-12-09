@@ -1,1 +1,64 @@
-[]
+[
+ {
+  "set": "exploris",
+  "engine": "0.1.0-alpha.2",
+  "openms": "41400f3abf",
+  "date": "2026-12-09",
+  "runs": 6,
+  "precursors_per_run": 37188,
+  "protein_groups_per_run": 4263,
+  "fdp_precursors_paired": 0.0098,
+  "fdp_precursors_combined": 0.0102,
+  "fdp_protein_groups_combined": 0.015,
+  "quant": {
+   "Homo sapiens": {
+    "expected": 0.0,
+    "median": 0.673,
+    "protein_groups": 3378
+   },
+   "Saccharomyces cerevisiae": {
+    "expected": -3.17,
+    "median": -3.134,
+    "protein_groups": 218
+   },
+   "Escherichia coli": {
+    "expected": 3.17,
+    "median": 4.288,
+    "protein_groups": 150
+   }
+  },
+  "wall_seconds": 4061,
+  "peak_memory_gb": 64.5
+ },
+ {
+  "set": "astral",
+  "engine": "0.1.0-alpha.2",
+  "openms": "41400f3abf",
+  "date": "2026-12-09",
+  "runs": 6,
+  "precursors_per_run": 174252,
+  "protein_groups_per_run": 11329,
+  "fdp_precursors_paired": 0.0073,
+  "fdp_precursors_combined": 0.0082,
+  "fdp_protein_groups_combined": 0.0162,
+  "quant": {
+   "Homo sapiens": {
+    "expected": 0.0,
+    "median": 0.207,
+    "protein_groups": 6802
+   },
+   "Saccharomyces cerevisiae": {
+    "expected": -3.17,
+    "median": -3.395,
+    "protein_groups": 2630
+   },
+   "Escherichia coli": {
+    "expected": 3.17,
+    "median": 3.833,
+    "protein_groups": 385
+   }
+  },
+  "wall_seconds": 5956,
+  "peak_memory_gb": 59.2
+ }
+]

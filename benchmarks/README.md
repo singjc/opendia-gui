@@ -17,6 +17,11 @@ closer to or under 1 %.
 
 - **Search.** OpenDIA searches the 6 runs of a set together, with the engine defaults (the settings of the app),
   16 threads and a FASTA. The Astral set sets `-fasta_library:instrument ThermoTOF`, as a user would in the app.
+  The job's memory goes to `-memory_limit` (engines that have it), because the container does not pass SLURM's
+  memory request on. Engines from 0.1.0-alpha.3 analyse several runs at the same time only with 32 threads or
+  more (16 threads for each run), so at 16 threads they analyse one run at a time. To measure that, submit a set
+  with more CPUs, for example `sbatch -c 64 ... run.sbatch exploris VERSION`. Its run folder and result file end in
+  `-t64`, so they do not replace the 16-thread results.
 - **Entrapment.** The FASTA has the 30,901 human, yeast and E. coli proteins plus one shuffled entrapment protein
   for each (`<accession>_p_target`, built with [FDRBench](https://github.com/Noble-Lab/FDRBench), 1:1, trypsin
   without the P rule). OpenDIA does not know which proteins are entrapments. Only `evaluate.py` reads the labels.

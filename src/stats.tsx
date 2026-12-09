@@ -256,21 +256,34 @@ function setParts(row: Bench): Record<string, number> | null {
 function StageBars({title, note, rows, segments, parts}: {
   title: string; note: string; rows: Bench[]; segments: Segment[]; parts: (row: Bench) => Record<string, number> | null | undefined;
 }) {
+  const [hover, setHover] = useState<{row: number; key: string; x: number; y: number} | null>(null);
   const data = rows.map(row => ({row, p: parts(row)})).filter((d): d is {row: Bench; p: Record<string, number>} => !!d.p);
   if (!data.length) return null;
   const total = (p: Record<string, number>) => segments.reduce((sum, s) => sum + (p[s.key] ?? 0), 0);
   const max = Math.max(...data.map(d => total(d.p)));
+  const shown = hover && data[hover.row];
   return <div className="stats-stage">
     <h4>{title}</h4><p className="muted small">{note}</p>
-    {data.map(({row, p}) => <div key={row.engine + row.date} className="stats-stage-row">
+    {data.map(({row, p}, index) => <div key={row.engine + row.date} className="stats-stage-row">
       <span>{row.engine}</span>
-      <div>{segments.filter(s => p[s.key] > 0).map(s => <i key={s.key} style={{width: `${100 * p[s.key] / max}%`, background: s.color}}
-        title={`${s.label}: ${minutes(p[s.key])} (${(100 * p[s.key] / total(p)).toFixed(0)} %)`}/>)}</div>
+      <div onMouseLeave={() => setHover(null)}>{segments.filter(s => p[s.key] > 0).map(s => <i key={s.key}
+        className={hover && hover.row === index && hover.key !== s.key ? 'dim' : ''} style={{width: `${100 * p[s.key] / max}%`, background: s.color}}
+        onMouseMove={e => setHover({row: index, key: s.key, x: e.clientX, y: e.clientY})}/>)}</div>
       <b>{minutes(total(p))}</b>
     </div>)}
     <div className="stats-legend">{segments.map(s => <span key={s.key}><i style={{background: s.color, borderRadius: 2}}/>{s.label}</span>)}</div>
+    {shown && <div className="stats-tooltip" role="tooltip" style={{left: Math.min(hover.x + 14, window.innerWidth - 300), top: hover.y + 14}}>
+      <strong>{shown.row.engine} · {title}</strong>
+      {segments.filter(s => shown.p[s.key] > 0).map(s => <div key={s.key} className={s.key === hover.key ? 'active' : ''}>
+        <i style={{background: s.color}}/><span>{s.label}</span><b>{duration(shown.p[s.key])}</b>
+        <em>{(100 * shown.p[s.key] / total(shown.p)).toFixed(0)} %</em></div>)}
+      <div className="total"><i/><span>Total</span><b>{duration(total(shown.p))}</b><em/></div>
+    </div>}
   </div>;
 }
+
+/** Seconds under 90 s, minutes above. */
+const duration = (seconds: number) => seconds < 90 ? `${seconds.toFixed(0)} s` : `${(seconds / 60).toFixed(1)} min`;
 
 function StageTimes({rows}: {rows: Bench[]}) {
   return <>

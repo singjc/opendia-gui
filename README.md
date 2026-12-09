@@ -16,6 +16,7 @@
   <img alt="Platforms" src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-informational">
   <a href="https://github.com/OpenMS/OpenMS"><img alt="Engine: OpenMS" src="https://img.shields.io/badge/engine-OpenMS-1f6feb"></a>
   <a href="https://v2.tauri.app"><img alt="Tauri 2" src="https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white"></a>
+  <a href="https://singjc.github.io/opendia-gui/stats.html"><img alt="Benchmarks" src="https://img.shields.io/badge/benchmarks-usage%20and%20results-2ea44f"></a>
   <a href="CHANGELOG.md"><img alt="Changelog" src="https://img.shields.io/badge/changelog-keep%20a%20changelog-E05735"></a>
 </p>
 
@@ -86,6 +87,9 @@ Each analysis writes one folder with:
 - [OpenDIA, step by step](docs/opendia/OpenDIA_explained.md) ([PDF](docs/opendia/OpenDIA_explained.pdf)):
   how OpenDIA analyses a diaPASEF run, with figures from real data, and how it differs from OpenSWATH.
 - [How the code is organised](docs/ARCHITECTURE.md): the frontend, the desktop and web hosts, the engine package.
+- [Usage and benchmarks](https://singjc.github.io/opendia-gui/stats.html): identifications, entrapment FDP,
+  fold changes, run time and memory of each engine on three public benchmark sets, and the public usage totals.
+  [How the benchmark works](benchmarks/README.md).
 - [Usage statistics](docs/TELEMETRY.md): the anonymous record that the app sends after each analysis, and
   how to turn it off. The [Usage and benchmarks](https://singjc.github.io/opendia-gui/stats.html) page shows
   the totals.

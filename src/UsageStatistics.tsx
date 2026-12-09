@@ -39,7 +39,7 @@ export function UsageStatistics({settings, onChange, disabledHere, record, sent,
         <small>{sent ? 'The record of the last analysis:' : 'An example from the current settings. The counts, run time and memory are added when the analysis ends.'}</small>
         <pre className="history-log">{JSON.stringify(record, null, 2)}</pre></details>
       <button type="button" className="text-button" onClick={() => onChange({...settings, installId: crypto.randomUUID()})}>Make a new install ID</button>
-      <a className="text-button" href={STATS_PAGE_URL} target="_blank" rel="noopener noreferrer">See the public totals</a>
+      <a className="text-button" href={STATS_PAGE_URL} target="_blank" rel="noopener noreferrer">Open the Usage and benchmarks page</a>
       <small className="field-foot">The install ID is random. It shows that records come from the same computer, not whose computer it is.</small>
     </div>}
   </section>;

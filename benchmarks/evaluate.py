@@ -30,6 +30,25 @@ def accessions(proteins):
     return [p for p in SPLIT.split(proteins if isinstance(proteins, str) else "") if p]
 
 
+def quantile(values, p):
+    """Linear interpolation between the closest ranks of sorted values."""
+    k = (len(values) - 1) * p
+    lo = math.floor(k)
+    return values[lo] + (values[min(lo + 1, len(values) - 1)] - values[lo]) * (k - lo)
+
+
+def box(values):
+    """Median, quartiles and whiskers (outermost values within 1.5 x IQR) of a list of log2 ratios."""
+    if not values:
+        return {"median": None}
+    v = sorted(values)
+    q1, med, q3 = (quantile(v, p) for p in (0.25, 0.5, 0.75))
+    iqr = q3 - q1
+    lo = min(x for x in v if x >= q1 - 1.5 * iqr)
+    hi = max(x for x in v if x <= q3 + 1.5 * iqr)
+    return {k: round(x, 3) for k, x in (("median", med), ("q1", q1), ("q3", q3), ("low", lo), ("high", hi))}
+
+
 def gnu_time(path):
     out = {}
     for line in open(path) if os.path.exists(path) else []:
@@ -89,6 +108,7 @@ def main(set_name, out_dir, fasta, version, record_path):
     passed = set(g[~g.e].protein_group)
     quant = {}
     sub = matrix[matrix.protein_group.isin(passed)]
+    cvs = {"A": [], "B": []}
     for name, exp in expected.items():
         values = []
         for _, row in sub.iterrows():
@@ -97,12 +117,15 @@ def main(set_name, out_dir, fasta, version, record_path):
                 continue
             va = [x for x in row[a_cols] if pd.notna(x) and x > 0]
             vb = [x for x in row[b_cols] if pd.notna(x) and x > 0]
+            for mix, v in (("A", va), ("B", vb)):
+                if len(v) >= 2:
+                    mean = sum(v) / len(v)
+                    cvs[mix].append(math.sqrt(sum((x - mean) ** 2 for x in v) / (len(v) - 1)) / mean)
             if len(va) >= 2 and len(vb) >= 2:
                 values.append(math.log2((sum(va) / len(va)) / (sum(vb) / len(vb))))
-        values.sort()
-        median = values[len(values) // 2] if values else None
-        quant[name] = {"expected": round(exp, 3), "median": None if median is None else round(median, 3),
-                       "protein_groups": len(values)}
+        quant[name] = {"expected": round(exp, 3), **box(values), "protein_groups": len(values)}
+    # Precision: the median coefficient of variation of the protein groups in each mix (at least 2 values).
+    precision = {f"median_cv_{mix}": round(quantile(sorted(v), 0.5), 4) if v else None for mix, v in cvs.items()}
 
     # The OpenMS commit of the engine, from engine.json in the release (out_dir is <root>/runs/<version>/<set>).
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(out_dir))))
@@ -115,7 +138,7 @@ def main(set_name, out_dir, fasta, version, record_path):
         "fdp_precursors_paired": round((n_e + one + 2 * two) / n, 4) if n else None,
         "fdp_precursors_combined": round(2 * n_e / n, 4) if n else None,
         "fdp_protein_groups_combined": round(2 * pg_e / pg_n, 4) if pg_n else None,
-        "quant": quant, **gnu_time(out_dir.rstrip("/") + ".time"), "per_run": runs,
+        "quant": quant, **precision, **gnu_time(out_dir.rstrip("/") + ".time"), "per_run": runs,
     }
     json.dump(record, open(record_path, "w"), indent=1)
     print(json.dumps({k: v for k, v in record.items() if k != "per_run"}))

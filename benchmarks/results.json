@@ -14,19 +14,33 @@
    "Homo sapiens": {
     "expected": 0.0,
     "median": -0.208,
+    "q1": -0.336,
+    "q3": -0.09,
+    "low": -0.705,
+    "high": 0.279,
     "protein_groups": 5114
    },
    "Saccharomyces cerevisiae": {
     "expected": 1.0,
     "median": 0.954,
+    "q1": 0.78,
+    "q3": 1.265,
+    "low": 0.059,
+    "high": 1.992,
     "protein_groups": 1882
    },
    "Escherichia coli": {
     "expected": -2.0,
     "median": -2.32,
+    "q1": -2.891,
+    "q3": -2.031,
+    "low": -4.172,
+    "high": -0.788,
     "protein_groups": 287
    }
   },
+  "median_cv_A": 0.1067,
+  "median_cv_B": 0.1024,
   "wall_seconds": 13705,
   "peak_memory_gb": 231.0
  },
@@ -45,19 +59,33 @@
    "Homo sapiens": {
     "expected": 0.0,
     "median": 0.673,
+    "q1": 0.398,
+    "q3": 0.916,
+    "low": -0.38,
+    "high": 1.691,
     "protein_groups": 3378
    },
    "Saccharomyces cerevisiae": {
     "expected": -3.17,
-    "median": -3.134,
+    "median": -3.135,
+    "q1": -3.657,
+    "q3": -2.726,
+    "low": -5.048,
+    "high": -1.535,
     "protein_groups": 218
    },
    "Escherichia coli": {
     "expected": 3.17,
-    "median": 4.288,
+    "median": 4.283,
+    "q1": 3.967,
+    "q3": 4.82,
+    "low": 2.973,
+    "high": 6.034,
     "protein_groups": 150
    }
   },
+  "median_cv_A": 0.1217,
+  "median_cv_B": 0.1713,
   "wall_seconds": 4061,
   "peak_memory_gb": 64.5
  },
@@ -76,19 +104,33 @@
    "Homo sapiens": {
     "expected": 0.0,
     "median": 0.207,
+    "q1": 0.097,
+    "q3": 0.428,
+    "low": -0.393,
+    "high": 0.921,
     "protein_groups": 6802
    },
    "Saccharomyces cerevisiae": {
     "expected": -3.17,
     "median": -3.395,
+    "q1": -3.989,
+    "q3": -3.001,
+    "low": -5.46,
+    "high": -1.593,
     "protein_groups": 2630
    },
    "Escherichia coli": {
     "expected": 3.17,
     "median": 3.833,
+    "q1": 3.435,
+    "q3": 4.499,
+    "low": 1.842,
+    "high": 6.095,
     "protein_groups": 385
    }
   },
+  "median_cv_A": 0.0682,
+  "median_cv_B": 0.0674,
   "wall_seconds": 5956,
   "peak_memory_gb": 59.2
  }

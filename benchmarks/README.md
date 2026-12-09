@@ -1,7 +1,9 @@
 # Benchmarks
 
 Each released OpenDIA engine analyses three public human / yeast / E. coli mixes. The results go into
-`results.json`, and the [Usage and benchmarks](https://singjc.github.io/opendia-gui/stats.html) page shows them.
+`results.json`, and the [Usage and benchmarks](https://singjc.github.io/opendia-gui/stats.html) page shows them in
+four tabs: Latest (the newest engine), History (each value across the engines), Table, and Quantification (box plots
+of the fold changes for each species, with the expected ratio).
 
 | Set | Data | Mix A | Mix B | Expected log2(A/B) |
 |---|---|---|---|---|
@@ -26,8 +28,10 @@ Each released OpenDIA engine analyses three public human / yeast / E. coli mixes
     eq. 4), with the counts summed over the runs. `paired.py` builds the target-to-entrapment peptide map and
     checks that each pair has the same composition. A value near 0.01 means that the reported 1 % FDR holds.
   - `fdp_precursors_combined` and `fdp_protein_groups_combined`: 2 x entrapments / accepted.
-  - `quant`: for the protein groups of one species with a value in at least 2 runs of each mix, the median of
-    log2(mean of mix A / mean of mix B), with the number of protein groups. Compare it with `expected`.
+  - `quant`: for the protein groups of one species with a value in at least 2 runs of each mix, the log2 ratios
+    log2(mean of mix A / mean of mix B): `median`, quartiles `q1` and `q3`, whiskers `low` and `high` (the outermost
+    values within 1.5 x the interquartile range) and the number of protein groups. Compare the median with `expected`.
+  - `median_cv_A` and `median_cv_B`: precision, the median coefficient of variation of these protein groups in each mix.
   - `wall_seconds` and `peak_memory_gb`: GNU time for the whole set.
 - **Where.** The data are on Codon in `/nfs/research/juan/singj/opendia/ci-benchmark` (a README there lists the
   files). The release needs glibc 2.38, so the engine runs in an Ubuntu 24.04 container (`sif/ubuntu-24.04.sif`).

@@ -6,40 +6,178 @@ import './styles.css';
 const SUMMARY_URL = 'https://opendia-telemetry.opendia.workers.dev/summary';
 const BENCHMARKS_URL = 'https://raw.githubusercontent.com/singjc/opendia-gui/main/benchmarks/results.json';
 
+type Box = {expected: number; median: number | null; q1?: number; q3?: number; low?: number; high?: number; protein_groups: number};
 type Bench = {
   set: string; engine: string; openms?: string | null; date: string; runs: number; precursors_per_run: number; protein_groups_per_run: number;
   fdp_precursors_paired: number | null; fdp_protein_groups_combined: number | null; wall_seconds?: number; peak_memory_gb?: number;
-  quant: Record<string, {expected: number; median: number | null; protein_groups: number}>;
+  median_cv_A?: number | null; median_cv_B?: number | null; quant: Record<string, Box>;
 };
-const SETS: [string, string, string][] = [
-  ['diapasef', 'timsTOF Pro diaPASEF', 'PXD028735'],
-  ['exploris', 'Orbitrap Exploris 480 DIA', 'PXD046444'],
-  ['astral', 'Orbitrap Astral DIA, 200 ng', 'PXD046444'],
+const SETS: [string, string, string, string, string][] = [
+  ['diapasef', 'timsTOF Pro diaPASEF', 'PXD028735', 'Condition A', 'Condition B'],
+  ['exploris', 'Orbitrap Exploris 480 DIA', 'PXD046444', 'E45 H50 Y5', 'E5 H50 Y45'],
+  ['astral', 'Orbitrap Astral DIA, 200 ng', 'PXD046444', 'E45 H50 Y5', 'E5 H50 Y45'],
 ];
-const SHORT: Record<string, string> = {'Homo sapiens': 'Human', 'Saccharomyces cerevisiae': 'Yeast', 'Escherichia coli': 'E. coli'};
-const percent = (value: number | null) => value == null ? '–' : `${(100 * value).toFixed(2)} %`;
+const SPECIES: [string, string, string][] = [
+  ['Homo sapiens', 'Human', '#2a78c2'], ['Saccharomyces cerevisiae', 'Yeast', '#d9831f'], ['Escherichia coli', 'E. coli', '#7c5ce0'],
+];
+const percent = (value: number | null | undefined) => value == null ? '–' : `${(100 * value).toFixed(2)} %`;
+const TABS = ['latest', 'history', 'table', 'quantification', 'usage'] as const;
+type Tab = typeof TABS[number];
 
-function Benchmarks({rows}: {rows: Bench[] | null}) {
-  return <section className="work-card stats-card stats-wide"><h2>Benchmarks</h2>
-    <p className="muted small">Each released engine analyses three public human, yeast and E. coli mixes: 3 runs of each of two
-      mixes, with the same settings as the app. The FASTA has one shuffled entrapment protein for each protein, so the
-      entrapment FDP shows how well the reported 1 % FDR holds. The fold changes are log2 of mix A over mix B (expected value
-      in brackets).</p>
-    {!rows ? <p className="muted small">Loading…</p> : SETS.map(([set, title, pxd]) => {
-      const list = rows.filter(row => row.set === set);
-      return <div key={set} className="stats-bench">
-        <h3>{title} <a href={`https://www.ebi.ac.uk/pride/archive/projects/${pxd}`}>{pxd}</a></h3>
-        {list.length ? <table className="stats-table"><thead><tr><th>Engine</th><th>Precursors per run</th><th>Protein groups per run</th>
-          <th>Precursor FDP at 1 %</th><th>Fold change (expected)</th><th>Time</th><th>Memory</th></tr></thead>
-          <tbody>{list.map((row, i) => <tr key={row.engine + row.date}><td>{row.engine} <span className="muted">{row.date}</span>
-            {row.openms && <div className="small"><a href={`https://github.com/OpenMS/OpenMS/commit/${row.openms}`}>OpenMS {row.openms.slice(0, 7)}</a>
-              {list[i - 1]?.openms && list[i - 1].openms !== row.openms && <> · <a href={`https://github.com/OpenMS/OpenMS/compare/${list[i - 1].openms}...${row.openms}`}>changes</a></>}</div>}</td>
-            <td>{number(row.precursors_per_run)}</td><td>{number(row.protein_groups_per_run)}</td><td>{percent(row.fdp_precursors_paired)}</td>
-            <td>{Object.entries(row.quant).map(([name, q]) => <div key={name}>{SHORT[name] ?? name} {q.median?.toFixed(2) ?? '–'} ({q.expected.toFixed(2)})</div>)}</td>
-            <td>{row.wall_seconds == null ? '–' : minutes(row.wall_seconds)}</td><td>{row.peak_memory_gb == null ? '–' : `${row.peak_memory_gb} GB`}</td></tr>)}</tbody></table>
-          : <p className="muted small">No results yet.</p>}
-      </div>;
+const pride = (pxd: string) => <a href={`https://www.ebi.ac.uk/pride/archive/projects/${pxd}`}>{pxd}</a>;
+const openms = (row: Bench, previous?: Bench) => row.openms && <>
+  <a href={`https://github.com/OpenMS/OpenMS/commit/${row.openms}`}>OpenMS {row.openms.slice(0, 7)}</a>
+  {previous?.openms && previous.openms !== row.openms && <> · <a href={`https://github.com/OpenMS/OpenMS/compare/${previous.openms}...${row.openms}`}>changes</a></>}</>;
+
+/** Ticks at 1, 2 or 5 times a power of 10 that cover [lo, hi]. */
+function ticks(lo: number, hi: number, count = 4) {
+  const raw = (hi - lo) / count || 1;
+  const power = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 5, 10].map(m => m * power).find(s => s >= raw) ?? raw;
+  const out = [];
+  for (let v = Math.floor(lo / step) * step; ; v += step) {
+    out.push(Number(v.toPrecision(12)));
+    if (v >= hi) break;
+  }
+  return out;
+}
+
+/** One metric over the benchmarked engines, oldest on the left. */
+function LineChart({title, rows, value, format, reference}: {
+  title: string; rows: Bench[]; value: (row: Bench) => number | null | undefined; format: (v: number) => string; reference?: number;
+}) {
+  const points = rows.map((row, i) => ({row, i, v: value(row)})).filter((p): p is {row: Bench; i: number; v: number} => p.v != null);
+  const W = 320, H = 170, L = 52, R = 12, T = 12, B = 30;
+  const yTicks = ticks(0, Math.max(reference ?? 0, ...points.map(p => p.v), 1e-9) * 1.1);
+  const yMax = yTicks[yTicks.length - 1];
+  const x = (i: number) => rows.length < 2 ? (L + W - R) / 2 : L + (W - L - R) * i / (rows.length - 1);
+  const y = (v: number) => H - B - (H - T - B) * v / yMax;
+  return <figure className="stats-chart"><figcaption>{title}</figcaption>
+    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={title}>
+      {yTicks.map(t => <g key={t}><line x1={L} x2={W - R} y1={y(t)} y2={y(t)} className="grid"/>
+        <text x={L - 6} y={y(t) + 3} textAnchor="end">{format(t)}</text></g>)}
+      {reference != null && <line x1={L} x2={W - R} y1={y(reference)} y2={y(reference)} className="reference"/>}
+      {rows.map((row, i) => <text key={i} x={x(i)} y={H - 10} textAnchor="middle">{row.engine.replace(/^0\.1\.0-/, '')}</text>)}
+      <polyline points={points.map(p => `${x(p.i)},${y(p.v)}`).join(' ')} className="line"/>
+      {points.map(p => <circle key={p.i} cx={x(p.i)} cy={y(p.v)} r={4}><title>{`${p.row.engine} (${p.row.date}): ${format(p.v)}`}</title></circle>)}
+    </svg></figure>;
+}
+
+/** Box plot of the log2 ratios for each species, with the expected ratio as a diamond. */
+function BoxPlot({row}: {row: Bench}) {
+  const boxes = SPECIES.map(([name, label, color]) => ({label, color, b: row.quant[name]})).filter(s => s.b?.median != null);
+  const values = boxes.flatMap(({b}) => [b.low ?? b.median!, b.high ?? b.median!, b.expected]);
+  const xTicks = ticks(Math.min(...values) - 0.3, Math.max(...values) + 0.3, 6);
+  const lo = xTicks[0], hi = xTicks[xTicks.length - 1];
+  const W = 720, L = 90, R = 80, rowH = 52, T = 14, H = T + rowH * boxes.length + 40;
+  const x = (v: number) => L + (W - L - R) * (v - lo) / (hi - lo);
+  return <svg className="stats-boxplot" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Fold changes for each species">
+    {xTicks.map(t => <g key={t}><line x1={x(t)} x2={x(t)} y1={T} y2={H - 34} className="grid"/>
+      <text x={x(t)} y={H - 20} textAnchor="middle">{t.toFixed(1)}</text></g>)}
+    {lo < 0 && hi > 0 && <line x1={x(0)} x2={x(0)} y1={T} y2={H - 34} className="reference"/>}
+    <text x={(L + W - R) / 2} y={H - 3} textAnchor="middle">log2 ratio (mix A / mix B)</text>
+    {boxes.map(({label, color, b}, i) => {
+      const cy = T + rowH * i + rowH / 2;
+      const tip = `${label}: median ${b.median} (expected ${b.expected}), middle 50 % ${b.q1} to ${b.q3}, ${b.protein_groups} protein groups`;
+      return <g key={label} style={{color}}><title>{tip}</title>
+        <text x={L - 12} y={cy + 4} textAnchor="end" className="label">{label}</text>
+        {b.low != null && b.high != null && <><line x1={x(b.low)} x2={x(b.high)} y1={cy} y2={cy} className="whisker"/>
+          <line x1={x(b.low)} x2={x(b.low)} y1={cy - 8} y2={cy + 8} className="whisker"/>
+          <line x1={x(b.high)} x2={x(b.high)} y1={cy - 8} y2={cy + 8} className="whisker"/></>}
+        {b.q1 != null && b.q3 != null && <rect x={x(b.q1)} y={cy - 14} width={Math.max(1, x(b.q3) - x(b.q1))} height={28} className="box"/>}
+        <line x1={x(b.median!)} x2={x(b.median!)} y1={cy - 14} y2={cy + 14} className="whisker"/>
+        <path d={`M${x(b.expected)} ${cy - 8} l8 8 l-8 8 l-8 -8z`} className="expected"/>
+        <text x={W - R + 10} y={cy + 4} className="n">n={b.protein_groups.toLocaleString('en')}</text>
+      </g>;
     })}
+  </svg>;
+}
+
+function Latest({rows}: {rows: Bench[]}) {
+  return <>{SETS.map(([set, title, pxd]) => {
+    const list = rows.filter(row => row.set === set);
+    const row = list[list.length - 1];
+    return <div key={set} className="stats-bench"><h3>{title} · {pxd && pride(pxd)}</h3>
+      {row ? <><p className="muted small">Engine {row.engine} · {openms(row, list[list.length - 2])} · {row.date} · {row.runs} runs</p>
+        <div className="stats-tiles">
+          {([['Precursors per run', number(row.precursors_per_run)], ['Protein groups per run', number(row.protein_groups_per_run)],
+            ['Precursor FDP at 1 %', percent(row.fdp_precursors_paired)], ['Protein group FDP at 1 %', percent(row.fdp_protein_groups_combined)],
+            ['Run time', row.wall_seconds == null ? '–' : minutes(row.wall_seconds)], ['Peak memory', row.peak_memory_gb == null ? '–' : `${row.peak_memory_gb} GB`]] as const)
+            .map(([label, value]) => <div key={label}><span>{label}</span><strong>{value}</strong></div>)}
+        </div></> : <p className="muted small">No results yet.</p>}
+    </div>;
+  })}</>;
+}
+
+function History({rows}: {rows: Bench[]}) {
+  return <>{SETS.map(([set, title, pxd]) => {
+    const list = rows.filter(row => row.set === set);
+    return <div key={set} className="stats-bench"><h3>{title} · {pride(pxd)}</h3>
+      {list.length ? <div className="stats-charts">
+        <LineChart title="Precursors per run" rows={list} value={r => r.precursors_per_run} format={v => v.toLocaleString('en')}/>
+        <LineChart title="Protein groups per run" rows={list} value={r => r.protein_groups_per_run} format={v => v.toLocaleString('en')}/>
+        <LineChart title="Precursor FDP at 1 % (entrapment)" rows={list} value={r => r.fdp_precursors_paired} format={v => `${(100 * v).toFixed(1)} %`} reference={0.01}/>
+        <LineChart title="Run time (min, 6 runs)" rows={list} value={r => r.wall_seconds == null ? null : r.wall_seconds / 60} format={v => v.toFixed(0)}/>
+        <LineChart title="Peak memory (GB)" rows={list} value={r => r.peak_memory_gb} format={v => v.toFixed(0)}/>
+      </div> : <p className="muted small">No results yet.</p>}
+    </div>;
+  })}</>;
+}
+
+function Table({rows}: {rows: Bench[]}) {
+  return <>{SETS.map(([set, title, pxd]) => {
+    const list = rows.filter(row => row.set === set);
+    return <div key={set} className="stats-bench"><h3>{title} · {pride(pxd)}</h3>
+      {list.length ? <table className="stats-table"><thead><tr><th>Engine</th><th>Precursors per run</th><th>Protein groups per run</th>
+        <th>Precursor FDP at 1 %</th><th>Protein group FDP</th><th>Median fold change (expected)</th><th>Time</th><th>Memory</th></tr></thead>
+        <tbody>{list.map((row, i) => <tr key={row.engine + row.date}><td>{row.engine} <span className="muted">{row.date}</span>
+          {row.openms && <div className="small">{openms(row, list[i - 1])}</div>}</td>
+          <td>{number(row.precursors_per_run)}</td><td>{number(row.protein_groups_per_run)}</td><td>{percent(row.fdp_precursors_paired)}</td>
+          <td>{percent(row.fdp_protein_groups_combined)}</td>
+          <td>{SPECIES.map(([name, label]) => row.quant[name] && <div key={name}>{label} {row.quant[name].median?.toFixed(2) ?? '–'} ({row.quant[name].expected.toFixed(2)})</div>)}</td>
+          <td>{row.wall_seconds == null ? '–' : minutes(row.wall_seconds)}</td><td>{row.peak_memory_gb == null ? '–' : `${row.peak_memory_gb} GB`}</td></tr>)}</tbody></table>
+        : <p className="muted small">No results yet.</p>}
+    </div>;
+  })}</>;
+}
+
+function Quantification({rows}: {rows: Bench[]}) {
+  const [set, setSet] = useState(SETS[0][0]);
+  const list = rows.filter(row => row.set === set);
+  const [pick, setPick] = useState('');
+  const row = list.find(r => `${r.engine} ${r.date}` === pick) ?? list[list.length - 1];
+  const [, title, , mixA, mixB] = SETS.find(s => s[0] === set)!;
+  return <div className="stats-bench">
+    <div className="stats-pickers">
+      <label>Benchmark set<select value={set} onChange={e => { setSet(e.target.value); setPick(''); }}>
+        {SETS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
+      <label>Engine<select value={row ? `${row.engine} ${row.date}` : ''} onChange={e => setPick(e.target.value)}>
+        {[...list].reverse().map(r => <option key={r.engine + r.date} value={`${r.engine} ${r.date}`}>{r.engine} · {r.date}</option>)}</select></label>
+    </div>
+    {row ? <>
+      <p className="muted small">{title}: {mixA} (mix A, 3 runs) against {mixB} (mix B, 3 runs). Protein groups of one species that pass
+        the run 1 % FDR, with a value in at least 2 runs of each mix. Ratio of the mean intensities of the two mixes, no imputation
+        and no normalization. Median coefficient of variation: {percent(row.median_cv_A)} in mix A, {percent(row.median_cv_B)} in mix B.</p>
+      <div className="stats-legend">{SPECIES.map(([name, label, color]) => <span key={name}><i style={{background: color}}/>{label}</span>)}
+        <span><b className="diamond"/>Expected ratio</span></div>
+      <BoxPlot row={row}/>
+      <p className="muted small">Boxes: middle 50 %. Line: median. Whiskers: the outermost values within 1.5 times the box width. Records
+        made before box statistics were added show the median only. Hover over a row for the values.</p>
+    </> : <p className="muted small">No results yet.</p>}
+  </div>;
+}
+
+function Benchmarks({rows, tab}: {rows: Bench[] | null; tab: Tab}) {
+  if (!rows) return <p className="muted small">Loading…</p>;
+  return <section className="work-card stats-card stats-wide">
+    <p className="muted small">Each released engine analyses three public human, yeast and E. coli mixes on one Codon node (AMD EPYC 9555,
+      16 threads): 3 runs of each of two mixes, with the settings of the app. The FASTA has one shuffled entrapment protein for each
+      protein, so the entrapment FDP shows how well the reported 1 % FDR holds. Run time and memory are from one run on a shared
+      cluster.</p>
+    {tab === 'latest' && <Latest rows={rows}/>}
+    {tab === 'history' && <History rows={rows}/>}
+    {tab === 'table' && <Table rows={rows}/>}
+    {tab === 'quantification' && <Quantification rows={rows}/>}
   </section>;
 }
 
@@ -85,6 +223,8 @@ function StatsPage() {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [bench, setBench] = useState<Bench[] | null>(null);
   const [error, setError] = useState('');
+  const [tab, setTab] = useState<Tab>(() => (TABS as readonly string[]).includes(location.hash.slice(1)) ? location.hash.slice(1) as Tab : 'latest');
+  const show = (next: Tab) => { setTab(next); history.replaceState(null, '', `#${next}`); };
   useEffect(() => {
     // ?summary=URL and ?benchmarks=URL read from other places, for example `wrangler dev` or a local file.
     const query = new URLSearchParams(location.search);
@@ -99,8 +239,12 @@ function StatsPage() {
       <p className="eyebrow">OPENDIA</p><h1>Usage and benchmarks</h1>
       <p>How well each OpenDIA release does on public benchmark data, and how OpenDIA is used, from the anonymous usage statistics that the app sends after each analysis. <a href="https://github.com/singjc/opendia-gui/blob/main/docs/TELEMETRY.md">What is sent</a> · <a href="https://github.com/singjc/opendia-gui/tree/main/benchmarks">How the benchmark works</a> · <a href="./">Open the web app</a></p>
     </div></div>
-    <Benchmarks rows={bench}/>
-    <h2 className="stats-heading">Usage</h2>
+    <div className="stats-meta muted small">{bench ? `${bench.length} benchmark results · engine versions: ${[...new Set(bench.map(r => r.engine))].join(', ') || 'none'} · ${SETS.length} datasets` : ''}</div>
+    <div className="stats-tabs" role="tablist">{TABS.map(t => <button key={t} type="button" role="tab" aria-selected={tab === t}
+      className={tab === t ? 'active' : ''} onClick={() => show(t)}>{t[0].toUpperCase() + t.slice(1)}</button>)}</div>
+    {tab !== 'usage' && <Benchmarks rows={bench} tab={tab}/>}
+    {tab === 'usage' && <>
+    <p className="muted small">Totals of the anonymous records that the app sends after each analysis, with different data, settings and computers.</p>
     {error && <p className="alert error" role="alert">Could not load the totals ({error}).</p>}
     {!summary && !error && <p className="muted small">Loading…</p>}
     {summary && <>
@@ -118,6 +262,7 @@ function StatsPage() {
             label: <><a href={`https://www.ebi.ac.uk/pride/archive/projects/${row.pxd}`}>{row.pxd}</a> <span className="muted">engine {row.engine}</span></>}))}/>
       </div>
       <p className="muted small">A group shows only when at least {summary.min_installs} computers sent records for it. Updated {new Date(summary.updated).toLocaleString('en')}.</p>
+    </>}
     </>}
   </main>;
 }

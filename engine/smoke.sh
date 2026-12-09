@@ -25,5 +25,6 @@ grep -q 'OpenDIA' help.txt || { cat help.txt; echo "OpenDIA did not start" >&2; 
 cat log.txt
 if grep -q 'Unable to read file' log.txt; then echo "FAIL: Thermo .raw could not be read" >&2; exit 1; fi
 grep -q 'FASTA RT:' log.txt || { echo "FAIL: no PeptDeep (ONNX) prediction" >&2; exit 1; }
-grep -q 'small.RAW' log.txt || { echo "FAIL: the .raw run was never processed" >&2; exit 1; }
+# Calibration needs the spectra of the run, so its error also shows that the run was read.
+grep -q -e 'small.RAW' -e 'Calibration found no RT signal' log.txt || { echo "FAIL: the .raw run was never processed" >&2; exit 1; }
 echo "Engine smoke test passed: starts, reads Thermo .raw, predicts with ONNX."

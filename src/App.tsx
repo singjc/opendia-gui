@@ -31,7 +31,11 @@ import {EngineInstallPanel} from './EngineInstall.tsx';
 import {FastaDownloadPanel} from './FastaDownload.tsx';
 import {resultText, type FastaResult} from './fastaDownload.ts';
 import { platformCapabilities } from './browserPreview.ts';
-import {browserHelp,browserManifest,browserSelectResults,browserNativeDialog,browserValidateSavedInputs} from './webControl.ts';
+import {browserHelp,browserManifest,browserSelectResults,browserNativeDialog,browserValidateSavedInputs,browserSystemUsage,browserTelemetryInfo,browserSendTelemetry} from './webControl.ts';
+import {buildRecord, loadTelemetrySettings, newLogStats, saveTelemetrySettings, scanLog, type LogStats, type TelemetryRecord} from './telemetry.ts';
+import {UsageNotice, UsageStatistics} from './UsageStatistics.tsx';
+import {isSystemUsage} from './systemUsage.ts';
+import engineInfo from '../engine/engine.json' with { type: 'json' };
 
 type Workspace = 'Analysis' | 'Libraries' | 'Results' | 'Chromatograms' | 'Assistant' | 'History';
 type JobStatus = 'idle' | 'preparing' | 'running' | 'cancelled' | 'completed' | 'failed';
@@ -175,6 +179,13 @@ export default function App() {
   const deleteDialogRef=useRef<HTMLElement|null>(null);
   const deleteTriggerRef=useRef<HTMLButtonElement|null>(null);
   const jobOutputs = useRef(new Map<string,string>());
+  // Usage statistics: the settings of the running analysis and the numbers from its log.
+  const [telemetry,setTelemetry] = useState(()=>loadTelemetrySettings());
+  const [telemetryHost,setTelemetryHost] = useState<{os:string;arch:string;disabled:boolean}|null>(null);
+  const [sentRecord,setSentRecord] = useState<TelemetryRecord|null>(null);
+  const [showUsage,setShowUsage] = useState(false);
+  const telemetryRun = useRef<{jobId:string|null;config:AnalysisConfig;stats:LogStats;startedAt:number;seen:number}|null>(null);
+  const reportRun = useRef<(status:string)=>void>(()=>{});
   const [completedOutput,setCompletedOutput] = useState<{jobId:string; outputDir:string}|null>(()=>{
     try {return isDesktop ? JSON.parse(localStorage.getItem('opendia-gui-latest-output-v1')||'null') : null;} catch {return null;}
   });
@@ -260,6 +271,7 @@ export default function App() {
       } else if (item.status === 'log') {
         const percent = progressPercent(item.message);
         if (percent !== null) setLatestProgress(percent);
+        if (telemetryRun.current) scanLog(telemetryRun.current.stats, item.message);
         setLogs(prev=>[...prev.slice(-1499), item.message]);
       } else {
         if (['preparing','running','completed','failed','cancelled'].includes(item.status)) {
@@ -273,6 +285,7 @@ export default function App() {
           if (outputDir) setCompletedOutput({jobId:item.jobId,outputDir});
         }
         if (['completed','failed','cancelled'].includes(item.status)) {
+          reportRun.current(item.status);
           setRecent(prev => prev.map(j=>j.id===item.jobId ? {...j,status:item.status}:j));
         }
       }
@@ -294,6 +307,11 @@ export default function App() {
         const cleared=clearedLogJob.current?.id===job.id?clearedLogJob.current:null;
         setLogs(cleared?job.logs.slice(Math.max(0,cleared.at-(job.logCount-job.logs.length))):job.logs);
         const progress=job.logs.map(progressPercent).filter((n):n is number=>n!==null).at(-1);
+        const run=telemetryRun.current;
+        if(run?.jobId===job.id){
+          for(const line of job.logs.slice(job.logs.length-Math.min(job.logs.length,job.logCount-run.seen)))scanLog(run.stats,line);
+          run.seen=job.logCount;
+        }
         if(progress!==undefined)setLatestProgress(progress);
         if(job.status==='failed')setError(`OpenDIA stopped with an error (exit code ${job.exitCode}). The log below shows what went wrong.`);
         // Publish a completed run once; polling must not overwrite an older run chosen in History.
@@ -302,6 +320,7 @@ export default function App() {
           setCompletedOutput({jobId:job.id,outputDir:job.outputDir});
         }
         if(['completed','failed','cancelled'].includes(job.status)){
+          if(run?.jobId===job.id)reportRun.current(job.status);
           setRecent(prev=>prev.map(item=>item.id===job.id?{...item,status:job.status,outputDir:job.outputDir}:item));
         }
       }catch(error){if(active){setWorkerConnected(false);setError(`Lost the connection to OpenDIA: ${String(error)}`);}}
@@ -331,6 +350,9 @@ export default function App() {
           if(active&&Number.isFinite(created))setRunTimes(prev=>prev.startedAt===null?{...prev,startedAt:created}:prev);
         }).catch(()=>{});
         lastWorkerLogCount.current=job.logCount;
+        // Follow a running analysis again, so that its usage record is sent when it ends.
+        if(job.status==='running'||job.status==='preparing')
+          telemetryRun.current={jobId:job.id,config,stats:newLogStats(),startedAt:job.startedAt??Date.now(),seen:job.logCount-job.logs.length};
         const cleared=clearedLogJob.current?.id===job.id?clearedLogJob.current:null;
         setLogs(cleared?job.logs.slice(Math.max(0,cleared.at-(job.logCount-job.logs.length))):job.logs);
         if(job.status==='completed'){publishedCompletedWorkerJob.current=job.id;setCompletedOutput({jobId:job.id,outputDir:job.outputDir});}
@@ -630,13 +652,42 @@ export default function App() {
     } catch(e) {setError(String(e));}
   }
 
+  useEffect(()=>saveTelemetrySettings(telemetry),[telemetry]);
+  useEffect(()=>{
+    if(!isDesktop&&!workerConnected){setTelemetryHost(null);return;}
+    let active=true;
+    void (isDesktop?invoke<{os:string;arch:string;disabled:boolean}>('telemetry_info'):browserTelemetryInfo())
+      .then(info=>{if(active)setTelemetryHost(info);}).catch(()=>{if(active)setTelemetryHost(null);});
+    return ()=>{active=false;};
+  },[workerConnected]);
+  const telemetryRecord=(run:{config:AnalysisConfig;stats:LogStats;startedAt:number}, outcome:'ok'|'failed', system:{cpuCount?:number;memoryTotal?:number}={})=>buildRecord({
+    config:run.config, stats:run.stats, outcome, settings:telemetry, mode:isDesktop?'desktop':'web', app:__APP_VERSION__,
+    engine:isDesktop?(!run.config.executable||run.config.executable===bundledExecutable?engineInfo.version:'custom'):workerInfo?.engineVersion??null,
+    elapsedSeconds:run.startedAt?(Date.now()-run.startedAt)/1000:null, system:{os:telemetryHost?.os, arch:telemetryHost?.arch, ...system},
+  });
+  // Send one record when an analysis ends. A cancelled analysis sends nothing. Errors never reach the user.
+  reportRun.current=status=>{
+    const run=telemetryRun.current;telemetryRun.current=null;
+    if(!run||status==='cancelled'||!telemetry.enabled||!telemetryHost||telemetryHost.disabled)return;
+    void (async()=>{
+      const usage=await (isDesktop?invoke<unknown>('system_usage'):browserSystemUsage()).catch(()=>null);
+      const record=telemetryRecord(run,status==='completed'?'ok':'failed',isSystemUsage(usage)?{cpuCount:usage.cpuCount,memoryTotal:usage.memoryTotal}:{});
+      setSentRecord(record);
+      await (isDesktop?invoke('send_telemetry',{record}):browserSendTelemetry(record)).catch(()=>{});
+    })();
+  };
+  const usageRecord=useMemo(()=>sentRecord??telemetryRecord({config,stats:newLogStats(),startedAt:0},'ok'),[sentRecord,config,telemetry,telemetryHost,workerInfo,bundledExecutable]);
+
   async function start() {
     if (!isDesktop){
       if(!workerConnected){setError('OpenDIA is not running. Start it before running an analysis.');return;}
       clearedLogJob.current=null;publishedCompletedWorkerJob.current=null;setLogs([]);setLatestProgress(null);setError('');setNotice('');setStatus('preparing');setJobId(null);
       setRunTimes({startedAt:Date.now(),finishedAt:null,status:'preparing'});
+      const run={jobId:null as string|null,config,stats:newLogStats(),startedAt:Date.now(),seen:0};
+      telemetryRun.current=run;
       try{
         const id=await startWorkerJob(workerToken,config);
+        run.jobId=id;
         setJobId(id);
         setRecent(prev=>[{id,date:new Date().toLocaleString(),status:'preparing',outputDir:'Worker job directory'},...prev].slice(0,20));
       }catch(error){setStatus('failed');setError(String(error));}
@@ -645,6 +696,7 @@ export default function App() {
     if (preview.error) {setError(preview.error);return;}
     clearedLogJob.current=null;setLogs([]);setLogPath('');setLatestProgress(null);setError('');setNotice('');
     setStatus('preparing');setRunTimes({startedAt:Date.now(),finishedAt:null,status:'preparing'});
+    telemetryRun.current={jobId:null,config,stats:newLogStats(),startedAt:Date.now(),seen:0};
     try {
       const id = await invoke<string>('start_analysis',{config});
       setJobId(id);
@@ -704,6 +756,7 @@ export default function App() {
           <button type="button" className="button secondary small-btn" onClick={()=>void saveProfile()}><Save size={15}/> Save settings</button>
           <button type="button" className="button secondary small-btn" disabled={running} onClick={clearProfile}><Trash2 size={15}/> Clear</button>
           {running&&<Chip>Running</Chip>}{!isDesktop&&<input hidden ref={browserProfilePicker} type="file" accept=".json" onChange={e=>{void importBrowserProfile(e.target.files?.[0]);e.target.value='';}}/>}</div></div>
+        <UsageNotice settings={telemetry} onChange={setTelemetry} onDetails={()=>{setShowUsage(true);window.setTimeout(()=>document.getElementById('usage-statistics')?.scrollIntoView({behavior:'smooth'}),0);}}/>
         <div className="content-columns">
           <div className="work-card" data-tour="analysis-inputs">
             <div className="card-title"><span className="section-number">1</span><div><h2>Input data</h2><p>Your DIA runs and a protein database (FASTA) or spectral library. Files are used where they are; nothing is uploaded.</p></div></div>
@@ -836,6 +889,7 @@ export default function App() {
         <section className="work-card below-card"><button className="expander" type="button" aria-expanded={showAdvanced} onClick={()=>setShowAdvanced(!showAdvanced)}><div><Settings2 size={18}/><span><strong>Advanced options</strong><small>Extra OpenDIA command-line options</small></span></div><ChevronDown className={showAdvanced?'rotated':''} size={19}/></button>
           {showAdvanced&&<div className="advanced-body"><textarea rows={4} spellCheck={false} aria-label="Advanced OpenDIA arguments" value={config.extraArgs} onChange={e=>set('extraArgs',e.target.value)} placeholder={'-extraction:spectrum_cache_dir /fast/disk\n-scoring:seed 1'}/><small>Runs, library and results folder are set above and can't be changed here. Click the ? at the top right to browse every option.</small></div>}
         </section>
+        <UsageStatistics settings={telemetry} onChange={setTelemetry} disabledHere={!!telemetryHost?.disabled} record={usageRecord} sent={!!sentRecord} open={showUsage} setOpen={setShowUsage}/>
         <section className="work-card below-card" data-tour="analysis-preview"><button type="button" className="expander" aria-expanded={showPreview} onClick={()=>setShowPreview(!showPreview)}><div><Terminal size={19}/><span><strong>Command preview</strong><small>The OpenDIA command that will run.</small></span></div><ChevronDown className={showPreview?'rotated':''} size={19}/></button>{showPreview&&<div className="advanced-body">{preview.error?<p className="inline-error">{preview.error}</p>:<><pre className="command-preview">{preview.text}</pre><button className="button secondary small-btn" type="button" onClick={()=>void copyPreview()}><ClipboardCopy size={15}/> Copy command</button></>}</div>}</section>
         {error&&<div className="alert error" role="alert"><TriangleAlert size={19}/><span>{error}</span><button type="button" title="Dismiss error" onClick={()=>setError('')}><X size={16}/></button></div>}
         {notice&&<div className="alert info" role="status"><CheckCircle2 size={19}/><span>{notice}</span><button type="button" title="Dismiss notice" onClick={()=>setNotice('')}><X size={16}/></button></div>}

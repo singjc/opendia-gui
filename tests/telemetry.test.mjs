@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {DEFAULT_CONFIG} from '../src/command.ts';
+import {buildRecord, errorCategory, loadTelemetrySettings, newLogStats, scanLog, validPxd} from '../src/telemetry.ts';
+import worker, {clean, FIELDS} from '../telemetry/worker.js';
+
+const LOG = `[stdout] Library: precursors=762828 pairs=381414
+[stdout] Run summaries:
+[stdout] Run /data/a b.d precursors=7630 peptides=4913 proteins=882 seconds=885.8
+[stdout] Run /data/c.d precursors=8000 peptides=5000 proteins=900 seconds=880.1
+[stdout] Run /data/e.d precursors=9000 peptides=5100 proteins=910 seconds=870.0
+[stdout] Overall: precursors=9500 peptides=6000 proteins=1000 run_seconds=2635.9
+[stdout] OpenDIA took 01:16:34 h (wall), 08:54:58 h (CPU), 03:15 m (system); Peak Memory Usage: 6987 MB.`;
+
+const settings = {enabled: true, noticeSeen: true, installId: '3f9c2a7e-1111-4222-8333-444455556666', pxd: ' pxd017703 '};
+const facts = (overrides = {}) => {
+  const stats = newLogStats();
+  scanLog(stats, LOG);
+  return {config: {...DEFAULT_CONFIG, rawFiles: ['/data/a b.d', '/data/c.d', '/data/e.d'], reference: '/x/human.fasta', variableMods: ['Oxidation (M)']},
+    stats, outcome: 'ok', settings, mode: 'web', app: '0.1.0-alpha.2', engine: '0.1.0-alpha.2', elapsedSeconds: 4600,
+    system: {os: 'linux', arch: 'x64', cpuCount: 32, memoryTotal: 128 * 2 ** 30}, ...overrides};
+};
+
+test('the log gives counts, wall time and peak memory', () => {
+  const stats = newLogStats();
+  for (const line of LOG.split('\n')) scanLog(stats, line);
+  assert.equal(stats.searched, 762828);
+  assert.deepEqual([stats.precursors, stats.peptides, stats.proteins], [9500, 6000, 1000]);
+  assert.equal(stats.runs.size, 3);
+  assert.equal(stats.wallSeconds, 4594);
+  assert.equal(stats.peakMemoryMb, 6987);
+  scanLog(stats, 'OpenDIA took 03:15 m (wall), 1.20 s (CPU)');
+  assert.equal(stats.wallSeconds, 195);
+});
+
+test('the record has counts and categories, never names or paths', () => {
+  const record = buildRecord(facts());
+  assert.equal(record.formats, 'd');
+  assert.equal(record.reference, 'fasta');
+  assert.equal(record.searched_precursors, 760000);
+  assert.equal(record.median_run_precursors, 8000);
+  assert.equal(record.ram_gb, 128);
+  assert.equal(record.variable_mods, 1);
+  assert.equal(record.pxd, 'PXD017703');
+  assert.equal(record.error, null);
+  const text = JSON.stringify(record);
+  for (const secret of ['/data', 'human', 'Oxidation', '.d"']) assert.ok(!text.includes(secret), secret);
+  assert.ok(text.length < 1024);
+  // Every field the app sends is one that the Worker accepts.
+  assert.deepEqual(Object.keys(record).sort(), Object.keys(FIELDS).sort());
+  assert.ok(clean(record).row);
+});
+
+test('a library run has no digestion settings and a bad PXD is not sent', () => {
+  const record = buildRecord(facts({config: {...DEFAULT_CONFIG, rawFiles: ['r.raw', 's.mzML'], reference: 'lib.pqp'}, settings: {...settings, pxd: 'PXD12'}}));
+  assert.equal(record.reference, 'library');
+  assert.equal(record.enzyme, null);
+  assert.equal(record.formats, 'mzml,raw');
+  assert.equal(record.pxd, null);
+  assert.ok(clean(record).row);
+  assert.equal(validPxd(''), true);
+  assert.equal(validPxd('PXD12'), false);
+});
+
+test('a failed run sends an error category', () => {
+  const stats = newLogStats();
+  scanLog(stats, '[stderr] terminate called after throwing an instance of std::bad_alloc');
+  assert.equal(buildRecord(facts({stats, outcome: 'failed'})).error, 'out_of_memory');
+  assert.equal(errorCategory(['Error: File not found: /x.mzML']), 'input_not_found');
+  assert.equal(errorCategory(['Segmentation fault (core dumped)']), 'crash');
+  assert.equal(errorCategory(['something else']), 'other');
+});
+
+test('statistics are on by default and the install ID stays', () => {
+  const store = new Map();
+  const storage = {getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value)};
+  const first = loadTelemetrySettings(storage);
+  assert.equal(first.enabled, true);
+  assert.equal(first.noticeSeen, false);
+  storage.setItem('opendia-telemetry-v1', JSON.stringify({...first, enabled: false}));
+  const second = loadTelemetrySettings(storage);
+  assert.equal(second.enabled, false);
+  assert.equal(second.installId, first.installId);
+});
+
+test('the Worker refuses extra fields and stores a clean row once', async () => {
+  assert.match(clean({...buildRecord(facts()), path: '/home/me'}).error, /Unknown field/);
+  assert.match(clean({...buildRecord(facts()), enzyme: 'a;drop table'}).error, /enzyme/);
+  assert.match(clean({...buildRecord(facts()), outcome: null}).error, /outcome/);
+  const calls = [];
+  const env = {DB: {prepare: sql => ({bind: (...values) => ({run: async () => calls.push({sql, values})})})}};
+  const post = body => worker.fetch(new Request('https://t.example/', {method: 'POST', body}), env);
+  assert.equal((await post(JSON.stringify(buildRecord(facts())))).status, 200);
+  assert.match(calls[0].sql, /^INSERT OR IGNORE INTO runs \(received, schema, id,/);
+  assert.equal((await post('x'.repeat(5000))).status, 413);
+  assert.equal((await post('{"path":1}')).status, 400);
+  assert.equal((await worker.fetch(new Request('https://t.example/'), env)).status, 405);
+});

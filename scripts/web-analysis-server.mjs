@@ -19,6 +19,9 @@ import {findEngine, engineEnv, enginePlatform, latestEngine, installEngine, inst
 const sourceRoot=resolve(process.cwd()); // Run from the OpenDIA GUI repository root.
 const execFileAsync=promisify(execFile);
 const LIMIT=65536;
+// Anonymous usage statistics (docs/TELEMETRY.md). Empty: nothing is sent.
+const TELEMETRY_URL='';
+const telemetryOff=()=>/^(1|true|yes)$/i.test((process.env.DO_NOT_TRACK||'').trim())||/^(0|false|off|no)$/i.test((process.env.OPENDIA_TELEMETRY||'').trim());
 // Matrix TSV imports still use browser summary readers; Results TSVs are indexed from a stream on the worker.
 const MAX_MATRIX=1024*1024*1024;
 const MAX_SCIENCE_JSON=16*1024*1024;
@@ -957,6 +960,15 @@ export async function createLocalWorker({appUrl=hostedAppUrl(),engine,dataRoot=h
         if(!authorized(req,hosted))throw wrong('Worker session token is missing or incorrect.',401);
         if(req.method==='GET'&&pathname==='/api/local/status')return json(res,200,{connected:true,mode:'localhost-only',engine:exe,engineInstalled:Boolean(exe),engineVersion:installedEngineVersion(exe),enginePlatform:enginePlatform(),engineInstall,dataRoot:data,outputRoot:outputs,cpuCount:availableParallelism(),hostname:hostname(),scienceAvailable,rawAvailable,protocolVersion:LOCAL_WORKER_PROTOCOL});
         if(req.method==='GET'&&pathname==='/api/local/system')return json(res,200,systemUsage());
+        if(req.method==='GET'&&pathname==='/api/local/telemetry')
+          return json(res,200,{os:{darwin:'macos',win32:'windows'}[process.platform]??process.platform,arch:process.arch,disabled:telemetryOff()});
+        if(req.method==='POST'&&pathname==='/api/local/telemetry'){
+          if(!appOrigin(req.headers.origin))throw wrong('Expected a request from the OpenDIA app.',403);
+          const record=await readJson(req,4096),url=process.env.OPENDIA_TELEMETRY_URL??TELEMETRY_URL;
+          if(telemetryOff()||!url||!record||typeof record!=='object'||Array.isArray(record))return json(res,200,{sent:false});
+          const response=await fetch(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(record),signal:AbortSignal.timeout(10_000)}).catch(()=>null);
+          return json(res,200,{sent:!!response?.ok});
+        }
         if(req.method==='GET'&&pathname==='/api/local/engine/latest'){
           try{const {version,release,name,size,platform}=await latestEngine({fetchImpl:releaseFetch});return json(res,200,{version,release,name,size,platform});}
           catch(error){throw wrong(String(error?.message||error).slice(0,400),502);}

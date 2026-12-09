@@ -1,0 +1,10 @@
+# Cloudflare Worker for OpenDIA usage statistics. See docs/TELEMETRY.md.
+name = "opendia-telemetry"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "opendia-telemetry"
+# Replace with the id that `npx wrangler d1 create opendia-telemetry` prints.
+database_id = "REPLACE_ME"

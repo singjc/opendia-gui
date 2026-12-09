@@ -4,7 +4,7 @@ import {mkdtempSync,writeFileSync,mkdirSync,symlinkSync,chmodSync,readFileSync,r
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {request as httpRequest} from 'node:http';
+import {request as httpRequest, createServer} from 'node:http';
 import {createLocalWorker} from '../scripts/web-analysis-server.mjs';
 import {LOCAL_WORKER_PROTOCOL, checkWorkerProtocol, collectBrukerDirectory, collectDroppedBrukerDirectory} from '../src/webAnalysis.ts';
 
@@ -86,6 +86,21 @@ else {writeFileSync(out+'/run.results.tsv','filename\\tFullPeptideName\\tm_score
     assert.ok(usage.memoryTotal>0&&usage.memoryUsed<=usage.memoryTotal&&usage.cpuCount>0,'system memory and cores');
     assert.ok(usage.cpuPercent===null||(usage.cpuPercent>=0&&usage.cpuPercent<=100),'system CPU use');
     assert.equal((await fetch(url+'/api/local/system')).status,401);
+    // Usage statistics go through the worker; DO_NOT_TRACK stops them on this computer.
+    const received=[];
+    const sink=createServer((req,res)=>{let text='';req.on('data',c=>text+=c);req.on('end',()=>{received.push(JSON.parse(text));res.end('{}');});});
+    await new Promise(r=>sink.listen(0,'127.0.0.1',r));
+    process.env.OPENDIA_TELEMETRY_URL=`http://127.0.0.1:${sink.address().port}/`;
+    try{
+      assert.deepEqual((await request(url,token,'/api/local/telemetry',{schema:1,runs:2})).body,{sent:true});
+      assert.deepEqual(received,[{schema:1,runs:2}]);
+      assert.equal((await request(url,token,'/api/local/telemetry',{schema:1},'https://evil.example')).status,403);
+      process.env.DO_NOT_TRACK='1';
+      assert.equal((await request(url,token,'/api/local/telemetry')).body.disabled,true);
+      assert.deepEqual((await request(url,token,'/api/local/telemetry',{schema:1})).body,{sent:false});
+      assert.equal(received.length,1);
+    }finally{delete process.env.DO_NOT_TRACK;delete process.env.OPENDIA_TELEMETRY_URL;sink.close();}
+    assert.equal((await request(url,token,'/api/local/telemetry')).body.disabled,false);
     assert.equal((await cookieRequest('/api/local/status',{headers:{Origin:'https://evil.example'}})).status,403);
     assert.equal((await cookieRequest('/api/local/status',{headers:{'Sec-Fetch-Site':'cross-site'}})).status,403);
     assert.equal((await fetch(url+'/api/local/status')).status,401);

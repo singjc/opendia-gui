@@ -34,3 +34,6 @@ export async function browserValidateSavedInputs(rawFiles:string[],reference:str
 }
 /** CPU and memory use of the worker's computer. Older workers do not have this endpoint (the call fails). */
 export async function browserSystemUsage():Promise<unknown>{return api<unknown>('/api/local/system');}
+/** System type and whether DO_NOT_TRACK or OPENDIA_TELEMETRY=0 is set where the worker runs. */
+export async function browserTelemetryInfo():Promise<{os:string;arch:string;disabled:boolean}>{return api('/api/local/telemetry');}
+export async function browserSendTelemetry(record:object):Promise<void>{await api('/api/local/telemetry',record);}

@@ -10,6 +10,7 @@ mod ollama_setup;
 mod runner;
 mod scoring;
 mod system;
+mod telemetry;
 mod traces;
 mod uniprot;
 
@@ -30,6 +31,7 @@ use scoring::{
 };
 use calibration::discover_calibration;
 use system::{system_usage, SystemState};
+use telemetry::{send_telemetry, telemetry_info};
 use traces::{discover_saved_traces, read_linked_traces, read_peak_map, read_saved_traces};
 use uniprot::{
     uniprot_default_folder, uniprot_fasta_cancel, uniprot_fasta_counts, uniprot_fasta_download,
@@ -106,6 +108,8 @@ pub fn run() {
             discover_saved_traces,
             discover_calibration,
             system_usage,
+            telemetry_info,
+            send_telemetry,
             save_plot_file,
             raw_call,
             assistant_agent_chat,

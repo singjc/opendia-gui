@@ -7,11 +7,14 @@ const SUMMARY_URL = 'https://opendia-telemetry.opendia.workers.dev/summary';
 const BENCHMARKS_URL = 'https://raw.githubusercontent.com/singjc/opendia-gui/main/benchmarks/results.json';
 
 type Box = {expected: number; median: number | null; q1?: number; q3?: number; low?: number; high?: number; protein_groups: number};
+type Part = Record<string, number> & {seconds: number};
+/** Seconds of the OpenDIA stages, from the log: the library and reports once for the set, the passes as a mean per run. */
+type Stages = {library?: Part; first_pass?: Part; cross_run?: Part; reports?: Part; parallel_runs?: number};
 type Bench = {
   set: string; engine: string; openms?: string | null; date: string; runs: number; precursors_per_run: number; protein_groups_per_run: number;
   fdp_precursors_paired: number | null; fdp_protein_groups_combined: number | null; wall_seconds?: number; peak_memory_gb?: number;
   cpu_hours?: number; threads?: number; cpu_efficiency?: number;
-  median_cv_A?: number | null; median_cv_B?: number | null; quant: Record<string, Box>;
+  median_cv_A?: number | null; median_cv_B?: number | null; quant: Record<string, Box>; stages?: Stages;
 };
 const SETS: [string, string, string, string, string][] = [
   ['diapasef', 'timsTOF Pro diaPASEF', 'PXD028735', 'Condition A', 'Condition B'],
@@ -22,7 +25,7 @@ const SPECIES: [string, string, string][] = [
   ['Homo sapiens', 'Human', '#2a78c2'], ['Saccharomyces cerevisiae', 'Yeast', '#d9831f'], ['Escherichia coli', 'E. coli', '#7c5ce0'],
 ];
 const percent = (value: number | null | undefined) => value == null ? '–' : `${(100 * value).toFixed(2)} %`;
-const TABS = ['latest', 'history', 'table', 'quantification', 'usage'] as const;
+const TABS = ['latest', 'history', 'table', 'stages', 'quantification', 'usage'] as const;
 type Tab = typeof TABS[number];
 
 const pride = (pxd: string) => <a href={`https://www.ebi.ac.uk/pride/archive/projects/${pxd}`}>{pxd}</a>;
@@ -215,8 +218,80 @@ function Benchmarks({rows, tab}: {rows: Bench[] | null; tab: Tab}) {
     {tab === 'latest' && <Latest rows={rows}/>}
     {tab === 'history' && <History rows={rows}/>}
     {tab === 'table' && <Table rows={rows}/>}
+    {tab === 'stages' && <StageTimes rows={rows}/>}
     {tab === 'quantification' && <Quantification rows={rows}/>}
   </section>;
+}
+
+type Segment = {key: string; label: string; color: string};
+const SET_PARTS: Segment[] = [
+  {key: 'library', label: 'FASTA library', color: '#7c5ce0'}, {key: 'first', label: 'First pass (all runs)', color: '#2a78c2'},
+  {key: 'cross', label: 'Cross-run pass (all runs)', color: '#20a39e'}, {key: 'reports', label: 'Quantification and reports', color: '#d9831f'},
+  {key: 'other', label: 'Other (start, library loading, protein inference)', color: '#b8c4d2'},
+];
+const LIBRARY_PARTS: Segment[] = [
+  {key: 'digest', label: 'Digestion and decoys', color: '#a08ae8'}, {key: 'prediction', label: 'RT and ion mobility prediction', color: '#7c5ce0'},
+  {key: 'survey', label: 'Survey library', color: '#5a3fb8'}, {key: 'write', label: 'Final library (fragments)', color: '#3b2780'},
+];
+const RUN_PARTS: Segment[] = [
+  {key: 'calibration', label: 'Calibration', color: '#8fc1ea'}, {key: 'search', label: 'Search', color: '#4f9bd9'},
+  {key: 'scoring', label: 'Scoring', color: '#1f5f9e'}, {key: 'other', label: 'Other', color: '#c9d6e3'},
+  {key: 'cross', label: 'Cross-run pass', color: '#20a39e'},
+];
+
+/** The whole set as wall time. With runs at the same time, the run passes are scaled to the time the runs took together. */
+function setParts(row: Bench): Record<string, number> | null {
+  const s = row.stages;
+  if (!s?.library || !s.first_pass || row.wall_seconds == null) return null;
+  const library = s.library.seconds, reports = s.reports?.seconds ?? 0;
+  let first = s.first_pass.seconds * row.runs, cross = (s.cross_run?.seconds ?? 0) * row.runs;
+  let other = row.wall_seconds - library - first - cross - reports;
+  if ((s.parallel_runs ?? 1) > 1) {
+    const runs = row.wall_seconds - library - reports;
+    [first, cross, other] = [runs * first / (first + cross), runs * cross / (first + cross), 0];
+  }
+  return {library, first, cross, reports, other: Math.max(0, other)};
+}
+
+function StageBars({title, note, rows, segments, parts}: {
+  title: string; note: string; rows: Bench[]; segments: Segment[]; parts: (row: Bench) => Record<string, number> | null | undefined;
+}) {
+  const data = rows.map(row => ({row, p: parts(row)})).filter((d): d is {row: Bench; p: Record<string, number>} => !!d.p);
+  if (!data.length) return null;
+  const total = (p: Record<string, number>) => segments.reduce((sum, s) => sum + (p[s.key] ?? 0), 0);
+  const max = Math.max(...data.map(d => total(d.p)));
+  return <div className="stats-stage">
+    <h4>{title}</h4><p className="muted small">{note}</p>
+    {data.map(({row, p}) => <div key={row.engine + row.date} className="stats-stage-row">
+      <span>{row.engine}</span>
+      <div>{segments.filter(s => p[s.key] > 0).map(s => <i key={s.key} style={{width: `${100 * p[s.key] / max}%`, background: s.color}}
+        title={`${s.label}: ${minutes(p[s.key])} (${(100 * p[s.key] / total(p)).toFixed(0)} %)`}/>)}</div>
+      <b>{minutes(total(p))}</b>
+    </div>)}
+    <div className="stats-legend">{segments.map(s => <span key={s.key}><i style={{background: s.color, borderRadius: 2}}/>{s.label}</span>)}</div>
+  </div>;
+}
+
+function StageTimes({rows}: {rows: Bench[]}) {
+  return <>
+    <p className="muted small">Where the time goes, from the OpenDIA log of each benchmark. Hover over a bar part for its time and share.
+      Newest engine first.</p>
+    {SETS.map(([set, title, pxd]) => {
+      const list = rows.filter(row => row.set === set && row.stages).reverse();
+      const parallel = list.filter(r => (r.stages?.parallel_runs ?? 1) > 1).map(r => `${r.engine}: ${r.stages!.parallel_runs} runs at the same time`);
+      return <div key={set} className="stats-bench"><h3>{title} · {pride(pxd)}</h3>
+        {list.length ? <div className="stats-stages">
+          <StageBars title="Whole set (6 runs)" rows={list} segments={SET_PARTS} parts={setParts}
+            note={`Run time of the whole analysis.${parallel.length ? ` ${parallel.join('; ')}: the passes are scaled to the time the runs took together.` : ''}`}/>
+          <StageBars title="FASTA library" rows={list} segments={LIBRARY_PARTS} parts={r => r.stages?.library}
+            note="Made once for the set, before the runs are analysed."/>
+          <StageBars title="One run (mean)" rows={list} segments={RUN_PARTS}
+            parts={r => r.stages?.first_pass && {...r.stages.first_pass, cross: r.stages.cross_run?.seconds ?? 0}}
+            note="First pass (calibration, then a search and scoring before and after the RT refinement) and the cross-run pass."/>
+        </div> : <p className="muted small">No stage times yet.</p>}
+      </div>;
+    })}
+  </>;
 }
 
 type Group = {key: string; analyses: number; installs: number};

@@ -2,8 +2,9 @@
 
 Each released OpenDIA engine analyses three public human / yeast / E. coli mixes. The results go into
 `results.json`, and the [Usage and benchmarks](https://singjc.github.io/opendia-gui/stats.html) page shows them in
-four tabs: Latest (the newest engine, with an arrow for each change from the engine before: green is better, red is
-worse, blue is a change under 1 % or 0.05 FDP points), History (each value across the engines), Table, and
+five tabs: Latest (the newest engine, with an arrow for each change from the engine before: green is better, red is
+worse, blue is a change under 1 % or 0.05 FDP points), History (each value across the engines), Table, Stages (where
+the time goes), and
 Quantification (box plots of the fold changes for each species, with the expected ratio). For the FDP, better means
 closer to or under 1 %.
 
@@ -42,6 +43,11 @@ closer to or under 1 %.
   - `wall_seconds` and `peak_memory_gb`: GNU time for the whole set.
   - `cpu_hours`, `threads` and `cpu_efficiency`: the CPU time (user + system) of the whole set, the `-threads` of the
     run, and CPU time / (wall time x threads). A CPU efficiency of 1 means that all threads were busy for the whole run.
+  - `stages`: seconds of each OpenDIA stage, read from the OpenDIA log (`runs/<version>/<set>.log`): `library` (FASTA
+    library: `digest`, `prediction` of RT and 1/K0, `survey` library and the final library, `write`), `first_pass` and
+    `cross_run` (mean per run: `calibration`, `search`, `scoring` and the rest, `other`), `reports` (`quantify`, `qpx`,
+    `tables`) and `parallel_runs`. The Stages tab of the page shows them as bars. The log does not time extraction apart
+    from scoring.
 - **Where.** The data are on Codon in `/nfs/research/juan/singj/opendia/ci-benchmark` (a README there lists the
   files). The release needs glibc 2.38, so the engine runs in an Ubuntu 24.04 container (`sif/ubuntu-24.04.sif`).
 

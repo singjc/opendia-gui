@@ -72,6 +72,49 @@ def gnu_time(path):
     return out
 
 
+def stages(path):
+    """Seconds of each OpenDIA stage, from the log. Runs: mean per run; the other stages: once for the set."""
+    if not os.path.exists(path):
+        return {}
+    text = open(path, errors="replace").read()
+
+    def seconds(pattern):
+        return [float(x) for x in re.findall(pattern, text, re.M)]
+
+    first = lambda pattern: (seconds(pattern) or [None])[0]
+    library = {
+        "digest": sum(seconds(r"^FASTA(?: candidates)?:.* seconds=([\d.]+)")),
+        "prediction": sum(seconds(r"^FASTA (?:RT|1/K0):.* seconds=([\d.]+)")),
+        "survey": first(r"^FASTA survey library:.* seconds=([\d.]+)"),
+    }
+    total = first(r"^FASTA library: total seconds=([\d.]+)")
+    runs = len(seconds(r"^Run complete:.* seconds=([\d.]+)"))
+    out = {}
+    if total is not None:
+        library = {k: v for k, v in library.items() if v is not None}
+        library["write"] = total - sum(library.values())
+        out["library"] = {"seconds": total, **library}
+    if runs:
+        cross_total = sum(seconds(r"^Scoring: pass=cross_run .*run total seconds=([\d.]+)"))
+        run_total = sum(seconds(r"^Run complete:.* seconds=([\d.]+)")) - cross_total
+        calibration = sum(seconds(r"^Calibration fit:.* seconds=([\d.]+)"))
+        search = sum(seconds(r"^Search: pass=(?!cross_run)\S+ .*? seconds=([\d.]+)"))
+        scoring = sum(seconds(r"^Scoring: pass=(?!cross_run)\S+ .*? seconds=([\d.]+);"))
+        out["first_pass"] = {"seconds": run_total / runs, "calibration": calibration / runs, "search": search / runs,
+                             "scoring": scoring / runs, "other": (run_total - calibration - search - scoring) / runs}
+        if cross_total:
+            search = sum(seconds(r"^Search: pass=cross_run .*? seconds=([\d.]+)"))
+            scoring = sum(seconds(r"^Scoring: pass=cross_run .*? seconds=([\d.]+);"))
+            out["cross_run"] = {"seconds": cross_total / runs, "search": search / runs, "scoring": scoring / runs,
+                                "other": (cross_total - search - scoring) / runs}
+        parallel = seconds(r"^Parallel runs: (\d+)")
+        out["parallel_runs"] = int(max(parallel)) if parallel else 1
+    reports = re.search(r"^QPX and reports: seconds=([\d.]+) quantify_s=([\d.]+) qpx_s=([\d.]+) reports_s=([\d.]+)", text, re.M)
+    if reports:
+        out["reports"] = dict(zip(("seconds", "quantify", "qpx", "tables"), map(float, reports.groups())))
+    return {"stages": json.loads(json.dumps(out), parse_float=lambda x: round(float(x), 1))} if out else {}
+
+
 def main(set_name, out_dir, fasta, version, record_path):
     mix_a, mix_b, expected = SETS[set_name]
     species = {}
@@ -149,7 +192,7 @@ def main(set_name, out_dir, fasta, version, record_path):
         "fdp_precursors_paired": round((n_e + one + 2 * two) / n, 4) if n else None,
         "fdp_precursors_combined": round(2 * n_e / n, 4) if n else None,
         "fdp_protein_groups_combined": round(2 * pg_e / pg_n, 4) if pg_n else None,
-        "quant": quant, **precision, **gnu_time(out_dir.rstrip("/") + ".time"), "per_run": runs,
+        "quant": quant, **precision, **gnu_time(out_dir.rstrip("/") + ".time"), **stages(out_dir.rstrip("/") + ".log"), "per_run": runs,
     }
     json.dump(record, open(record_path, "w"), indent=1)
     print(json.dumps({k: v for k, v in record.items() if k != "per_run"}))

@@ -50,14 +50,25 @@ def box(values):
 
 
 def gnu_time(path):
-    out = {}
+    out, cpu, threads = {}, 0.0, None
     for line in open(path) if os.path.exists(path) else []:
         line = line.strip()
-        if line.startswith("Elapsed (wall clock) time"):
+        if line.startswith("Command being timed"):
+            match = re.search(r" -threads (\d+)", line)
+            threads = int(match.group(1)) if match else None
+        elif line.startswith(("User time", "System time")):
+            cpu += float(line.rsplit(" ", 1)[1])
+        elif line.startswith("Elapsed (wall clock) time"):
             parts = line.rsplit(" ", 1)[1].split(":")
             out["wall_seconds"] = round(sum(float(x) * 60 ** i for i, x in enumerate(reversed(parts))))
         elif line.startswith("Maximum resident set size"):
             out["peak_memory_gb"] = round(int(line.rsplit(" ", 1)[1]) / 1024 ** 2, 1)
+    if cpu:
+        out["cpu_hours"] = round(cpu / 3600, 2)
+    # CPU efficiency: CPU time / (wall time x threads); 1 means every thread was busy for the whole run.
+    if cpu and threads and out.get("wall_seconds"):
+        out["threads"] = threads
+        out["cpu_efficiency"] = round(cpu / (out["wall_seconds"] * threads), 3)
     return out
 
 

@@ -42,7 +42,10 @@
   "median_cv_A": 0.1067,
   "median_cv_B": 0.1024,
   "wall_seconds": 13705,
-  "peak_memory_gb": 231.0
+  "peak_memory_gb": 231.0,
+  "cpu_hours": 48.31,
+  "threads": 16,
+  "cpu_efficiency": 0.793
  },
  {
   "set": "exploris",
@@ -87,7 +90,10 @@
   "median_cv_A": 0.1217,
   "median_cv_B": 0.1713,
   "wall_seconds": 4061,
-  "peak_memory_gb": 64.5
+  "peak_memory_gb": 64.5,
+  "cpu_hours": 11.29,
+  "threads": 16,
+  "cpu_efficiency": 0.625
  },
  {
   "set": "astral",
@@ -132,7 +138,10 @@
   "median_cv_A": 0.0682,
   "median_cv_B": 0.0674,
   "wall_seconds": 5956,
-  "peak_memory_gb": 59.2
+  "peak_memory_gb": 59.2,
+  "cpu_hours": 16.94,
+  "threads": 16,
+  "cpu_efficiency": 0.64
  },
  {
   "set": "exploris",
@@ -177,7 +186,10 @@
   "median_cv_A": 0.1229,
   "median_cv_B": 0.1938,
   "wall_seconds": 5362,
-  "peak_memory_gb": 65.7
+  "peak_memory_gb": 65.7,
+  "cpu_hours": 15.55,
+  "threads": 16,
+  "cpu_efficiency": 0.652
  },
  {
   "set": "astral",
@@ -222,6 +234,9 @@
   "median_cv_A": 0.0656,
   "median_cv_B": 0.0621,
   "wall_seconds": 7819,
-  "peak_memory_gb": 60.2
+  "peak_memory_gb": 60.2,
+  "cpu_hours": 23.38,
+  "threads": 16,
+  "cpu_efficiency": 0.673
  }
 ]

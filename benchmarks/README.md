@@ -40,6 +40,8 @@ closer to or under 1 %.
     values within 1.5 x the interquartile range) and the number of protein groups. Compare the median with `expected`.
   - `median_cv_A` and `median_cv_B`: precision, the median coefficient of variation of these protein groups in each mix.
   - `wall_seconds` and `peak_memory_gb`: GNU time for the whole set.
+  - `cpu_hours`, `threads` and `cpu_efficiency`: the CPU time (user + system) of the whole set, the `-threads` of the
+    run, and CPU time / (wall time x threads). A CPU efficiency of 1 means that all threads were busy for the whole run.
 - **Where.** The data are on Codon in `/nfs/research/juan/singj/opendia/ci-benchmark` (a README there lists the
   files). The release needs glibc 2.38, so the engine runs in an Ubuntu 24.04 container (`sif/ubuntu-24.04.sif`).
 

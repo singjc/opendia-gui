@@ -10,6 +10,7 @@ type Box = {expected: number; median: number | null; q1?: number; q3?: number; l
 type Bench = {
   set: string; engine: string; openms?: string | null; date: string; runs: number; precursors_per_run: number; protein_groups_per_run: number;
   fdp_precursors_paired: number | null; fdp_protein_groups_combined: number | null; wall_seconds?: number; peak_memory_gb?: number;
+  cpu_hours?: number; threads?: number; cpu_efficiency?: number;
   median_cv_A?: number | null; median_cv_B?: number | null; quant: Record<string, Box>;
 };
 const SETS: [string, string, string, string, string][] = [
@@ -105,6 +106,7 @@ const METRICS: Metric[] = [
   {label: 'Protein group FDP at 1 %', get: r => r.fdp_protein_groups_combined, show: percent, better: 'fdp', diff: points},
   {label: 'Run time', get: r => r.wall_seconds, show: v => minutes(v), better: 'lower', diff: relative},
   {label: 'Peak memory', get: r => r.peak_memory_gb, show: v => `${v} GB`, better: 'lower', diff: relative},
+  {label: 'CPU efficiency', get: r => r.cpu_efficiency, show: v => `${(100 * v).toFixed(0)} %`, better: 'higher', diff: points},
 ];
 
 /**
@@ -152,6 +154,7 @@ function History({rows}: {rows: Bench[]}) {
         <LineChart title="Precursor FDP at 1 % (entrapment)" rows={list} value={r => r.fdp_precursors_paired} format={v => `${(100 * v).toFixed(1)} %`} reference={0.01}/>
         <LineChart title="Run time (min, 6 runs)" rows={list} value={r => r.wall_seconds == null ? null : r.wall_seconds / 60} format={v => v.toFixed(0)}/>
         <LineChart title="Peak memory (GB)" rows={list} value={r => r.peak_memory_gb} format={v => v.toFixed(0)}/>
+        <LineChart title="CPU efficiency (%)" rows={list} value={r => r.cpu_efficiency == null ? null : 100 * r.cpu_efficiency} format={v => v.toFixed(0)}/>
       </div> : <p className="muted small">No results yet.</p>}
     </div>;
   })}</>;
@@ -162,13 +165,14 @@ function Table({rows}: {rows: Bench[]}) {
     const list = rows.filter(row => row.set === set);
     return <div key={set} className="stats-bench"><h3>{title} · {pride(pxd)}</h3>
       {list.length ? <table className="stats-table"><thead><tr><th>Engine</th><th>Precursors per run</th><th>Protein groups per run</th>
-        <th>Precursor FDP at 1 %</th><th>Protein group FDP</th><th>Median fold change (expected)</th><th>Time</th><th>Memory</th></tr></thead>
+        <th>Precursor FDP at 1 %</th><th>Protein group FDP</th><th>Median fold change (expected)</th><th>Time</th><th>Memory</th><th>CPU efficiency</th></tr></thead>
         <tbody>{list.map((row, i) => <tr key={row.engine + row.date}><td>{row.engine} <span className="muted">{row.date}</span>
           {row.openms && <div className="small">{openms(row, list[i - 1])}</div>}</td>
           <td>{number(row.precursors_per_run)}</td><td>{number(row.protein_groups_per_run)}</td><td>{percent(row.fdp_precursors_paired)}</td>
           <td>{percent(row.fdp_protein_groups_combined)}</td>
           <td>{SPECIES.map(([name, label]) => row.quant[name] && <div key={name}>{label} {row.quant[name].median?.toFixed(2) ?? '–'} ({row.quant[name].expected.toFixed(2)})</div>)}</td>
-          <td>{row.wall_seconds == null ? '–' : minutes(row.wall_seconds)}</td><td>{row.peak_memory_gb == null ? '–' : `${row.peak_memory_gb} GB`}</td></tr>).reverse()}</tbody></table>
+          <td>{row.wall_seconds == null ? '–' : minutes(row.wall_seconds)}</td><td>{row.peak_memory_gb == null ? '–' : `${row.peak_memory_gb} GB`}</td>
+          <td>{row.cpu_efficiency == null ? '–' : `${(100 * row.cpu_efficiency).toFixed(0)} %`}</td></tr>).reverse()}</tbody></table>
         : <p className="muted small">No results yet.</p>}
     </div>;
   })}</>;
@@ -206,7 +210,8 @@ function Benchmarks({rows, tab}: {rows: Bench[] | null; tab: Tab}) {
     <p className="muted small">Each released engine analyses three public human, yeast and E. coli mixes on one Codon node (AMD EPYC 9555,
       16 threads): 3 runs of each of two mixes, with the settings of the app. The FASTA has one shuffled entrapment protein for each
       protein, so the entrapment FDP shows how well the reported 1 % FDR holds. Run time and memory are from one run on a shared
-      cluster.</p>
+      cluster. CPU efficiency is the CPU time divided by the run time times the threads: 100 % means that all threads were busy for
+      the whole run.</p>
     {tab === 'latest' && <Latest rows={rows}/>}
     {tab === 'history' && <History rows={rows}/>}
     {tab === 'table' && <Table rows={rows}/>}

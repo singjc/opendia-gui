@@ -19,8 +19,8 @@ import {findEngine, engineEnv, enginePlatform, latestEngine, installEngine, inst
 const sourceRoot=resolve(process.cwd()); // Run from the OpenDIA GUI repository root.
 const execFileAsync=promisify(execFile);
 const LIMIT=65536;
-// Anonymous usage statistics (docs/TELEMETRY.md). Empty: nothing is sent.
-const TELEMETRY_URL='';
+// Anonymous usage statistics (docs/TELEMETRY.md), stored by the Cloudflare Worker in telemetry/.
+const TELEMETRY_URL='https://opendia-telemetry.opendia.workers.dev/';
 const telemetryOff=()=>/^(1|true|yes)$/i.test((process.env.DO_NOT_TRACK||'').trim())||/^(0|false|off|no)$/i.test((process.env.OPENDIA_TELEMETRY||'').trim());
 // Matrix TSV imports still use browser summary readers; Results TSVs are indexed from a stream on the worker.
 const MAX_MATRIX=1024*1024*1024;

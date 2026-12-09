@@ -3,8 +3,8 @@
 use serde::Serialize;
 use std::time::Duration;
 
-/// The Cloudflare Worker that stores the records. Empty: nothing is sent.
-const TELEMETRY_URL: &str = "";
+/// The Cloudflare Worker that stores the records (telemetry/). Empty: nothing is sent.
+const TELEMETRY_URL: &str = "https://opendia-telemetry.opendia.workers.dev/";
 
 /// DO_NOT_TRACK=1 or OPENDIA_TELEMETRY=0 turns the statistics off for this computer.
 pub fn disabled_by_env() -> bool {

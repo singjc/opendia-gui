@@ -64,9 +64,8 @@ npx wrangler d1 execute opendia-telemetry --remote --file telemetry/schema.sql
 npx wrangler deploy --config telemetry/wrangler.toml
 ```
 
-`deploy` prints the address, for example `https://opendia-telemetry.<name>.workers.dev`. Put it in
-`TELEMETRY_URL` in `src-tauri/src/telemetry.rs` and in `scripts/web-analysis-server.mjs`. Until then, the
-app sends nothing.
+`deploy` prints the address. It is `https://opendia-telemetry.opendia.workers.dev`, set in `TELEMETRY_URL` in
+`src-tauri/src/telemetry.rs` and in `scripts/web-analysis-server.mjs`. An empty `TELEMETRY_URL` sends nothing.
 
 Read the data:
 

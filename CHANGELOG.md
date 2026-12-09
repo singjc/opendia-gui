@@ -9,7 +9,18 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Added
 
+- Anonymous usage statistics, sent after each analysis (opt-out in the **Usage statistics** card of the Analysis page), with
+  an optional PXD ID. [docs/TELEMETRY.md](docs/TELEMETRY.md) lists what is sent.
+- The **Usage and benchmarks** page (`stats.html` on the web version): public usage totals, and the results of
+  each engine on three public human, yeast and E. coli benchmark sets (identifications, entrapment FDP,
+  fold changes, run time and memory).
+- The BSD 3-Clause license.
+
 ### Changed
+
+- The engine is built from OpenMS `develop` 867bb4a: a cross-run RT pass that transfers identifications
+  between runs (with two or more runs), several runs analysed at the same time, inference of
+  peptidoforms (`-ipf:enable`, off by default), OpenSWATH TSV libraries, and calibration and scoring fixes.
 
 ### Fixed
 

@@ -9,6 +9,14 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [0.1.0-alpha.3] - 2026-12-09
+
+### Added
+
 - Anonymous usage statistics, sent after each analysis (opt-out in the **Usage statistics** card of the Analysis page), with
   an optional PXD ID. [docs/TELEMETRY.md](docs/TELEMETRY.md) lists what is sent.
 - The **Usage and benchmarks** page (`stats.html` on the web version): public usage totals, and the results of
@@ -22,7 +30,25 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
   between runs (with two or more runs), several runs analysed at the same time, inference of
   peptidoforms (`-ipf:enable`, off by default), OpenSWATH TSV libraries, and calibration and scoring fixes.
 
-### Fixed
+### Commits
+
+- Engine smoke test: the calibration error also shows that the .raw run was read (the engine no longer names the failed run) (a6e86f8)
+- Prepare 0.1.0-alpha.3: engine from OpenMS develop 867bb4a, changelog (aa3a94b)
+- Benchmarks page: change arrows in the Latest tab against the engine before (2adf9c8)
+- Benchmarks page: Latest, History, Table and Quantification tabs; box statistics and CV in the records (0d29603)
+- Benchmarks: 0.1.0-alpha.2 result for the diaPASEF set (71ab99e)
+- Benchmarks: 0.1.0-alpha.2 results for the Exploris and Astral sets (0e4ba60)
+- Benchmarks: record the OpenMS commit of each engine and link the changes (fd0d224)
+- Ignore __pycache__ (e06dec7)
+- Benchmarks: Codon scripts (entrapment FDP, fold changes) and the Benchmarks section of stats.html (b0d75c1)
+- Public usage page (stats.html) with totals from GET /summary on the Worker (41d5d87)
+- Telemetry: send records to the deployed Cloudflare Worker (51ebc69)
+- Telemetry: D1 database id (ea25397)
+- Anonymous usage statistics (opt-out) with an optional PXD ID, and a Cloudflare Worker to store them (05b8ba7)
+- Add the BSD 3-Clause license (c8b8991)
+- Release notes: put `@name` from commit subjects in code so GitHub does not mention a user (`@rpath`) (7578fd1)
+
+Full list of changes: https://github.com/singjc/opendia-gui/compare/v0.1.0-alpha.2...v0.1.0-alpha.3
 
 ## [engine 0.1.0-alpha.3] - 2026-12-09
 

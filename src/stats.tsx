@@ -4,6 +4,42 @@ import {createRoot} from 'react-dom/client';
 import './styles.css';
 
 const SUMMARY_URL = 'https://opendia-telemetry.opendia.workers.dev/summary';
+const BENCHMARKS_URL = 'https://raw.githubusercontent.com/singjc/opendia-gui/main/benchmarks/results.json';
+
+type Bench = {
+  set: string; engine: string; date: string; runs: number; precursors_per_run: number; protein_groups_per_run: number;
+  fdp_precursors_paired: number | null; fdp_protein_groups_combined: number | null; wall_seconds?: number; peak_memory_gb?: number;
+  quant: Record<string, {expected: number; median: number | null; protein_groups: number}>;
+};
+const SETS: [string, string, string][] = [
+  ['diapasef', 'timsTOF Pro diaPASEF', 'PXD028735'],
+  ['exploris', 'Orbitrap Exploris 480 DIA', 'PXD046444'],
+  ['astral', 'Orbitrap Astral DIA, 200 ng', 'PXD046444'],
+];
+const SHORT: Record<string, string> = {'Homo sapiens': 'Human', 'Saccharomyces cerevisiae': 'Yeast', 'Escherichia coli': 'E. coli'};
+const percent = (value: number | null) => value == null ? '–' : `${(100 * value).toFixed(2)} %`;
+
+function Benchmarks({rows}: {rows: Bench[] | null}) {
+  return <section className="work-card stats-card stats-wide"><h2>Benchmarks</h2>
+    <p className="muted small">Each released engine analyses three public human, yeast and E. coli mixes: 3 runs of each of two
+      mixes, with the same settings as the app. The FASTA has one shuffled entrapment protein for each protein, so the
+      entrapment FDP shows how well the reported 1 % FDR holds. The fold changes are log2 of mix A over mix B (expected value
+      in brackets).</p>
+    {!rows ? <p className="muted small">Loading…</p> : SETS.map(([set, title, pxd]) => {
+      const list = rows.filter(row => row.set === set);
+      return <div key={set} className="stats-bench">
+        <h3>{title} <a href={`https://www.ebi.ac.uk/pride/archive/projects/${pxd}`}>{pxd}</a></h3>
+        {list.length ? <table className="stats-table"><thead><tr><th>Engine</th><th>Precursors per run</th><th>Protein groups per run</th>
+          <th>Precursor FDP at 1 %</th><th>Fold change (expected)</th><th>Time</th><th>Memory</th></tr></thead>
+          <tbody>{list.map(row => <tr key={row.engine + row.date}><td>{row.engine} <span className="muted">{row.date}</span></td>
+            <td>{number(row.precursors_per_run)}</td><td>{number(row.protein_groups_per_run)}</td><td>{percent(row.fdp_precursors_paired)}</td>
+            <td>{Object.entries(row.quant).map(([name, q]) => <div key={name}>{SHORT[name] ?? name} {q.median?.toFixed(2) ?? '–'} ({q.expected.toFixed(2)})</div>)}</td>
+            <td>{row.wall_seconds == null ? '–' : minutes(row.wall_seconds)}</td><td>{row.peak_memory_gb == null ? '–' : `${row.peak_memory_gb} GB`}</td></tr>)}</tbody></table>
+          : <p className="muted small">No results yet.</p>}
+      </div>;
+    })}
+  </section>;
+}
 
 type Group = {key: string; analyses: number; installs: number};
 type Results = {analyses: number; installs: number; precursors_per_run: number | null; proteins: number | null; seconds_per_run: number | null};
@@ -45,20 +81,24 @@ function ResultsTable({title, note, rows}: {title: string; note: string; rows: (
 
 function StatsPage() {
   const [summary, setSummary] = useState<Summary | null>(null);
+  const [bench, setBench] = useState<Bench[] | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
-    // ?summary=URL reads the totals from another Worker, for example `wrangler dev`.
-    const url = new URLSearchParams(location.search).get('summary') || SUMMARY_URL;
+    // ?summary=URL and ?benchmarks=URL read from other places, for example `wrangler dev` or a local file.
+    const query = new URLSearchParams(location.search);
+    const url = query.get('summary') || SUMMARY_URL;
     fetch(url).then(response => response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`)))
       .then(setSummary, (e: Error) => setError(e.message));
+    fetch(query.get('benchmarks') || BENCHMARKS_URL).then(response => response.ok ? response.json() : [])
+      .then(rows => setBench(Array.isArray(rows) ? rows : []), () => setBench([]));
   }, []);
   return <main className="content stats-page">
     <div className="page-head"><div>
       <p className="eyebrow">OPENDIA</p><h1>Usage and benchmarks</h1>
-      <p>How OpenDIA is used, from the anonymous usage statistics that the app sends after each analysis. <a href="https://github.com/singjc/opendia-gui/blob/main/docs/TELEMETRY.md">What is sent</a> · <a href="./">Open the web app</a></p>
+      <p>How well each OpenDIA release does on public benchmark data, and how OpenDIA is used, from the anonymous usage statistics that the app sends after each analysis. <a href="https://github.com/singjc/opendia-gui/blob/main/docs/TELEMETRY.md">What is sent</a> · <a href="https://github.com/singjc/opendia-gui/tree/main/benchmarks">How the benchmark works</a> · <a href="./">Open the web app</a></p>
     </div></div>
-    <section className="work-card stats-card stats-wide"><h2>Benchmarks</h2>
-      <p className="muted small">Results of each engine version on fixed public datasets will show here.</p></section>
+    <Benchmarks rows={bench}/>
+    <h2 className="stats-heading">Usage</h2>
     {error && <p className="alert error" role="alert">Could not load the totals ({error}).</p>}
     {!summary && !error && <p className="muted small">Loading…</p>}
     {summary && <>

@@ -1,0 +1,42 @@
+# Benchmarks
+
+Each released OpenDIA engine analyses three public human / yeast / E. coli mixes. The results go into
+`results.json`, and the [Usage and benchmarks](https://singjc.github.io/opendia-gui/stats.html) page shows them.
+
+| Set | Data | Mix A | Mix B | Expected log2(A/B) |
+|---|---|---|---|---|
+| `diapasef` | [PXD028735](https://www.ebi.ac.uk/pride/archive/projects/PXD028735), timsTOF Pro diaPASEF | `Condition_A_Sample_Alpha_01-03` | `Condition_B_Sample_Alpha_01-03` | human 0, yeast 1, E. coli -2 |
+| `exploris` | [PXD046444](https://www.ebi.ac.uk/pride/archive/projects/PXD046444), Orbitrap Exploris 480 DIA, 500 ng | `E45H50Y5_30SPD_DIA_1-3` | `E5H50Y45_30SPD_DIA_1-3` | human 0, yeast -3.17, E. coli 3.17 |
+| `astral` | [PXD046444](https://www.ebi.ac.uk/pride/archive/projects/PXD046444), Orbitrap Astral, 2 Th DIA, 200 ng | `200ng_30min_E45H50Y5_01-03` | `200ng_30min_E5H50Y45_01-03` | human 0, yeast -3.17, E. coli 3.17 |
+
+## How it works
+
+- **Search.** OpenDIA searches the 6 runs of a set together, with the engine defaults (the settings of the app),
+  16 threads and a FASTA. The Astral set sets `-fasta_library:instrument ThermoTOF`, as a user would in the app.
+- **Entrapment.** The FASTA has the 30,901 human, yeast and E. coli proteins plus one shuffled entrapment protein
+  for each (`<accession>_p_target`, built with [FDRBench](https://github.com/Noble-Lab/FDRBench), 1:1, trypsin
+  without the P rule). OpenDIA does not know which proteins are entrapments. Only `evaluate.py` reads the labels.
+- **Scores** (`evaluate.py`, at run q-value 0.01, for each run, then the mean or the sum of the runs):
+  - `precursors_per_run`: target precursors that are not entrapments.
+  - `protein_groups_per_run`: run-specific protein groups that are not entrapments.
+  - `fdp_precursors_paired`: the paired entrapment estimate of the false discovery proportion (Wen et al. 2025,
+    eq. 4), with the counts summed over the runs. `paired.py` builds the target-to-entrapment peptide map and
+    checks that each pair has the same composition. A value near 0.01 means that the reported 1 % FDR holds.
+  - `fdp_precursors_combined` and `fdp_protein_groups_combined`: 2 x entrapments / accepted.
+  - `quant`: for the protein groups of one species with a value in at least 2 runs of each mix, the median of
+    log2(mean of mix A / mean of mix B), with the number of protein groups. Compare it with `expected`.
+  - `wall_seconds` and `peak_memory_gb`: GNU time for the whole set.
+- **Where.** The data are on Codon in `/nfs/research/juan/singj/opendia/ci-benchmark` (a README there lists the
+  files). The release needs glibc 2.38, so the engine runs in an Ubuntu 24.04 container (`sif/ubuntu-24.04.sif`).
+
+## Run it
+
+On Codon, as the owner of the benchmark folder:
+
+```sh
+become pst_prd bash benchmarks/submit.sh 0.1.0-alpha.2
+```
+
+`submit.sh` downloads the engine release, copies the scripts to the benchmark folder and submits `run.sbatch` once
+for each set. Each job writes `results/<version>/<set>.json`. Add the three records to `results.json` (without
+`per_run`) and push.

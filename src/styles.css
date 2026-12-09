@@ -778,3 +778,5 @@ button.qc-bar-row:hover,button.qc-bar-row.selected{background:#eaf4fc;border-rad
 .stats-table th,.stats-table td{text-align:right;padding:7px 9px;border-bottom:1px solid #edf1f5}
 .stats-table th:first-child,.stats-table td:first-child{text-align:left}
 @media(max-width:680px){.stats-totals{grid-template-columns:1fr}.stats-table{font-size:10.5px}}
+.stats-bench{margin-top:18px}.stats-bench h3{font-size:13px;margin:0 0 6px}.stats-bench td div{white-space:nowrap}
+.stats-heading{font-size:18px;margin:30px 0 0}

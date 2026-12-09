@@ -133,5 +133,95 @@
   "median_cv_B": 0.0674,
   "wall_seconds": 5956,
   "peak_memory_gb": 59.2
+ },
+ {
+  "set": "exploris",
+  "engine": "0.1.0-alpha.3",
+  "openms": "867bb4a556",
+  "date": "2026-12-09",
+  "runs": 6,
+  "precursors_per_run": 39637,
+  "protein_groups_per_run": 4486,
+  "fdp_precursors_paired": 0.0102,
+  "fdp_precursors_combined": 0.0107,
+  "fdp_protein_groups_combined": 0.0173,
+  "quant": {
+   "Homo sapiens": {
+    "expected": 0.0,
+    "median": 0.695,
+    "q1": 0.416,
+    "q3": 0.934,
+    "low": -0.346,
+    "high": 1.71,
+    "protein_groups": 3636
+   },
+   "Saccharomyces cerevisiae": {
+    "expected": -3.17,
+    "median": -3.091,
+    "q1": -3.607,
+    "q3": -2.735,
+    "low": -4.916,
+    "high": -1.433,
+    "protein_groups": 234
+   },
+   "Escherichia coli": {
+    "expected": 3.17,
+    "median": 4.392,
+    "q1": 4.055,
+    "q3": 4.988,
+    "low": 2.957,
+    "high": 6.303,
+    "protein_groups": 168
+   }
+  },
+  "median_cv_A": 0.1229,
+  "median_cv_B": 0.1938,
+  "wall_seconds": 5362,
+  "peak_memory_gb": 65.7
+ },
+ {
+  "set": "astral",
+  "engine": "0.1.0-alpha.3",
+  "openms": "867bb4a556",
+  "date": "2026-12-09",
+  "runs": 6,
+  "precursors_per_run": 186514,
+  "protein_groups_per_run": 11448,
+  "fdp_precursors_paired": 0.0069,
+  "fdp_precursors_combined": 0.0077,
+  "fdp_protein_groups_combined": 0.0183,
+  "quant": {
+   "Homo sapiens": {
+    "expected": 0.0,
+    "median": 0.179,
+    "q1": 0.073,
+    "q3": 0.379,
+    "low": -0.383,
+    "high": 0.837,
+    "protein_groups": 6862
+   },
+   "Saccharomyces cerevisiae": {
+    "expected": -3.17,
+    "median": -3.348,
+    "q1": -3.957,
+    "q3": -2.978,
+    "low": -5.424,
+    "high": -1.595,
+    "protein_groups": 2693
+   },
+   "Escherichia coli": {
+    "expected": 3.17,
+    "median": 3.817,
+    "q1": 3.431,
+    "q3": 4.425,
+    "low": 1.998,
+    "high": 5.845,
+    "protein_groups": 406
+   }
+  },
+  "median_cv_A": 0.0656,
+  "median_cv_B": 0.0621,
+  "wall_seconds": 7819,
+  "peak_memory_gb": 60.2
  }
 ]

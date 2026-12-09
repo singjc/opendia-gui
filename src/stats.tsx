@@ -7,7 +7,7 @@ const SUMMARY_URL = 'https://opendia-telemetry.opendia.workers.dev/summary';
 const BENCHMARKS_URL = 'https://raw.githubusercontent.com/singjc/opendia-gui/main/benchmarks/results.json';
 
 type Bench = {
-  set: string; engine: string; date: string; runs: number; precursors_per_run: number; protein_groups_per_run: number;
+  set: string; engine: string; openms?: string | null; date: string; runs: number; precursors_per_run: number; protein_groups_per_run: number;
   fdp_precursors_paired: number | null; fdp_protein_groups_combined: number | null; wall_seconds?: number; peak_memory_gb?: number;
   quant: Record<string, {expected: number; median: number | null; protein_groups: number}>;
 };
@@ -31,7 +31,9 @@ function Benchmarks({rows}: {rows: Bench[] | null}) {
         <h3>{title} <a href={`https://www.ebi.ac.uk/pride/archive/projects/${pxd}`}>{pxd}</a></h3>
         {list.length ? <table className="stats-table"><thead><tr><th>Engine</th><th>Precursors per run</th><th>Protein groups per run</th>
           <th>Precursor FDP at 1 %</th><th>Fold change (expected)</th><th>Time</th><th>Memory</th></tr></thead>
-          <tbody>{list.map(row => <tr key={row.engine + row.date}><td>{row.engine} <span className="muted">{row.date}</span></td>
+          <tbody>{list.map((row, i) => <tr key={row.engine + row.date}><td>{row.engine} <span className="muted">{row.date}</span>
+            {row.openms && <div className="small"><a href={`https://github.com/OpenMS/OpenMS/commit/${row.openms}`}>OpenMS {row.openms.slice(0, 7)}</a>
+              {list[i - 1]?.openms && list[i - 1].openms !== row.openms && <> · <a href={`https://github.com/OpenMS/OpenMS/compare/${list[i - 1].openms}...${row.openms}`}>changes</a></>}</div>}</td>
             <td>{number(row.precursors_per_run)}</td><td>{number(row.protein_groups_per_run)}</td><td>{percent(row.fdp_precursors_paired)}</td>
             <td>{Object.entries(row.quant).map(([name, q]) => <div key={name}>{SHORT[name] ?? name} {q.median?.toFixed(2) ?? '–'} ({q.expected.toFixed(2)})</div>)}</td>
             <td>{row.wall_seconds == null ? '–' : minutes(row.wall_seconds)}</td><td>{row.peak_memory_gb == null ? '–' : `${row.peak_memory_gb} GB`}</td></tr>)}</tbody></table>

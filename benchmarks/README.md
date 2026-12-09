@@ -17,6 +17,9 @@ Each released OpenDIA engine analyses three public human / yeast / E. coli mixes
   for each (`<accession>_p_target`, built with [FDRBench](https://github.com/Noble-Lab/FDRBench), 1:1, trypsin
   without the P rule). OpenDIA does not know which proteins are entrapments. Only `evaluate.py` reads the labels.
 - **Scores** (`evaluate.py`, at run q-value 0.01, for each run, then the mean or the sum of the runs):
+  - `engine` and `openms`: the release version and the first 10 characters of the OpenMS commit that it was built
+    from (`openmsRef` in `engine.json` of the release). The page links each commit to the OpenMS changes since the
+    engine of the previous row.
   - `precursors_per_run`: target precursors that are not entrapments.
   - `protein_groups_per_run`: run-specific protein groups that are not entrapments.
   - `fdp_precursors_paired`: the paired entrapment estimate of the false discovery proportion (Wen et al. 2025,

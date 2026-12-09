@@ -104,8 +104,12 @@ def main(set_name, out_dir, fasta, version, record_path):
         quant[name] = {"expected": round(exp, 3), "median": None if median is None else round(median, 3),
                        "protein_groups": len(values)}
 
+    # The OpenMS commit of the engine, from engine.json in the release (out_dir is <root>/runs/<version>/<set>).
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(out_dir))))
+    engine_json = os.path.join(root, "engines", version, f"opendia-engine-{version}-linux-x64", "engine.json")
+    openms = json.load(open(engine_json)).get("openmsRef", "")[:10] if os.path.exists(engine_json) else None
     record = {
-        "set": set_name, "engine": version, "date": date.today().isoformat(), "runs": len(runs),
+        "set": set_name, "engine": version, "openms": openms, "date": date.today().isoformat(), "runs": len(runs),
         "precursors_per_run": round(n_t / len(runs)) if runs else 0,
         "protein_groups_per_run": round(sum(r["protein_groups"] for r in runs) / len(runs)) if runs else 0,
         "fdp_precursors_paired": round((n_e + one + 2 * two) / n, 4) if n else None,

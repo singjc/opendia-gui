@@ -29,11 +29,47 @@ export function clean(record) {
   return {row};
 }
 
-const reply = (status, body) => new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json'}});
+const reply = (status, body, headers = {}) => new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json', ...headers}});
+
+// The public totals show a group only when it has records from at least this many install IDs.
+// (Not exported: a Worker module may export only functions and handler objects.)
+const MIN_INSTALLS = 5;
+const GROUPS = {
+  month: 'substr(received, 1, 7)', app: 'app', engine: 'engine', os: 'os', mode: 'mode',
+  formats: 'formats', reference: 'reference', outcome: 'outcome', error: 'error',
+};
+const ENOUGH = `HAVING installs >= ${MIN_INSTALLS}`;
+
+/** Totals for the public statistics page. It never returns rows, install IDs or small groups. */
+export async function summary(db) {
+  const all = sql => db.prepare(sql).all().then(result => result.results);
+  const [totals] = await all(`SELECT COUNT(*) AS analyses, COUNT(DISTINCT install) AS installs, MIN(received) AS since FROM runs`);
+  const groups = {};
+  for (const [name, column] of Object.entries(GROUPS)) {
+    groups[name] = await all(`SELECT ${column} AS key, COUNT(*) AS analyses, COUNT(DISTINCT install) AS installs FROM runs
+      WHERE ${column} IS NOT NULL GROUP BY key ${ENOUGH} ORDER BY ${name === 'month' ? 'key' : 'analyses DESC'}`);
+  }
+  const results = `COUNT(*) AS analyses, COUNT(DISTINCT install) AS installs, ROUND(AVG(median_run_precursors)) AS precursors_per_run,
+    ROUND(AVG(proteins)) AS proteins, ROUND(AVG(1.0 * wall_seconds / runs)) AS seconds_per_run`;
+  const engines = await all(`SELECT engine AS key, ${results} FROM runs WHERE outcome = 'ok' AND engine IS NOT NULL
+    GROUP BY key ${ENOUGH} ORDER BY key`);
+  const datasets = await all(`SELECT pxd, engine, ${results} FROM runs WHERE outcome = 'ok' AND pxd IS NOT NULL
+    GROUP BY pxd, engine ${ENOUGH} ORDER BY pxd, engine`);
+  const enough = totals.installs >= MIN_INSTALLS;
+  return {updated: new Date().toISOString(), min_installs: MIN_INSTALLS, totals: enough ? totals : null, groups, engines, datasets};
+}
 
 export default {
-  async fetch(request, env) {
-    if (request.method !== 'POST') return reply(405, {error: 'Use POST.'});
+  async fetch(request, env, ctx) {
+    if (request.method === 'GET' && new URL(request.url).pathname === '/summary') {
+      const cache = globalThis.caches?.default;
+      const hit = await cache?.match(request);
+      if (hit) return hit;
+      const response = reply(200, await summary(env.DB), {'access-control-allow-origin': '*', 'cache-control': 'public, max-age=3600'});
+      if (cache) ctx.waitUntil(cache.put(request, response.clone()));
+      return response;
+    }
+    if (request.method !== 'POST') return reply(405, {error: 'Use POST, or GET /summary.'});
     const body = await request.text();
     if (body.length > 4096) return reply(413, {error: 'Too large.'});
     let record;

@@ -96,3 +96,29 @@ test('the Worker refuses extra fields and stores a clean row once', async () => 
   assert.equal((await post('{"path":1}')).status, 400);
   assert.equal((await worker.fetch(new Request('https://t.example/'), env)).status, 405);
 });
+
+test('the public summary hides groups with fewer than 5 install IDs', async () => {
+  const {DatabaseSync} = await import('node:sqlite');
+  const {readFileSync} = await import('node:fs');
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync('telemetry/schema.sql', 'utf8'));
+  const add = (install, extra = {}) => {
+    const row = {...buildRecord(facts()), id: crypto.randomUUID(), install, ...extra};
+    const keys = Object.keys(row);
+    db.prepare(`INSERT INTO runs (received, ${keys.join(', ')}) VALUES ('2026-12-09', ${keys.map(() => '?').join(', ')})`).run(...keys.map(key => row[key]));
+  };
+  const installs = Array.from({length: 5}, () => crypto.randomUUID());
+  for (const install of installs) add(install, {pxd: 'PXD017703'});
+  add(installs[0], {os: 'freebsd', pxd: 'PXD000001'});
+  const env = {DB: {prepare: sql => ({all: async () => ({results: db.prepare(sql).all()})})}};
+  const response = await worker.fetch(new Request('https://t.example/summary'), env, {waitUntil() {}});
+  assert.equal(response.headers.get('access-control-allow-origin'), '*');
+  const body = await response.json();
+  assert.equal(body.totals.analyses, 6);
+  assert.equal(body.totals.installs, 5);
+  assert.deepEqual(body.groups.month.map(group => group.key), ['2026-12']);
+  assert.ok(!body.groups.os.some(group => group.key === 'freebsd'));
+  assert.deepEqual(body.datasets.map(row => row.pxd), ['PXD017703']);
+  assert.equal(body.engines[0].precursors_per_run, 8000);
+  assert.doesNotMatch(JSON.stringify(body), new RegExp(installs[0]));
+});

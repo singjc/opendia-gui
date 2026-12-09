@@ -11,5 +11,7 @@ export default defineConfig(({mode}) => {
     server: { port: 1420, strictPort: true, host: '127.0.0.1' },
     clearScreen: false,
     define: { __APP_VERSION__: JSON.stringify(version) },
+    // stats.html is the public usage page, published next to the web app.
+    build: { rollupOptions: { input: { main: 'index.html', stats: 'stats.html' } } },
   };
 });

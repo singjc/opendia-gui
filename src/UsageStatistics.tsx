@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import {BarChart3, ChevronDown, X} from 'lucide-react';
-import {normalizePxd, validPxd, type TelemetryRecord, type TelemetrySettings} from './telemetry.ts';
+import {normalizePxd, STATS_PAGE_URL, validPxd, type TelemetryRecord, type TelemetrySettings} from './telemetry.ts';
 
 const WHAT = 'the number of identifications, run time, memory, settings such as the enzyme, and the type of computer';
 const NEVER = 'It never sends file names, folder paths, sequences or protein names.';
@@ -39,6 +39,7 @@ export function UsageStatistics({settings, onChange, disabledHere, record, sent,
         <small>{sent ? 'The record of the last analysis:' : 'An example from the current settings. The counts, run time and memory are added when the analysis ends.'}</small>
         <pre className="history-log">{JSON.stringify(record, null, 2)}</pre></details>
       <button type="button" className="text-button" onClick={() => onChange({...settings, installId: crypto.randomUUID()})}>Make a new install ID</button>
+      <a className="text-button" href={STATS_PAGE_URL} target="_blank" rel="noopener noreferrer">See the public totals</a>
       <small className="field-foot">The install ID is random. It shows that records come from the same computer, not whose computer it is.</small>
     </div>}
   </section>;

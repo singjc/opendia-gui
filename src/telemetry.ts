@@ -3,6 +3,8 @@ import {referenceFlag, type AnalysisConfig} from './command.ts';
 import {detectFormat} from './formats.ts';
 
 const KEY = 'opendia-telemetry-v1';
+/** The public page with the totals (stats.html). */
+export const STATS_PAGE_URL = 'https://singjc.github.io/opendia-gui/stats.html';
 export type TelemetrySettings = {enabled: boolean; noticeSeen: boolean; installId: string; pxd: string};
 export type TelemetryRecord = Record<string, string | number | null>;
 

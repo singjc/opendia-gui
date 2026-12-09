@@ -87,7 +87,8 @@ Each analysis writes one folder with:
   how OpenDIA analyses a diaPASEF run, with figures from real data, and how it differs from OpenSWATH.
 - [How the code is organised](docs/ARCHITECTURE.md): the frontend, the desktop and web hosts, the engine package.
 - [Usage statistics](docs/TELEMETRY.md): the anonymous record that the app sends after each analysis, and
-  how to turn it off.
+  how to turn it off. The [Usage and benchmarks](https://singjc.github.io/opendia-gui/stats.html) page shows
+  the totals.
 - [Development](docs/DEVELOPMENT.md): building, running and testing.
 - [Releasing](RELEASING.md) and the [changelog](CHANGELOG.md).
 

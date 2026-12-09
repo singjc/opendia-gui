@@ -53,6 +53,18 @@ names, host names, user names and log text. The service does not store the IP ad
 - The service is a Cloudflare Worker with a D1 (SQLite) database, in `telemetry/`. `telemetry/worker.js`
   accepts only the fields above, checks each value, and refuses a record with any other field.
 
+## Public totals
+
+The page [Usage and benchmarks](https://singjc.github.io/opendia-gui/stats.html) (`stats.html`,
+`src/stats.tsx`) shows totals: analyses for each month, versions, operating systems, file formats, failure
+reasons, and the mean results for each engine version and each PXD ID. It reads them from
+`GET /summary` on the Worker (`summary()` in `telemetry/worker.js`), which runs the totals in D1 and keeps
+them for one hour.
+
+`/summary` never returns rows or install IDs. It leaves out each group with records from fewer than 5 install
+IDs (`MIN_INSTALLS`), so a single lab cannot be seen. The page is published with the web app. Open
+`stats.html?summary=http://127.0.0.1:8787/summary` to read the totals from `wrangler dev`.
+
 ## Set up the service
 
 You need a free Cloudflare account. Run these commands from the repository root.

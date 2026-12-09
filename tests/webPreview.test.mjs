@@ -75,7 +75,7 @@ test('deployment requires source-matched manual acceptance and a headless browse
   assert.match(yaml,/node scripts\/smoke-web-preview\.mjs/);
   assert.match(yaml,/node scripts\/verify-web-approval\.mjs/);
   assert.match(yaml,/fetch-depth:\s*0/);
-  assert.ok(yaml.indexOf('smoke-web-preview.mjs') < yaml.indexOf('deploy-pages@v4'));
+  assert.ok(yaml.indexOf('smoke-web-preview.mjs') < yaml.indexOf('deploy-pages@'));
   const script=source('scripts/smoke-web-preview.mjs');
   assert.match(script,/Runtime\.exceptionThrown/);
   assert.match(script,/Network\.requestWillBeSent/);

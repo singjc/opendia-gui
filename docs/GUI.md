@@ -7,7 +7,7 @@ your computer, not by a website.
 
 | | Desktop app | Web version |
 |---|---|---|
-| Install | Download the installer from the [releases](https://github.com/singjc/opendia-gui/releases) | `npm run web:local` in a checkout of this repository |
+| Install | Download the installer from the [releases](https://github.com/singjc/opendia-gui/releases) | One terminal command (Linux, macOS), see below. Or `npm run web:local` in a checkout of this repository |
 | OpenDIA engine | Included | Uses the `OpenDIA` on your PATH, or **Install OpenDIA** downloads it |
 | Files | Native file dialogs | OpenDIA's own file dialog, with the files of the computer that runs OpenDIA |
 | On another computer | Needs a remote desktop | `opendia-worker` and an SSH tunnel ([guide](REMOTE.md)) |
@@ -15,7 +15,24 @@ your computer, not by a website.
 ### The web app on GitHub Pages
 
 <https://singjc.github.io/opendia-gui/> shows the same screens. Alone, it can only open result
-tables that you pick. To run analyses with it, start OpenDIA on your computer (`opendia-worker
+tables that you pick. Without OpenDIA on your computer, the Analysis page shows **Install OpenDIA
+on this computer**:
+
+- Linux (x86-64) and macOS (Apple silicon): copy the command and run it in a terminal:
+  `curl -fsSL https://singjc.github.io/opendia-gui/install.sh | sh`. The script
+  ([public/install.sh](../public/install.sh)) downloads `opendia-worker` from the latest release,
+  checks it against `SHA256SUMS.txt`, and puts it in `~/.local/bin` (set `OPENDIA_BIN_DIR` to
+  change this). Then it runs `opendia-worker install-engine` and `opendia-worker start --open`.
+  It does not need administrator rights. After **Copy**, the page looks for OpenDIA on ports
+  8765 to 8767 of this computer and tells you when it runs.
+- Windows: the page offers the desktop app installer. `opendia-worker` is not available for Windows.
+- The panel also links to the desktop app for your system.
+
+`opendia-worker start --open` (also `run` and `status`) opens the app with its key in the web
+browser of this computer, and shows a short local message instead of the SSH steps. In an SSH
+session, in a batch job, or without a display, it opens nothing.
+
+To run analyses with the web app, start OpenDIA on your computer (`opendia-worker
 start`, or `npm run web:local`) and open the web app link that it shows
 (`https://singjc.github.io/opendia-gui/#worker=8765&key=…`). The page then calls OpenDIA on
 `127.0.0.1` with this key. Files and results stay on your computer. Nothing goes to GitHub: the

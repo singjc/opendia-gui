@@ -53,6 +53,8 @@ export function findEngine(env = process.env, platform = process.platform) {
   const separator = platform === 'win32' ? ';' : ':';
   const dirs = (env.PATH || env.Path || '').split(separator).filter(Boolean);
   if (env.HOME) dirs.push(join(env.HOME, '.local', 'bin'));
+  // The engine's install.sh links OpenDIA into OPENDIA_BIN_DIR when it is set.
+  if (env.OPENDIA_BIN_DIR) dirs.push(env.OPENDIA_BIN_DIR);
   if (env.OPENDIA_HOME) dirs.push(env.OPENDIA_HOME);
   const names = platform === 'win32' ? ['OpenDIA.cmd', 'OpenDIA.exe'] : ['OpenDIA'];
   for (const dir of dirs) {

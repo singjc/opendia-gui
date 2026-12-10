@@ -20,7 +20,7 @@ async function scan(directory) {
     if (!entry.isFile()) continue;
     files++;
     if (extname(path)==='.map') throw new Error(`Unexpected source map: ${path}`);
-    if (!['.js','.css','.html','.json','.svg','.txt'].includes(extname(path))) continue;
+    if (!['.js','.css','.html','.json','.svg','.txt','.sh'].includes(extname(path))) continue;
     const contents = await readFile(path,'utf8');
     for (const pattern of suspicious) if (pattern.test(contents)) throw new Error(`Potential private data in ${path}: ${pattern}`);
     if (entry.name==='index.html') index=contents;
@@ -28,6 +28,8 @@ async function scan(directory) {
 }
 await scan(root);
 if (!index.includes('<div id="root"></div>')) throw new Error('Missing application mount point');
+// The install panel of the web version links to the install script next to the page (src/getOpenDIA.ts).
+if (!(await readFile(join(root, 'install.sh'), 'utf8')).startsWith('#!/bin/sh')) throw new Error('Missing install.sh');
 if (!files) throw new Error('Empty dist directory');
 // Make project-hosted Pages failures visible before publication: every generated
 // <script src> and <link href> must point at a bundled asset under the chosen base.

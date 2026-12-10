@@ -32,6 +32,7 @@ Options:
   --data-root DIR    Where the file browser opens (default: your home folder)
   --output-root DIR  Default results folder (default: ~/OpenDIA-results)
   --engine FILE      Use this OpenDIA engine (default: the installed one)
+  --open             Open OpenDIA in the web browser of this computer (start, run and status)
 `;
 
 /** Command and options from the command line. Throws a message for the user on a mistake. */
@@ -49,6 +50,7 @@ export function parseArgs(argv) {
   while (args.length) {
     const name = args.shift();
     if (name === '--help' || name === '-h') return {command: 'help', options};
+    if (name === '--open') { options.open = true; continue; }
     if (!names[name]) throw new Error(`Unknown option "${name}".`);
     const value = args.shift();
     if (value === undefined || value.startsWith('--')) throw new Error(`${name} needs a value.`);
@@ -97,6 +99,30 @@ export function connectInstructions({port, key, host, user, job = null, localPor
     'Analyses keep running when you close the browser or the terminal.',
     'Show this again: opendia-worker status    Stop OpenDIA: opendia-worker stop');
   return lines.join('\n');
+}
+
+/** The program that opens a file in the web browser, or null without a desktop (SSH session, cluster node). */
+export function browserCommand(platform = process.platform, env = process.env) {
+  if (env.SSH_CONNECTION || env.SSH_TTY || schedulerJob(env)) return null;
+  if (platform === 'darwin') return ['open'];
+  if (platform === 'win32') return ['cmd', '/c', 'start', '""'];
+  return env.DISPLAY || env.WAYLAND_DISPLAY ? ['xdg-open'] : null;
+}
+
+/**
+ * Opens the app with its key in the browser of this computer. Only for a desktop session (see browserCommand): the
+ * link is on the command line of the browser for a moment. A page file would hide it, but a browser installed as a
+ * snap (Ubuntu) cannot read files in ~/.opendia.
+ */
+export function openInBrowser(state, {env = process.env, platform = process.platform, run = spawn} = {}) {
+  const command = browserCommand(platform, env);
+  if (!command) return false;
+  try {
+    const child = run(command[0], [...command.slice(1), `http://127.0.0.1:${state.port}/?key=${state.key}`], {detached: true, stdio: 'ignore'});
+    child.on?.('error', () => {});
+    child.unref?.();
+    return true;
+  } catch { return false; }
 }
 
 export function stateHome(env = process.env) {
@@ -207,7 +233,7 @@ function tail(file, lines = 20) {
 }
 
 /** Runs one command. `out` and `err` print a line; returns the exit code. */
-export async function main(argv, {env = process.env, out = console.log, err = console.error} = {}) {
+export async function main(argv, {env = process.env, out = console.log, err = console.error, open = openInBrowser} = {}) {
   let parsed;
   try { parsed = parseArgs(argv); } catch (error) { err(`${error.message}\n\n${USAGE}`); return 2; }
   const {command, options} = parsed;
@@ -215,6 +241,18 @@ export async function main(argv, {env = process.env, out = console.log, err = co
   const home = stateHome(env), host = hostname(), user = currentUser(), job = schedulerJob(env);
   const appUrl = (await import('./engine-install.mjs')).hostedAppUrl(env);
   const instructions = state => connectInstructions({port: state.port, key: state.key, host: state.host, user, job, logFile: state.log, appUrl});
+  // With --open on a desktop, the user works on this computer: no SSH tunnel.
+  const local = options.open && browserCommand(process.platform, env) !== null;
+  const show = state => local
+    ? [`OpenDIA is running on this computer, port ${state.port}.${state.log ? ` Log: ${state.log}` : ''}`,
+      `Link: http://127.0.0.1:${state.port}/?key=${state.key}`,
+      'Analyses keep running when you close the browser or the terminal.',
+      'Show this again: opendia-worker status --open    Stop OpenDIA: opendia-worker stop'].join('\n')
+    : instructions(state);
+  const openApp = state => {
+    if (!options.open) return;
+    out(open(state, {env}) ? '\nOpenDIA opens in your web browser now.' : '\nOpen the link above in your web browser.');
+  };
 
   if (command === 'help') { out(USAGE); return 0; }
 
@@ -222,7 +260,7 @@ export async function main(argv, {env = process.env, out = console.log, err = co
     const states = listStates(home, host);
     if (!states.length) { out('OpenDIA is not running. Start it with: opendia-worker start'); return 1; }
     for (const state of states) {
-      if (state.here) out(`${instructions(state)}\n`);
+      if (state.here) { out(`${show(state)}\n`); openApp(state); }
       else out(`OpenDIA was started on ${state.host}, port ${state.port}. Log in to ${state.host} to check or stop it.\n`);
     }
     return 0;
@@ -263,7 +301,7 @@ export async function main(argv, {env = process.env, out = console.log, err = co
 
   // start and run
   const existing = listStates(home, host).filter(state => state.here && (options.port === undefined || state.port === options.port));
-  if (existing.length) { out(`${instructions(existing[0])}\n(OpenDIA was already running.)`); return 0; }
+  if (existing.length) { out(`${show(existing[0])}\n(OpenDIA was already running.)`); openApp(existing[0]); return 0; }
   let port = options.port;
   if (port !== undefined && !(await portIsFree(port))) { err(`Port ${port} is in use on this computer. Choose another one with --port, or leave out --port.`); return 1; }
   try { port ??= await freePort(); } catch (error) { err(error.message); return 1; }
@@ -280,9 +318,10 @@ export async function main(argv, {env = process.env, out = console.log, err = co
     } catch (error) { err(`OpenDIA could not start: ${error.message}`); return 1; }
     const state = {pid: process.pid, host, port, key, version: WORKER_VERSION, startedAt: Date.now(), log: env.OPENDIA_WORKER_LOG || ''};
     const file = writeState(home, state);
-    out(instructions(state));
+    out(show(state));
     const {findEngine} = await import('./engine-install.mjs');
     if (!options.engine && !findEngine(env)) out('\nThe OpenDIA engine is not installed yet. Install it with "opendia-worker install-engine", or with the button in the app.');
+    openApp(state);
     await new Promise(done => {
       for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, done);
     });
@@ -306,9 +345,10 @@ export async function main(argv, {env = process.env, out = console.log, err = co
   for (let i = 0; i < 600 && !exited; i += 1) {
     const state = listStates(home, host).find(s => s.here && s.port === port);
     if (state && await healthy(port)) {
-      out(instructions(state));
+      out(show(state));
       const {findEngine} = await import('./engine-install.mjs');
       if (!options.engine && !findEngine(env)) out('\nThe OpenDIA engine is not installed yet. Install it with "opendia-worker install-engine", or with the button in the app.');
+      openApp(state);
       return 0;
     }
     await sleep(100);

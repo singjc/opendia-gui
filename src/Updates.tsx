@@ -1,7 +1,7 @@
 /** Tells the user about a newer app, opendia-worker or engine (src/updates.ts). */
 import {useEffect, useState} from 'react';
 import {ArrowUpCircle, X} from 'lucide-react';
-import {cachedDaily, latestAppRelease, updateNotices, type AppRelease, type UpdateNotice, type UpdateSettings} from './updates.ts';
+import {APP_RELEASE_CACHE, cachedDaily, latestAppRelease, updateNotices, type AppRelease, type UpdateNotice, type UpdateSettings} from './updates.ts';
 import {connectWorker, engineInstallText, installLatestEngine, latestEngineRelease, type LatestEngine, type LocalWorkerStatus} from './webAnalysis.ts';
 
 export function useUpdateNotices({isDesktop, workerInfo, settings}: {isDesktop: boolean; workerInfo: LocalWorkerStatus | null; settings: UpdateSettings}): UpdateNotice[] {
@@ -15,7 +15,7 @@ export function useUpdateNotices({isDesktop, workerInfo, settings}: {isDesktop: 
   useEffect(() => {
     if (!wantApp) return;
     let live = true;
-    void cachedDaily('opendia-update-app-v1', () => latestAppRelease()).then(value => { if (live) setApp(value); });
+    void cachedDaily(APP_RELEASE_CACHE, () => latestAppRelease()).then(value => { if (live) setApp(value); });
     return () => { live = false; };
   }, [wantApp]);
   useEffect(() => {

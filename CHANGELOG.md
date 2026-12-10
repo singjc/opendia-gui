@@ -9,6 +9,13 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Added
 
+- Web version: without OpenDIA on the computer, the Analysis page shows **Install OpenDIA on this
+  computer**. On Linux and macOS it gives one terminal command (`curl -fsSL …/install.sh | sh`) that
+  installs `opendia-worker` and the engine, starts OpenDIA and opens it in the browser. It also
+  links to the desktop app for the system (the installer on Windows).
+- `opendia-worker start --open` (also `run` and `status`) opens the app in the browser of this
+  computer.
+
 ### Changed
 
 ### Fixed

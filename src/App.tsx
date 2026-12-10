@@ -29,6 +29,7 @@ import {connectWorker, startWorkerJob, pollWorkerJob, cancelWorkerJob, uploadWor
 import type {BrukerMember, PersistedWorkerJob, LocalWorkerStatus} from './webAnalysis.ts';
 import {EngineInstallPanel} from './EngineInstall.tsx';
 import {UpdateBanner, useUpdateNotices} from './Updates.tsx';
+import {GetOpenDIA} from './GetOpenDIA.tsx';
 import {loadUpdateSettings, saveUpdateSettings} from './updates.ts';
 import {FastaDownloadPanel} from './FastaDownload.tsx';
 import {resultText, type FastaResult} from './fastaDownload.ts';
@@ -753,10 +754,9 @@ export default function App() {
     <main className="main">
       <header className="topbar"><div className="breadcrumb">OpenDIA <span>/</span> <strong>{workspace==='Chromatograms'?'Raw data':workspace}</strong></div><div className="topbar-right"><span className={`dot ${running?'pulse':''}`}/>{running?'Analysis running':isDesktop||workerConnected?'Connected':'Not connected'}<button type="button" className="button secondary small-btn tour-launch" onClick={()=>{setTourTab(workspace);setTourMode('tab');}}><BookOpen size={15}/> Tour this tab</button><button type="button" data-tour="analysis-help" className="icon-button" title="All OpenDIA settings" aria-label="All OpenDIA settings" onClick={()=>setShowHelp(true)}><CircleHelp size={18}/></button></div></header>
       <UpdateBanner notices={updates} settings={updateSettings} onSettings={setUpdateSettings} workerInfo={workerConnected?workerInfo:null} onStatus={setWorkerInfo} busy={running}/>
-      {!isDesktop && workspace==='Analysis' && !workerConnected && <div className="web-preview-banner" role="status">{hostedWorker()
-        ? <><strong>Not connected</strong> to OpenDIA on this computer (port {hostedWorker()?.port}). <button type="button" className="text-button" onClick={()=>window.location.reload()}>Try again</button> </>
-        : <><strong>Not connected:</strong> start OpenDIA on this computer with <code>opendia-worker start</code> and open the link that it shows to run analyses. <a href="https://github.com/singjc/opendia-gui/releases" target="_blank" rel="noreferrer">Get OpenDIA</a> </>}
-        <button type="button" className="text-button" onClick={()=>setShowConnect(true)}>Use another computer</button></div>}
+      {!isDesktop && workspace==='Analysis' && !workerConnected && (hostedWorker()
+        ? <div className="web-preview-banner" role="status"><strong>Not connected</strong> to OpenDIA on this computer (port {hostedWorker()?.port}). <button type="button" className="text-button" onClick={()=>window.location.reload()}>Try again</button> <button type="button" className="text-button" onClick={()=>setShowConnect(true)}>Use another computer</button></div>
+        : <div className="get-opendia-wrap"><GetOpenDIA onOtherComputer={()=>setShowConnect(true)}/></div>)}
       {workspace==='Analysis'?<div className="content">
         <div className="page-head" data-tour="analysis-profile"><div><p className="eyebrow">ANALYSIS WORKSPACE</p><h1>New analysis</h1><p>Add your DIA runs and a protein database or spectral library, then press Run.</p></div><div className="profile-actions"><button type="button" className="button secondary small-btn" disabled={running} onClick={()=>void loadProfile()}><FolderOpen size={15}/> Load settings</button>
           <button type="button" className="button secondary small-btn" onClick={()=>void saveProfile()}><Save size={15}/> Save settings</button>

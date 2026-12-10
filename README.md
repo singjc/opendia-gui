@@ -46,7 +46,7 @@ a streaming search and scores with its own models. It no longer uses OpenSWATH c
 | | |
 |---|---|
 | **Desktop app** | Download the installer for your system from the [latest release](https://github.com/singjc/opendia-gui/releases/latest): `.AppImage` or `.deb` (Linux x64), `.dmg` (macOS, Apple silicon), `-setup.exe` (Windows x64). OpenDIA is included. |
-| **Web version** | `git clone`, `npm ci`, `npm run web:local`, then open http://127.0.0.1:8765/, or the [web app](https://singjc.github.io/opendia-gui/) link that it prints. If OpenDIA is not installed yet, **Install OpenDIA** on the Analysis page downloads it. |
+| **Web version** | Linux (x86-64) or macOS (Apple silicon): `curl -fsSL https://singjc.github.io/opendia-gui/install.sh \| sh` installs `opendia-worker` and the engine in your home folder, starts OpenDIA and opens it in your browser ([script](public/install.sh)). From source: `git clone`, `npm ci`, `npm run web:local`, then open http://127.0.0.1:8765/, or the [web app](https://singjc.github.io/opendia-gui/) link that it prints. If OpenDIA is not installed yet, **Install OpenDIA** on the Analysis page downloads it. |
 | **Workstation or cluster** | Download `opendia-worker-linux-x64` (or `-macos-arm64`) to that computer, then `opendia-worker install-engine` and `opendia-worker start`. Use it from the browser of your own computer through an SSH tunnel: see [Use OpenDIA on a workstation or cluster](docs/REMOTE.md). |
 | **Command line only** | Download `opendia-engine-<version>-<platform>` from a release, unpack it and run `install.sh` (Linux, macOS) or `install.ps1` (Windows). Then `OpenDIA --help`. |
 

@@ -16,7 +16,8 @@ test('the newest app release ignores engine releases, pre-releases and drafts', 
     {tag_name: 'engine-v0.3.0', html_url: 'e'}, {tag_name: 'v0.3.0-alpha.1', prerelease: true}, {tag_name: 'v0.4.0', draft: true},
     {tag_name: 'v0.1.0', html_url: 'u1'}, {tag_name: 'v0.2.0', html_url: 'u2'}, {tag_name: 'v0.1.0-alpha.3', prerelease: true},
   ];
-  assert.deepEqual(newestAppRelease(releases), {version: '0.2.0', url: 'u2'});
+  assert.deepEqual(newestAppRelease(releases), {version: '0.2.0', url: 'u2', assets: []});
+  assert.deepEqual(newestAppRelease([{tag_name: 'v0.2.0', html_url: 'u', assets: [{name: 'a.dmg', browser_download_url: 'd'}, {name: 'x'}]}]).assets, [{name: 'a.dmg', url: 'd'}]);
   assert.equal(newestAppRelease([]), null);
 });
 

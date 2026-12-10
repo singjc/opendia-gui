@@ -834,3 +834,13 @@ button.qc-bar-row:hover,button.qc-bar-row.selected{background:#eaf4fc;border-rad
 .update-close{border:0;background:transparent;color:#5d7a96;padding:2px}.update-banner>.text-button{align-self:flex-start;padding:0}
 .update-banner small{font-size:11px}.update-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#4ca7ff;margin-left:6px;vertical-align:middle}
 @media(max-width:680px){.update-banner{margin:10px 15px 0}}
+
+/* Install panel of the web version (src/GetOpenDIA.tsx). */
+.get-opendia-wrap{max-width:1250px;margin:0 auto;padding:24px 40px 0}
+.get-opendia h2{font-size:17px;margin:0 0 8px}.get-opendia p{font-size:13px;color:#4b5d72;line-height:1.6;margin:6px 0}
+.get-steps{font-size:13px;line-height:1.7;padding-left:20px;color:#2d3e52;margin:12px 0 4px}
+.get-command{display:flex;gap:8px;align-items:center;margin:8px 0 10px}
+.get-command pre{flex:1;min-width:0;margin:0;background:#142438;color:#d1e7ff;padding:11px 14px;border-radius:7px;font-size:12px;overflow-x:auto}
+.get-or{margin-top:14px!important}.get-or .button{margin-left:6px}
+.get-other{margin-top:14px;display:inline-flex;gap:6px;align-items:center;padding:0}
+@media(max-width:1140px){.get-opendia-wrap{padding:20px 24px 0}}@media(max-width:680px){.get-opendia-wrap{padding:15px 15px 0}.get-command{flex-direction:column;align-items:stretch}}

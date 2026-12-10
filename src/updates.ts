@@ -5,10 +5,12 @@
 export const RELEASES_API = 'https://api.github.com/repos/singjc/opendia-gui/releases?per_page=30';
 export const RELEASES_PAGE = 'https://github.com/singjc/opendia-gui/releases';
 const SETTINGS_KEY = 'opendia-update-settings-v1';
+/** localStorage key of the newest app release (with its files), shared by the update notice and the install panel. */
+export const APP_RELEASE_CACHE = 'opendia-update-app-v2';
 const DAY = 24 * 3600 * 1000;
 
 export type UpdateSettings = {enabled: boolean; dismissed: string[]};
-export type AppRelease = {version: string; url: string};
+export type AppRelease = {version: string; url: string; assets?: {name: string; url: string}[]};
 export type UpdateNotice = {id: string; kind: 'app' | 'worker' | 'engine'; version: string; installed: string; url: string};
 
 type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem'>;
@@ -45,7 +47,7 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-type GithubRelease = {tag_name?: string; html_url?: string; draft?: boolean; prerelease?: boolean};
+type GithubRelease = {tag_name?: string; html_url?: string; draft?: boolean; prerelease?: boolean; assets?: {name?: string; browser_download_url?: string}[]};
 
 /** The newest full app release (tag v<x.y.z>). Engine releases (engine-v…) and pre-releases do not count. */
 export function newestAppRelease(releases: GithubRelease[]): AppRelease | null {
@@ -53,7 +55,8 @@ export function newestAppRelease(releases: GithubRelease[]): AppRelease | null {
   for (const release of releases) {
     const m = /^v(\d+\.\d+\.\d+\S*)$/.exec(release.tag_name ?? '');
     if (!m || release.draft || release.prerelease) continue;
-    if (!best || compareVersions(m[1], best.version) > 0) best = {version: m[1], url: release.html_url || `${RELEASES_PAGE}/tag/${release.tag_name}`};
+    if (!best || compareVersions(m[1], best.version) > 0) best = {version: m[1], url: release.html_url || `${RELEASES_PAGE}/tag/${release.tag_name}`,
+      assets: (release.assets ?? []).flatMap(a => a.name && a.browser_download_url ? [{name: a.name, url: a.browser_download_url}] : [])};
   }
   return best;
 }

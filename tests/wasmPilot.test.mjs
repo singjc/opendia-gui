@@ -17,7 +17,7 @@ test('WASM scientific parity is still exercised against the exported C++ memory 
 test('Analysis has one input/configuration workflow, no CSV-only alternative', () => {
   const app = read('src/App.tsx');
   assert.doesNotMatch(app, /WasmExtractionPilot|Experimental WASM extraction needs no token|small spectrum CSV/);
-  assert.match(app, /Not connected:<\/strong> start OpenDIA on this computer/);
+  assert.match(app, /<GetOpenDIA onOtherComputer=/);
   assert.match(app, /className="content-columns"/);
   assert.doesNotMatch(app, /web-worker-card|Runs on this computer/);
   assert.match(app, /connectWorker\(\)/);

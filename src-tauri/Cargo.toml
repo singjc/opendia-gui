@@ -30,6 +30,10 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 # Read OSW and OSWPQ locally, without a Python/DuckDB runtime.
 rusqlite = { version = "0.32", features = ["bundled"] }
 parquet = "56"
+# Columnar reading of OpenDIA's QPX feature view (tens of millions of candidate rows).
+arrow-array = "56"
+arrow-cast = "56"
+arrow-schema = "56"
 # CPU and memory use for the sidebar.
 sysinfo = { version = "0.33", default-features = false, features = ["system"] }
 # Raw data tab: Bruker .d frames, mzML base64 arrays and fast byte search.

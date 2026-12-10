@@ -25,6 +25,12 @@ test('disk-backed full Results TSV index preserves feature IDs, summaries, filte
   for(const key of ['totalRows','sourceColumns','malformedRows','sequenceCount','peptideCount','proteinCount','qCount','intensityCount','thresholdCounts','runs','qBins','intensityBins'])
     assert.deepEqual(JSON.parse(JSON.stringify(indexed[key])),JSON.parse(JSON.stringify(original[key])),key);
   assert.deepEqual(indexed.rows,[],'source feature rows must not be copied into React');
+  // The overview stored at build time matches the one counted by SQL from the index (older indexes).
+  const {DatabaseSync}=await import('node:sqlite');
+  const {copyFileSync}=await import('node:fs');
+  const legacy=join(root,'legacy.sqlite');copyFileSync(path,legacy);
+  const db=new DatabaseSync(legacy);db.prepare("DELETE FROM meta WHERE key='summary'").run();db.close();
+  assert.deepEqual(JSON.parse(JSON.stringify(indexedResultsSummary(legacy))),indexed);
   const fid=indexed.columns.findIndex(c=>c.kind==='featureId');
   const all=indexedResultsPage(path,{offset:0,limit:2});
   assert.equal(all.count,4);assert.equal(all.rows.length,2);

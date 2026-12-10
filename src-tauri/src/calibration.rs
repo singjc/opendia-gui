@@ -22,6 +22,10 @@ const MAX_REPORTS: usize = 1000;
 const MAX_ROWS: i64 = 2_000_000;
 /// Anchors sent per run; more are thinned evenly (the counts stay exact).
 const MAX_ANCHORS: usize = 20_000;
+/// Anchors sent for all runs together: about 250 bytes each in JSON, so the response stays well under the
+/// 16 MiB limit of the web worker however many runs there are (each run keeps at least `MIN_RUN_ANCHORS`).
+const MAX_TOTAL_ANCHORS: usize = 40_000;
+const MIN_RUN_ANCHORS: usize = 300;
 const RT_BINS: usize = 60;
 const PPM_BINS: usize = 90;
 const IM_BINS: usize = 60;
@@ -142,8 +146,44 @@ pub fn discover_calibration(output_dir: String) -> Result<Vec<CalibrationReport>
         })
         .collect();
     reports.sort_by(|a, b| a.run.cmp(&b.run));
+    let per_run = (MAX_TOTAL_ANCHORS / reports.len().max(1)).clamp(MIN_RUN_ANCHORS, MAX_ANCHORS);
+    for ev in reports.iter_mut().filter_map(|r| r.evidence.as_mut()) {
+        thin_anchors(&mut ev.anchor, per_run);
+    }
     name_anchors(root, &mut reports);
     Ok(reports)
+}
+
+/// Keep at most `keep` anchors, evenly spread over the run. Outliers (not used for the map) are kept first,
+/// up to half of the budget, so the plots still show what was rejected.
+fn thin_anchors(a: &mut AnchorPoints, keep: usize) {
+    let n = a.precursor_id.len();
+    if n <= keep {
+        return;
+    }
+    let outliers: Vec<usize> = (0..n).filter(|&i| !a.used[i]).collect();
+    let outlier_step = outliers.len().div_ceil(keep / 2).max(1);
+    let mut chosen: Vec<usize> = outliers.iter().copied().step_by(outlier_step).collect();
+    let used: Vec<usize> = (0..n).filter(|&i| a.used[i]).collect();
+    let room = keep - chosen.len();
+    chosen.extend(used.iter().copied().step_by(used.len().div_ceil(room.max(1)).max(1)));
+    chosen.sort_unstable();
+    fn pick<T: Clone>(v: &mut Vec<T>, chosen: &[usize]) {
+        if !v.is_empty() {
+            *v = chosen.iter().map(|&i| v[i].clone()).collect();
+        }
+    }
+    pick(&mut a.precursor_id, &chosen);
+    pick(&mut a.sequence, &chosen);
+    pick(&mut a.charge, &chosen);
+    pick(&mut a.library_rt, &chosen);
+    pick(&mut a.run_rt, &chosen);
+    pick(&mut a.residual, &chosen);
+    pick(&mut a.library_im, &chosen);
+    pick(&mut a.run_im, &chosen);
+    pick(&mut a.q, &chosen);
+    pick(&mut a.correlation, &chosen);
+    pick(&mut a.used, &chosen);
 }
 
 fn read_json(path: &Path) -> Result<Value, String> {
@@ -392,7 +432,11 @@ fn name_anchors(root: &Path, reports: &mut [CalibrationReport]) {
         .filter_map(|r| r.evidence.as_ref())
         .flat_map(|e| e.anchor.precursor_id.iter().cloned())
         .collect();
-    let names = if wanted.is_empty() { HashMap::new() } else { precursor_names(&root.join("precursors.tsv"), &wanted) };
+    // The precursor matrix lists each reported precursor once and is small; precursors.tsv has a row for every
+    // run and candidate (gigabytes for large studies), so it is only read when there is no matrix.
+    let matrix = root.join("precursor_matrix.tsv");
+    let source = if matrix.is_file() { matrix } else { root.join("precursors.tsv") };
+    let names = if wanted.is_empty() { HashMap::new() } else { precursor_names(&source, &wanted) };
     for ev in reports.iter_mut().filter_map(|r| r.evidence.as_mut()) {
         let a = &mut ev.anchor;
         a.sequence = a.precursor_id.iter().map(|id| names.get(id).map(|(s, _)| s.clone())).collect();
@@ -426,6 +470,30 @@ fn precursor_names(path: &Path, wanted: &HashSet<String>) -> HashMap<String, (St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn anchors_are_thinned_to_the_budget_and_keep_outliers() {
+        let n = 10_000;
+        let mut a = AnchorPoints {
+            precursor_id: (0..n).map(|i| i.to_string()).collect(),
+            library_rt: (0..n).map(|i| i as f64).collect(),
+            run_rt: vec![0.0; n],
+            residual: vec![0.0; n],
+            library_im: vec![None; n],
+            run_im: vec![None; n],
+            q: vec![0.0; n],
+            correlation: vec![0.0; n],
+            used: (0..n).map(|i| i % 100 != 0).collect(),
+            ..Default::default()
+        };
+        thin_anchors(&mut a, 1000);
+        assert!(a.precursor_id.len() <= 1000 && a.precursor_id.len() > 900);
+        assert_eq!(a.used.iter().filter(|u| !**u).count(), 100, "all 100 outliers fit in half the budget");
+        assert_eq!(a.library_rt.len(), a.precursor_id.len());
+        assert!(a.sequence.is_empty(), "names are added after thinning");
+        assert!(a.library_rt.windows(2).all(|w| w[0] < w[1]), "run order is kept");
+        assert!(*a.library_rt.last().unwrap() > 9000.0, "spread over the whole run");
+    }
 
     #[test]
     fn reads_json_reports_and_flags_bad_ones() {
@@ -513,6 +581,12 @@ mod tests {
         let a = &reports[0].evidence.as_ref().unwrap().anchor;
         assert_eq!(a.sequence, vec![Some("PEPTIDEK".to_string()), None]);
         assert_eq!(a.charge, vec![Some(2), None]);
+        // The small precursor matrix is preferred over the per-run report.
+        fs::write(dir.path().join("precursor_matrix.tsv"), "precursor_id\tsequence\tunmodified_sequence\tcharge\trun_a\n8\tOTHERK\tOTHERK\t3\t1.0\n").unwrap();
+        name_anchors(dir.path(), &mut reports);
+        let a = &reports[0].evidence.as_ref().unwrap().anchor;
+        assert_eq!(a.sequence, vec![None, Some("OTHERK".to_string())]);
+        assert_eq!(a.charge, vec![None, Some(3)]);
     }
 
     #[test]

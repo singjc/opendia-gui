@@ -326,7 +326,7 @@ export default function ResultsExplorer({data,setData,fileName,setFileName,linke
       {scoreQc?<div className="score-overview-grid">
         <ScoreQCPlot qc={scoreQc} fdr={scoredFdr}/>
         {scoredFdr?<FdrCurve data={scoredFdr}/>:<section className="work-card fdr-qc-card" aria-live="polite"><h2>Identifications by FDR</h2><p className="muted small">{fdrBusy?'Loading…':fdrError?`Not available: ${fdrError}`:'Not available for this file.'}</p></section>}
-      </div>:<p className="results-scoring-note">No score file found. Score files are saved in the results folder (qpx/opendia.feature.parquet).</p>}
+      </div>:!scoreBusy&&!scoreError&&<p className="results-scoring-note">No score file found. Score files are saved in the results folder (qpx/opendia.feature.parquet).</p>}
     </div>
     :<div className="work-card web-preview-disabled" data-tour="results-score"><h2>Score plots and chromatograms are not available</h2><p>These views need OpenDIA's result reader, which was not found next to this copy of OpenDIA. The results tables below still work.</p></div>}
     {(scoreQc||data)&&<div className="feature-source-toolbar" data-tour="results-source">

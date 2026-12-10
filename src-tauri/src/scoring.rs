@@ -606,8 +606,11 @@ fn create_index(conn: &Connection) -> Result<(), String> {
 }
 
 fn insert_index(conn: &Connection, row: &ScoredFeature) -> Result<(), String> {
-    conn.execute(
-        "INSERT INTO scored VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20)",
+    // Cached: indexes insert millions of rows, and preparing the statement each time dominated the cost.
+    let mut insert = conn
+        .prepare_cached("INSERT INTO scored VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20)")
+        .map_err(|e| e.to_string())?;
+    insert.execute(
         rusqlite::params![
             row.feature_id,
             row.precursor_id,
@@ -974,106 +977,154 @@ fn index_oswpq(path: &Path, out: &Connection) -> Result<(), String> {
     Ok(())
 }
 
-/// A QPX string extension holding a number (`x_opendia_*` columns are nullable round-trip strings).
-fn text_number(cols: &[(&str, &Field)], name: &str) -> Option<f64> {
-    match column(cols, name)? {
-        Field::Str(s) => s.trim().parse::<f64>().ok().filter(|v| v.is_finite()),
-        other => field_number(other).filter(|v| v.is_finite()),
-    }
-}
-
 /// Index OpenDIA's QPX feature view. The run winner of each precursor (`x_opendia_winner`) is its rank-1
 /// candidate; its final score and run-level q-value come from OpenDIA, never recomputed here.
+///
+/// The view holds every candidate peak (about five per precursor and run), so large studies reach 100 million
+/// rows. It is read column by column, the winner column first: the other columns are decoded only for winners,
+/// and only winners count towards the row limit.
 fn index_qpx(path: &Path, out: &Connection) -> Result<(), String> {
-    let reader = SerializedFileReader::new(File::open(path).map_err(|e| e.to_string())?)
+    use arrow_array::{Array, BooleanArray, Float64Array, Int64Array, ListArray, StringArray, StructArray};
+    use arrow_schema::DataType;
+    use parquet::arrow::arrow_reader::{ArrowPredicateFn, ParquetRecordBatchReaderBuilder, RowFilter};
+    use parquet::arrow::ProjectionMask;
+
+    let builder = ParquetRecordBatchReaderBuilder::try_new(File::open(path).map_err(|e| e.to_string())?)
         .map_err(|e| format!("Cannot read Parquet: {e}"))?;
-    if reader.metadata().file_metadata().num_rows() > MAX_ROWS as i64 {
-        return Err("QPX feature view exceeds the 30 million row QC safety limit".into());
-    }
+    let schema = builder.schema().clone();
     let wanted = [
         "feature_id", "sequence", "peptidoform", "charge", "is_decoy", "run_file_name", "rt", "rt_start", "rt_stop",
         "ion_mobility", "ion_mobility_start", "ion_mobility_stop", "anchor_protein", "x_opendia_precursor_id",
         "x_opendia_score", "x_opendia_qvalue", "x_opendia_winner", "x_opendia_rt_apex", "x_opendia_rt_start", "x_opendia_rt_end",
         "x_opendia_area", "global_qvalue", "pg_accessions",
     ];
-    let schema = reader.metadata().file_metadata().schema();
-    let fields: Vec<_> = schema.get_fields().iter().filter(|f| wanted.contains(&f.name())).cloned().collect();
-    let projection = parquet::schema::types::Type::group_type_builder(schema.name())
-        .with_fields(fields)
+    let roots: Vec<usize> = (0..schema.fields().len()).filter(|&i| wanted.contains(&schema.field(i).name().as_str())).collect();
+    let winner_root = schema.index_of("x_opendia_winner").map_err(|_| "QPX feature view lacks x_opendia_winner")?;
+    let parquet_schema = builder.metadata().file_metadata().schema_descr_ptr();
+    let parquet_schema = parquet_schema.as_ref();
+    let is_winner = |column: &dyn Array| -> Result<BooleanArray, arrow_schema::ArrowError> {
+        let text = arrow_cast::cast(column, &DataType::Utf8)?;
+        let text = text.as_any().downcast_ref::<StringArray>().expect("cast to Utf8");
+        Ok(text.iter().map(|v| Some(v == Some("true"))).collect())
+    };
+    let filter = RowFilter::new(vec![Box::new(ArrowPredicateFn::new(
+        ProjectionMask::roots(parquet_schema, [winner_root]),
+        move |batch| is_winner(batch.column(0).as_ref()),
+    ))]);
+    let reader = builder
+        .with_projection(ProjectionMask::roots(parquet_schema, roots))
+        .with_row_filter(filter)
+        .with_batch_size(65_536)
         .build()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("Cannot read Parquet: {e}"))?;
+
+    let mut label = out.prepare_cached("INSERT OR REPLACE INTO precursor_labels VALUES (?1,?2,?3)").map_err(|e| e.to_string())?;
+    let mut protein_link = out.prepare_cached("INSERT OR IGNORE INTO precursor_proteins VALUES (?1,?2)").map_err(|e| e.to_string())?;
     let mut labelled = std::collections::HashSet::new();
     let mut count = 0usize;
-    for row in reader.get_row_iter(Some(projection)).map_err(|e| e.to_string())? {
-        let row = row.map_err(|e| e.to_string())?;
-        let cols: Vec<_> = row.get_column_iter().map(|(n, v)| (n.as_str(), v)).collect();
-        let winner = match column(&cols, "x_opendia_winner") {
-            Some(Field::Str(s)) => s == "true",
-            Some(Field::Bool(b)) => *b,
-            _ => false,
+    for batch in reader {
+        let batch = batch.map_err(|e| format!("Cannot read Parquet: {e}"))?;
+        let cast = |name: &str, to: &DataType| -> Option<std::sync::Arc<dyn Array>> {
+            let column = batch.column_by_name(name)?;
+            arrow_cast::cast(column, to).ok()
         };
-        if !winner {
-            continue;
-        }
-        let precursor_id = optional_field_text(&cols, "x_opendia_precursor_id")
-            .filter(|v| !v.is_empty())
-            .ok_or("QPX winner lacks x_opendia_precursor_id")?;
-        let feature_id = column(&cols, "feature_id").and_then(field_integer).ok_or("QPX row lacks feature_id")?;
-        let decoy = column(&cols, "is_decoy").and_then(field_integer).ok_or("QPX row lacks is_decoy")? != 0;
-        let run = optional_field_text(&cols, "run_file_name").filter(|v| !v.is_empty()).ok_or("QPX row lacks run_file_name")?;
-        let peptide = optional_field_text(&cols, "peptidoform").filter(|v| !v.is_empty());
-        // Shared peptides have no anchor protein: list every protein, as the reported table does.
-        let protein = optional_field_text(&cols, "anchor_protein").filter(|v| !v.is_empty()).or_else(|| {
-            let all = column(&cols, "pg_accessions").map(accession_labels).unwrap_or_default();
-            (!all.is_empty()).then(|| all.join(";"))
-        });
-        if labelled.insert(precursor_id.clone()) {
-            out.execute(
-                "INSERT OR REPLACE INTO precursor_labels VALUES (?1,?2,?3)",
-                rusqlite::params![precursor_id, optional_field_text(&cols, "sequence"), peptide],
-            )
-            .map_err(|e| e.to_string())?;
-            for accession in protein.iter().flat_map(|p| p.split(';')) {
-                out.execute("INSERT OR IGNORE INTO precursor_proteins VALUES (?1,?2)", rusqlite::params![precursor_id, accession])
-                    .map_err(|e| e.to_string())?;
+        let texts = |name: &str| cast(name, &DataType::Utf8);
+        let numbers = |name: &str| cast(name, &DataType::Float64);
+        let text_at = |a: &Option<std::sync::Arc<dyn Array>>, i: usize| -> Option<String> {
+            let a = a.as_ref()?.as_any().downcast_ref::<StringArray>()?;
+            a.is_valid(i).then(|| a.value(i).to_string())
+        };
+        let number_at = |a: &Option<std::sync::Arc<dyn Array>>, i: usize| -> Option<f64> {
+            let a = a.as_ref()?.as_any().downcast_ref::<Float64Array>()?;
+            a.is_valid(i).then(|| a.value(i)).filter(|v| v.is_finite())
+        };
+        let integer_at = |a: &Option<std::sync::Arc<dyn Array>>, i: usize| -> Option<i64> {
+            let a = a.as_ref()?.as_any().downcast_ref::<Int64Array>()?;
+            a.is_valid(i).then(|| a.value(i))
+        };
+        let (feature_id, charge) = (cast("feature_id", &DataType::Int64), cast("charge", &DataType::Int64));
+        let decoy = cast("is_decoy", &DataType::Boolean);
+        let decoy = decoy.as_ref().and_then(|a| a.as_any().downcast_ref::<BooleanArray>()).ok_or("QPX row lacks is_decoy")?;
+        let (run, precursor, sequence, peptide, anchor) =
+            (texts("run_file_name"), texts("x_opendia_precursor_id"), texts("sequence"), texts("peptidoform"), texts("anchor_protein"));
+        let (score, q, rt_apex, rt_start, rt_end, area) = (
+            numbers("x_opendia_score"), numbers("x_opendia_qvalue"), numbers("x_opendia_rt_apex"),
+            numbers("x_opendia_rt_start"), numbers("x_opendia_rt_end"), numbers("x_opendia_area"),
+        );
+        let (rt, rt_lo, rt_hi, im, im_lo, im_hi, global_q) = (
+            numbers("rt"), numbers("rt_start"), numbers("rt_stop"), numbers("ion_mobility"),
+            numbers("ion_mobility_start"), numbers("ion_mobility_stop"), numbers("global_qvalue"),
+        );
+        let accessions = batch.column_by_name("pg_accessions").and_then(|c| c.as_any().downcast_ref::<ListArray>().cloned());
+        for i in 0..batch.num_rows() {
+            let precursor_id = text_at(&precursor, i).filter(|v| !v.is_empty()).ok_or("QPX winner lacks x_opendia_precursor_id")?;
+            let feature_id = integer_at(&feature_id, i).ok_or("QPX row lacks feature_id")?;
+            if decoy.is_null(i) {
+                return Err("QPX row lacks is_decoy".into());
+            }
+            let run = text_at(&run, i).filter(|v| !v.is_empty()).ok_or("QPX row lacks run_file_name")?;
+            let peptide = text_at(&peptide, i).filter(|v| !v.is_empty());
+            let sequence = text_at(&sequence, i).filter(|v| !v.is_empty());
+            // Shared peptides have no anchor protein: list every protein, as the reported table does.
+            let protein = text_at(&anchor, i).filter(|v| !v.is_empty()).or_else(|| {
+                let list = accessions.as_ref().filter(|a| a.is_valid(i))?.value(i);
+                let names = match list.as_any().downcast_ref::<StructArray>() {
+                    Some(items) => items.column_by_name("accession").and_then(|c| arrow_cast::cast(c, &DataType::Utf8).ok()),
+                    None => arrow_cast::cast(&list, &DataType::Utf8).ok(),
+                }?;
+                let names = names.as_any().downcast_ref::<StringArray>()?;
+                let all: Vec<&str> = names.iter().flatten().flat_map(|v| v.split([';', ','])).map(str::trim).filter(|v| !v.is_empty()).collect();
+                (!all.is_empty()).then(|| all.join(";"))
+            });
+            if labelled.insert(precursor_id.clone()) {
+                label.execute(rusqlite::params![precursor_id, sequence, peptide]).map_err(|e| e.to_string())?;
+                for accession in protein.iter().flat_map(|p| p.split(';')) {
+                    protein_link.execute(rusqlite::params![precursor_id, accession]).map_err(|e| e.to_string())?;
+                }
+            }
+            let row = ScoredFeature {
+                feature_id: feature_id.to_string(),
+                precursor_id,
+                run_id: run.clone(),
+                run,
+                peptide,
+                charge: integer_at(&charge, i),
+                decoy: decoy.value(i),
+                rank: 1,
+                score: number_at(&score, i),
+                q_value: q_value(number_at(&q, i)),
+                rt: number_at(&rt_apex, i).or_else(|| number_at(&rt, i)),
+                rt_left: number_at(&rt_start, i).or_else(|| number_at(&rt_lo, i)),
+                rt_right: number_at(&rt_end, i).or_else(|| number_at(&rt_hi, i)),
+                im_apex: number_at(&im, i),
+                im_left: number_at(&im_lo, i),
+                im_right: number_at(&im_hi, i),
+                sequence,
+                protein,
+                intensity: number_at(&area, i),
+                global_q: q_value(number_at(&global_q, i)),
+            };
+            insert_index(out, &row)?;
+            count += 1;
+            if count > MAX_ROWS {
+                return Err("The QPX feature view has more than 30 million run winners, the limit of the score plots".into());
             }
         }
-        let row = ScoredFeature {
-            feature_id: feature_id.to_string(),
-            precursor_id,
-            run_id: run.clone(),
-            run,
-            peptide,
-            charge: column(&cols, "charge").and_then(field_integer),
-            decoy,
-            rank: 1,
-            score: text_number(&cols, "x_opendia_score"),
-            q_value: q_value(text_number(&cols, "x_opendia_qvalue")),
-            rt: text_number(&cols, "x_opendia_rt_apex").or_else(|| optional_field_num(&cols, "rt")),
-            rt_left: text_number(&cols, "x_opendia_rt_start").or_else(|| optional_field_num(&cols, "rt_start")),
-            rt_right: text_number(&cols, "x_opendia_rt_end").or_else(|| optional_field_num(&cols, "rt_stop")),
-            im_apex: optional_field_num(&cols, "ion_mobility"),
-            im_left: optional_field_num(&cols, "ion_mobility_start"),
-            im_right: optional_field_num(&cols, "ion_mobility_stop"),
-            sequence: optional_field_text(&cols, "sequence").filter(|v| !v.is_empty()),
-            protein,
-            intensity: text_number(&cols, "x_opendia_area"),
-            global_q: q_value(text_number(&cols, "global_qvalue")),
-        };
-        insert_index(out, &row)?;
-        count += 1;
     }
     if count == 0 {
         return Err("QPX feature view contains no run winners".into());
     }
-    // QPX has no protein for shared peptides; OpenDIA's precursor report next to it does.
-    if let Some(report) = path.parent().and_then(Path::parent).map(|dir| dir.join("precursors.tsv")) {
+    // QPX has no protein for shared peptides; OpenDIA's reports next to it do. The precursor matrix has one row per
+    // precursor; precursors.tsv has one per run and candidate (gigabytes), so it is only read without a matrix.
+    if let Some(dir) = path.parent().and_then(Path::parent) {
+        let matrix = dir.join("precursor_matrix.tsv");
+        let report = if matrix.is_file() { matrix } else { dir.join("precursors.tsv") };
         proteins_from_report(&report, out)?;
     }
     Ok(())
 }
 
-/// Add each precursor's proteins from OpenDIA's `precursors.tsv`, if present. Missing file is not an error.
+/// Add each precursor's proteins from an OpenDIA report (`precursor_matrix.tsv` or `precursors.tsv`), if present. Missing file is not an error.
 fn proteins_from_report(report: &Path, out: &Connection) -> Result<(), String> {
     use std::io::BufRead;
     let Ok(file) = File::open(report) else { return Ok(()) };
@@ -1124,6 +1175,8 @@ fn scored_index(path: &Path) -> Result<Connection, String> {
         .tempfile_in(std::env::temp_dir())
         .map_err(|e| e.to_string())?;
     let mut out = Connection::open(tmp.path()).map_err(|e| e.to_string())?;
+    // A private file that is discarded on failure: no journal or sync needed while building.
+    out.execute_batch("PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; PRAGMA cache_size=-262144;").map_err(|e| e.to_string())?;
     create_index(&out)?;
     let tx = out.transaction().map_err(|e| e.to_string())?;
     if is_qpx_name(&name_lower(path)) {
@@ -1954,6 +2007,67 @@ mod tests {
         assert_eq!(summary.score_cutoff_1pct, Some(10.0));
         assert!(summary.cutoff_explanation.contains("1 target(s)"));
         assert!(summary.cutoff_explanation.contains("20 higher-scoring target(s)"));
+    }
+    /// A QPX feature view as OpenDIA writes it: numbers as strings, the winner flag as text, accessions as a list of
+    /// structs. Only winners are indexed, and the protein of a shared peptide comes from its accession list.
+    #[test]
+    fn qpx_winners_are_indexed_from_columns() {
+        use arrow_array::builder::{Int32Builder, ListBuilder, StringBuilder, StructBuilder};
+        use arrow_array::{ArrayRef, BooleanArray, Float64Array, Int16Array, Int64Array, RecordBatch, StringArray};
+        use arrow_schema::{DataType, Field as ArrowField, Fields};
+        use std::sync::Arc;
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("qpx")).unwrap();
+        let path = dir.path().join("qpx/opendia.feature.parquet");
+        let n = 5_000;
+        let text = |f: &dyn Fn(usize) -> Option<String>| Arc::new(StringArray::from((0..n).map(f).collect::<Vec<_>>())) as ArrayRef;
+        let item = Fields::from(vec![ArrowField::new("accession", DataType::Utf8, false), ArrowField::new("start", DataType::Int32, true)]);
+        let mut accessions = ListBuilder::new(StructBuilder::new(item.clone(), vec![Box::new(StringBuilder::new()), Box::new(Int32Builder::new())]));
+        for _ in 0..n {
+            for name in ["P1", "P2"] {
+                let s = accessions.values();
+                s.field_builder::<StringBuilder>(0).unwrap().append_value(name);
+                s.field_builder::<Int32Builder>(1).unwrap().append_null();
+                s.append(true);
+            }
+            accessions.append(true);
+        }
+        // Every fifth candidate is its precursor's run winner; odd precursors are decoys; even ones have no anchor protein.
+        let columns: Vec<(&str, ArrayRef)> = vec![
+            ("feature_id", Arc::new(Int64Array::from((0..n as i64).map(|i| -i - 1).collect::<Vec<_>>()))),
+            ("sequence", text(&|i| Some(format!("PEP{}K", i / 5)))),
+            ("peptidoform", text(&|i| Some(format!("PEP{}K", i / 5)))),
+            ("charge", Arc::new(Int16Array::from(vec![2i16; n]))),
+            ("is_decoy", Arc::new(BooleanArray::from((0..n).map(|i| (i / 5) % 2 == 1).collect::<Vec<_>>()))),
+            ("run_file_name", text(&|_| Some("run_a".into()))),
+            ("rt", Arc::new(Float64Array::from(vec![1.0; n]))),
+            ("anchor_protein", text(&|i| ((i / 5) % 2 == 1).then(|| "P9".to_string()))),
+            ("x_opendia_precursor_id", text(&|i| Some((i / 5).to_string()))),
+            ("x_opendia_score", text(&|i| Some(format!("{}.5", i)))),
+            ("x_opendia_qvalue", text(&|i| Some(if i < 2_500 { "0.001" } else { "0.5" }.into()))),
+            ("x_opendia_winner", text(&|i| Some((i % 5 == 0).to_string()))),
+            ("x_opendia_rt_apex", text(&|_| None)),
+            ("pg_accessions", Arc::new(accessions.finish())),
+        ];
+        let batch = RecordBatch::try_from_iter(columns).unwrap();
+        let props = parquet::file::properties::WriterProperties::builder().set_max_row_group_size(512).build();
+        let mut writer = parquet::arrow::ArrowWriter::try_new(File::create(&path).unwrap(), batch.schema(), Some(props)).unwrap();
+        writer.write(&batch).unwrap();
+        writer.close().unwrap();
+
+        let conn = Connection::open_in_memory().unwrap();
+        create_index(&conn).unwrap();
+        index_qpx(&path, &conn).unwrap();
+        let count = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(count("SELECT COUNT(*) FROM scored"), 1_000, "one winner per precursor");
+        assert_eq!(count("SELECT COUNT(*) FROM scored WHERE decoy=1"), 500);
+        assert_eq!(count("SELECT COUNT(*) FROM scored WHERE q_value<=0.01"), 500);
+        let (feature, score, rt, protein): (String, f64, f64, String) = conn
+            .query_row("SELECT feature_id,score,rt,protein FROM scored WHERE precursor_id='2'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap();
+        assert_eq!((feature.as_str(), score, rt, protein.as_str()), ("-11", 10.5, 1.0, "P1;P2"), "rt falls back to the QPX rt column");
+        assert_eq!(count("SELECT COUNT(*) FROM precursor_proteins WHERE precursor_id='3'"), 1, "anchor protein wins");
+        assert_eq!(count("SELECT COUNT(*) FROM precursor_proteins WHERE precursor_id='2'"), 2);
     }
     /// Real OpenDIA QPX output; skipped unless OPENDIA_GUI_TEST_QPX names an opendia.feature.parquet.
     #[test]

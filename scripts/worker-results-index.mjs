@@ -31,7 +31,9 @@ async function build(file,dest,fp){
   const tmp=`${dest}.${randomUUID()}.tmp`;
   const db=new DatabaseSync(tmp);
   try{
-    db.exec('PRAGMA journal_mode=DELETE; PRAGMA synchronous=NORMAL; CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT NOT NULL); CREATE TABLE features(row_id INTEGER PRIMARY KEY,cells TEXT NOT NULL,run TEXT NOT NULL,q REAL,intensity REAL,qbin INTEGER,ibin INTEGER,target INTEGER,sequence TEXT,peptide TEXT,protein TEXT); CREATE INDEX run_idx ON features(run); CREATE INDEX q_idx ON features(q);');
+    // A private temporary file that is deleted on failure: no journal or fsync while loading (large analyses have
+    // tens of millions of rows, and a sync every few thousand rows made indexing take hours on spinning disks).
+    db.exec('PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; PRAGMA cache_size=-262144; CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT NOT NULL); CREATE TABLE features(row_id INTEGER PRIMARY KEY,cells TEXT NOT NULL,run TEXT NOT NULL,q REAL,intensity REAL,qbin INTEGER,ibin INTEGER,target INTEGER,sequence TEXT,peptide TEXT,protein TEXT);');
     const insert=db.prepare('INSERT INTO features(cells,run,q,intensity,qbin,ibin,target,sequence,peptide,protein) VALUES(?,?,?,?,?,?,?,?,?,?)');
     let headers,columns,indexes={},bad=0,rows=0;
     const lines=createInterface({input:createReadStream(file,{highWaterMark:256*1024}),crlfDelay:Infinity});
@@ -59,18 +61,27 @@ async function build(file,dest,fp){
         const ibin=positive===null?null:Math.max(0,Math.min(12,Math.floor(Math.log10(positive))+1));
         const decoy=lookup('decoy').trim().toLowerCase();
         const target=indexes.decoy===undefined||['0','false','target'].includes(decoy)?1:0;
-        insert.run(JSON.stringify(columns.map(c=>parts[c.sourceIndex])),lookup('run')||'Unspecified run',q,positive,qbin,ibin,target,lookup('sequence'),lookup('peptide'),lookup('protein'));
+        const run=lookup('run')||'Unspecified run',sequence=lookup('sequence'),peptide=lookup('peptide'),protein=lookup('protein');
+        insert.run(JSON.stringify(columns.map(c=>parts[c.sourceIndex])),run,q,positive,qbin,ibin,target,sequence,peptide,protein);
         rows++;
-        if(rows%2500===0){db.exec('COMMIT; BEGIN');await new Promise(resolve=>setImmediate(resolve));}
+        if(rows%2500===0)await new Promise(resolve=>setImmediate(resolve));
       }
     }finally{db.exec('COMMIT');lines.close();}
     if(!headers)throw new Error('Results TSV is empty.');
+    // Indexes are built once after loading, which is much faster than keeping them up to date row by row.
+    db.exec('CREATE INDEX run_idx ON features(run); CREATE INDEX q_idx ON features(q);');
     db.prepare('INSERT INTO meta(key,value) VALUES(?,?)').run('fingerprint',fp);
     db.prepare('INSERT INTO meta(key,value) VALUES(?,?)').run('columns',JSON.stringify(columns));
     db.prepare('INSERT INTO meta(key,value) VALUES(?,?)').run('sourceColumns',String(headers.length));
     db.prepare('INSERT INTO meta(key,value) VALUES(?,?)').run('malformedRows',String(bad));
     db.exec('PRAGMA optimize');
     db.close();
+    // The Results overview (distinct peptides and proteins, counts at 1% and 5%) scans every row: count it once
+    // now and keep it, rather than on every worker start (minutes for tens of millions of rows).
+    const overview=summarise(tmp);
+    const writable=new DatabaseSync(tmp);
+    writable.prepare('INSERT INTO meta(key,value) VALUES(?,?)').run('summary',JSON.stringify(overview));
+    writable.close();
     // Source may change while scanning. Never publish a partial/stale index.
     if(fingerprint(file)!==fp)throw new Error('Results TSV changed while indexing; retry once writing completes.');
     renameSync(tmp,dest);
@@ -103,7 +114,14 @@ export function indexedResultsSummary(path){
   const source=statSync(path,{bigint:true});
   const key=JSON.stringify([path,String(source.ino),String(source.mtimeNs),String(source.size)]);
   if(summaryCache.has(key))return summaryCache.get(key);
-  const summary=withDb(path,db=>{
+  const stored=withDb(path,db=>db.prepare('SELECT value FROM meta WHERE key=?').get('summary')?.value);
+  const summary=stored?JSON.parse(stored):summarise(path);
+  if(summaryCache.size>=8)summaryCache.clear();
+  summaryCache.set(key,summary);
+  return summary;
+}
+function summarise(path){
+  return withDb(path,db=>{
   const value=k=>db.prepare('SELECT value FROM meta WHERE key=?').get(k)?.value;
   const aggregate=sql=>db.prepare(sql).get();
   const total=aggregate('SELECT COUNT(*) AS n,COUNT(q) AS nq,COUNT(intensity) AS ni,COUNT(DISTINCT NULLIF(sequence,\'\')) AS seq,COUNT(DISTINCT NULLIF(peptide,\'\')) AS pep,COUNT(DISTINCT NULLIF(protein,\'\')) AS prot FROM features');
@@ -123,9 +141,6 @@ export function indexedResultsSummary(path){
     sequenceCount:kinds.has('sequence')?total.seq:null,peptideCount:kinds.has('peptide')?total.pep:null,proteinCount:kinds.has('protein')?total.prot:null,
     qCount:total.nq,intensityCount:total.ni,runs,qBins:bins('qbin',qLabels),intensityBins:bins('ibin',intensityLabels)};
   });
-  if(summaryCache.size>=8)summaryCache.clear();
-  summaryCache.set(key,summary);
-  return summary;
 }
 const escapeLike=s=>s.replace(/[\\%_]/g,m=>`\\${m}`);
 const pageCountCache=new Map(); // ponytail: bounded warm query counts; source inode/mtime separates rebuilt indexes.

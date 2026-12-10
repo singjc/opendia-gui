@@ -263,7 +263,7 @@ function AnchorTable({run}:{run:RunCalibration}) {
   const shown=q?rows.filter(r=>(r.sequence??'').toLowerCase().includes(q)||r.id.toLowerCase().includes(q)):rows;
   const named=rows.filter(r=>r.sequence).length;
   return <section className="work-card cal-anchor-card">
-    <div className="cal-anchor-head"><div><h3>Anchor peptides</h3><p>{fmt(rows.length)} anchors, furthest from the map first. {named<rows.length?`${fmt(rows.length-named)} were not reported as identifications, so only their ID is shown.`:''}</p></div>
+    <div className="cal-anchor-head"><div><h3>Anchor peptides</h3><p>{rows.length<run.evidence.anchors?`${fmt(rows.length)} of ${fmt(run.evidence.anchors)} anchors (an even sample across the run)`:`${fmt(rows.length)} anchors`}, furthest from the map first. {named<rows.length?`${fmt(rows.length-named)} were not reported as identifications, so only their ID is shown.`:''}</p></div>
       <label className="results-search"><Search size={15}/><input type="search" value={query} onChange={e=>{setQuery(e.target.value);setLimit(50);}} placeholder="Find a peptide…" aria-label="Find an anchor peptide"/></label></div>
     <div className="cal-table-wrap"><table className="results-table cal-table">
       <thead><tr><th>Peptide</th><th>Charge</th><th>Library RT</th><th>Run RT (s)</th><th>Distance from map (s)</th><th>q-value</th><th>Kept</th></tr></thead>

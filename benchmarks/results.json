@@ -365,5 +365,82 @@
     "tables": 98.3
    }
   }
+ },
+ {
+  "set": "diapasef",
+  "engine": "0.1.0-alpha.3",
+  "openms": "867bb4a556",
+  "date": "2026-12-10",
+  "runs": 6,
+  "precursors_per_run": 66593,
+  "protein_groups_per_run": 7877,
+  "fdp_precursors_paired": 0.0059,
+  "fdp_precursors_combined": 0.0063,
+  "fdp_protein_groups_combined": 0.0119,
+  "quant": {
+   "Homo sapiens": {
+    "expected": 0.0,
+    "median": -0.218,
+    "q1": -0.342,
+    "q3": -0.115,
+    "low": -0.681,
+    "high": 0.223,
+    "protein_groups": 5185
+   },
+   "Saccharomyces cerevisiae": {
+    "expected": 1.0,
+    "median": 0.927,
+    "q1": 0.764,
+    "q3": 1.215,
+    "low": 0.089,
+    "high": 1.889,
+    "protein_groups": 1954
+   },
+   "Escherichia coli": {
+    "expected": -2.0,
+    "median": -2.313,
+    "q1": -2.838,
+    "q3": -2.04,
+    "low": -3.944,
+    "high": -1.095,
+    "protein_groups": 323
+   }
+  },
+  "median_cv_A": 0.1098,
+  "median_cv_B": 0.1065,
+  "wall_seconds": 17201,
+  "peak_memory_gb": 229.4,
+  "cpu_hours": 58.02,
+  "threads": 16,
+  "cpu_efficiency": 0.759,
+  "stages": {
+   "library": {
+    "seconds": 7707.4,
+    "digest": 20.3,
+    "prediction": 390.6,
+    "survey": 1696.7,
+    "write": 5599.7
+   },
+   "first_pass": {
+    "seconds": 986.1,
+    "calibration": 221.0,
+    "search": 189.7,
+    "scoring": 277.8,
+    "other": 297.5
+   },
+   "cross_run": {
+    "seconds": 498.1,
+    "search": 227.5,
+    "scoring": 128.4,
+    "other": 142.2
+   },
+   "parallel_runs": 1,
+   "reports": {
+    "seconds": 375.9,
+    "quantify": 49.5,
+    "qpx": 220.2,
+    "tables": 106.2
+   }
+  }
  }
 ]

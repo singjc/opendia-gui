@@ -37,6 +37,7 @@ A cancelled analysis sends nothing.
 | `precursors`, `peptides`, `proteins` | `48000`, `39000`, `6500` | Identifications of the whole experiment, from the engine log |
 | `median_run_precursors` | `41000` | Median precursors per run |
 | `wall_seconds`, `peak_memory_mb` | `3400`, `41000` | Run time and peak memory, from the engine log |
+| `cpu_seconds` | `52000` | CPU time, from the engine log. The page divides it by `wall_seconds` × threads (or cores, when threads is automatic) to show the CPU efficiency. |
 | `outcome`, `error` | `failed`, `out_of_memory` | Result, and a category for a failure: `out_of_memory`, `crash`, `input_not_found`, `invalid_settings` or `other` |
 | `pxd` | `PXD017703` | Optional PRIDE / ProteomeXchange ID. Empty unless you type it. |
 
@@ -98,8 +99,10 @@ fails without a message, nothing is kept or sent again, and the exit code is sti
 ## Public totals
 
 The page [Usage and benchmarks](https://singjc.github.io/opendia-gui/stats.html) (`stats.html`,
-`src/stats.tsx`) shows totals: analyses for each month, versions, operating systems, file formats, failure
-reasons, and the mean results for each engine version and each PXD ID. It reads them from
+`src/stats.tsx`) shows totals: analyses and runs, computers, the mean time per run, CPU efficiency and peak
+memory, analyses for each month, versions, operating systems, file formats, failure
+reasons, and the mean results for each engine version and each PXD ID (runs per analysis, precursors per run,
+protein groups, time per run, CPU efficiency and peak memory). It reads them from
 `GET /summary` on the Worker (`summary()` in `telemetry/worker.js`), which runs the totals in D1 and keeps
 them for one hour.
 

@@ -767,7 +767,7 @@ button.qc-bar-row:hover,button.qc-bar-row.selected{background:#eaf4fc;border-rad
 /* Public usage page (stats.html). */
 .stats-page a{color:#2779bd}
 .stats-page h2{font-size:14px;margin:0 0 14px}
-.stats-totals{display:grid;grid-template-columns:repeat(3,1fr);gap:15px;margin:15px 0}
+.stats-totals{display:grid;grid-template-columns:repeat(4,1fr);gap:15px;margin:15px 0}
 .stats-totals strong{display:block;font-size:24px}.stats-totals span{font-size:11px;color:#7a8aa0}
 .stats-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:15px}
 .stats-wide{grid-column:1/-1}

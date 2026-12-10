@@ -28,9 +28,13 @@ test('the log gives counts, wall time and peak memory', () => {
   assert.deepEqual([stats.precursors, stats.peptides, stats.proteins], [9500, 6000, 1000]);
   assert.equal(stats.runs.size, 3);
   assert.equal(stats.wallSeconds, 4594);
+  assert.equal(stats.cpuSeconds, 32098);
   assert.equal(stats.peakMemoryMb, 6987);
   scanLog(stats, 'OpenDIA took 03:15 m (wall), 1.20 s (CPU)');
   assert.equal(stats.wallSeconds, 195);
+  assert.equal(stats.cpuSeconds, 1);
+  scanLog(stats, 'OpenDIA took 01:00:30 h (wall), 1d 11:35:39 h (CPU), 16:21 m (system); Peak Memory Usage: 66292 MB.');
+  assert.deepEqual([stats.wallSeconds, stats.cpuSeconds], [3630, 128139]);
 });
 
 test('the record has counts and categories, never names or paths', () => {
@@ -120,6 +124,10 @@ test('the public summary hides groups with fewer than 5 install IDs', async () =
   assert.ok(!body.groups.os.some(group => group.key === 'freebsd'));
   assert.deepEqual(body.datasets.map(row => [row.pxd, row.installs]), [['PXD000001', 1], ['PXD017703', 5]]);
   assert.equal(body.engines[0].precursors_per_run, 8000);
+  const record = buildRecord(facts());
+  const efficiency = Math.round(1000 * record.cpu_seconds / (record.wall_seconds * (record.threads ?? record.cores))) / 1000;
+  assert.deepEqual([body.totals.runs, body.totals.cpu_efficiency, body.totals.peak_memory_gb], [18, efficiency, 6.8]);
+  assert.deepEqual([body.engines[0].runs, body.engines[0].seconds_per_run, body.datasets[0].cpu_efficiency], [3, 1531, efficiency]);
   assert.doesNotMatch(JSON.stringify(body), new RegExp(installs[0]));
 });
 
@@ -154,8 +162,8 @@ test('the engine launcher sends one valid record for a command-line analysis, an
     assert.equal(bodies.length, 2);
     const record = JSON.parse(bodies[0]);
     assert.ok(clean(record).row, clean(record).error);
-    assert.deepEqual([record.mode, record.runs, record.formats, record.reference, record.threads, record.precursors, record.median_run_precursors, record.wall_seconds],
-      ['cli', 2, 'd,raw', 'fasta', 8, 9500, 8000, 4594]);
+    assert.deepEqual([record.mode, record.runs, record.formats, record.reference, record.threads, record.precursors, record.median_run_precursors, record.wall_seconds, record.cpu_seconds],
+      ['cli', 2, 'd,raw', 'fasta', 8, 9500, 8000, 4594, 32098]);
     assert.doesNotMatch(bodies[0], /\/data|a b\.d|x\.fasta/, 'no file names');
   } finally {
     server.close();

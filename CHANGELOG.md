@@ -9,6 +9,9 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Added
 
+- Usage statistics: the record has the CPU time of the analysis (`cpu_seconds`). The usage page shows the number
+  of runs, the mean time per run, CPU efficiency and peak memory, in total and for each engine version and PXD ID.
+
 ### Changed
 
 - Usage and benchmarks: the totals (analyses, computers) and the public datasets (PXD IDs) show at any number of

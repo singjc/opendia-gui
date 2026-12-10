@@ -103,8 +103,14 @@ searched=$(value 'Library: precursors=\([0-9]*\)')
 [ -n "$searched" ] && searched=$(awk -v n="$searched" 'BEGIN { if (n < 100) print n; else { p = 10 ^ (length(n) - 2); print int(n / p + 0.5) * p } }')
 median=$(sed -n 's/^Run .* precursors=\([0-9]*\) peptides=[0-9]* proteins=[0-9]*.*/\1/p' "$log" | sort -n |
   awk '{ v[NR] = $1 } END { if (NR) print (NR % 2 ? v[(NR + 1) / 2] : int((v[NR / 2] + v[NR / 2 + 1]) / 2 + 0.5)) }')
-wall=$(value 'took \([0-9:.]*\) [hms] (wall)' | awk -F: '{ s = 0; for (i = 1; i <= NF; i++) s = s * 60 + $i; printf "%d\n", s + 0.5 }')
+# "1d 02:16:34 h", "01:16:34 h", "03:15 m" or "12.34 s" in seconds: the unit names the largest part after the days.
+duration() {
+  sed -n "s/.*$1.*/\\1/p" "$log" | tail -n 1 | awk '{ d = 0; t = $1; if ($1 ~ /d$/) { d = $1 + 0; t = $2 }
+    n = split(t, p, ":"); s = 0; for (i = 1; i <= n; i++) s = s * 60 + p[i]; if (NF) printf "%d\n", d * 86400 + s + 0.5 }'
+}
+wall=$(duration 'took \([0-9d :.]*\) [hms] (wall)')
 [ -n "$wall" ] || wall=$elapsed
+cpu=$(duration '(wall), \([0-9d :.]*\) [hms] (CPU)')
 memory=$(value 'Peak Memory Usage: \([0-9]*\) MB')
 if [ "$status" = 0 ]; then
   outcome=ok; error=null
@@ -143,7 +149,7 @@ record=$(printf '{"schema":1,"id":"%s","install":%s,"app":"cli","engine":%s,"mod
   "$(text "$enzyme")" "$(number "$missed")" "$(number "$varmods")" "$(number "$maxvarmods")" "$(number "$threads")"
   printf '"precursors":%s,"peptides":%s,"proteins":%s,"median_run_precursors":%s,"wall_seconds":%s,' \
   "$(number "$precursors")" "$(number "$peptides")" "$(number "$proteins")" "$(number "$median")" "$(number "$wall")"
-  printf '"peak_memory_mb":%s,"outcome":"%s","error":%s,"pxd":%s}' "$(number "$memory")" "$outcome" "$error" "$pxd")
+  printf '"cpu_seconds":%s,"peak_memory_mb":%s,"outcome":"%s","error":%s,"pxd":%s}' "$(number "$cpu")" "$(number "$memory")" "$outcome" "$error" "$pxd")
 # In the background with a short timeout, so that it never holds up the shell. In a Slurm job, wait up to 5 s:
 # Slurm stops all processes of the job when the batch script ends, and that can stop curl before it sends.
 if [ -n "${SLURM_JOB_ID:-}" ]; then

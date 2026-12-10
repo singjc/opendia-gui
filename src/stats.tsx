@@ -308,9 +308,11 @@ function StageTimes({rows}: {rows: Bench[]}) {
 }
 
 type Group = {key: string; analyses: number; installs: number};
-type Results = {analyses: number; installs: number; precursors_per_run: number | null; proteins: number | null; seconds_per_run: number | null};
+type Results = {analyses: number; installs: number; runs: number | null; precursors_per_run: number | null; proteins: number | null;
+  seconds_per_run: number | null; cpu_efficiency: number | null; peak_memory_gb: number | null};
 type Summary = {
-  updated: string; min_installs: number; totals: {analyses: number; installs: number; since: string} | null;
+  updated: string; min_installs: number;
+  totals: {analyses: number; installs: number; runs: number | null; since: string; seconds_per_run: number | null; cpu_efficiency: number | null; peak_memory_gb: number | null} | null;
   groups: Record<string, Group[]>; engines: (Results & {key: string})[]; datasets: (Results & {pxd: string; engine: string})[];
 };
 
@@ -324,6 +326,9 @@ const NAMES: Record<string, string> = {ok: 'Completed', failed: 'Failed', fasta:
 const nice = (key: string) => key.split(',').map(part => NAMES[part] ?? part.replace(/_/g, ' ')).join(' + ');
 const number = (value: number | null) => value == null ? '–' : Math.round(value).toLocaleString('en');
 const minutes = (seconds: number | null) => seconds == null ? '–' : `${(seconds / 60).toFixed(1)} min`;
+const share = (value: number | null) => value == null ? '–' : `${Math.round(100 * value)} %`;
+const gb = (value: number | null) => value == null ? '–' : `${value.toFixed(1)} GB`;
+const mean = (value: number | null) => value == null ? '–' : value.toLocaleString('en', {maximumFractionDigits: 1});
 
 function Bars({title, groups}: {title: string; groups: Group[]}) {
   const max = Math.max(1, ...groups.map(group => group.analyses));
@@ -338,9 +343,11 @@ function Bars({title, groups}: {title: string; groups: Group[]}) {
 
 function ResultsTable({title, note, rows}: {title: string; note: string; rows: (Results & {label: React.ReactNode; id: string})[]}) {
   return <section className="work-card stats-card stats-wide"><h2>{title}</h2><p className="muted small">{note}</p>
-    {rows.length ? <table className="stats-table"><thead><tr><th/><th>Analyses</th><th>Computers</th><th>Precursors per run</th><th>Protein groups</th><th>Time per run</th></tr></thead>
-      <tbody>{rows.map(row => <tr key={row.id}><td>{row.label}</td><td>{number(row.analyses)}</td><td>{number(row.installs)}</td>
-        <td>{number(row.precursors_per_run)}</td><td>{number(row.proteins)}</td><td>{minutes(row.seconds_per_run)}</td></tr>)}</tbody></table>
+    {rows.length ? <table className="stats-table"><thead><tr><th/><th>Analyses</th><th>Computers</th><th title="Mean number of runs in an analysis">Runs</th>
+      <th>Precursors per run</th><th>Protein groups</th><th>Time per run</th><th title="CPU time over the wall time of the threads that OpenDIA used">CPU efficiency</th><th>Peak memory</th></tr></thead>
+      <tbody>{rows.map(row => <tr key={row.id}><td>{row.label}</td><td>{number(row.analyses)}</td><td>{number(row.installs)}</td><td>{mean(row.runs)}</td>
+        <td>{number(row.precursors_per_run)}</td><td>{number(row.proteins)}</td><td>{minutes(row.seconds_per_run)}</td>
+        <td>{share(row.cpu_efficiency)}</td><td>{gb(row.peak_memory_gb)}</td></tr>)}</tbody></table>
       : <p className="muted small">Not enough data yet.</p>}
   </section>;
 }
@@ -376,8 +383,12 @@ function StatsPage() {
     {summary && <>
       <section className="stats-totals">
         <div className="work-card"><strong>{summary.totals ? number(summary.totals.analyses) : '–'}</strong><span>Analyses</span></div>
+        <div className="work-card"><strong>{summary.totals ? number(summary.totals.runs) : '–'}</strong><span>Runs (files)</span></div>
         <div className="work-card"><strong>{summary.totals ? number(summary.totals.installs) : '–'}</strong><span>Computers</span></div>
         <div className="work-card"><strong>{summary.totals?.since ?? '–'}</strong><span>First record</span></div>
+        <div className="work-card"><strong>{minutes(summary.totals?.seconds_per_run ?? null)}</strong><span>Mean time per run</span></div>
+        <div className="work-card"><strong>{share(summary.totals?.cpu_efficiency ?? null)}</strong><span>Mean CPU efficiency</span></div>
+        <div className="work-card"><strong>{gb(summary.totals?.peak_memory_gb ?? null)}</strong><span>Mean peak memory</span></div>
       </section>
       <div className="stats-grid">
         {LABELS.map(([name, title]) => <Bars key={name} title={title} groups={summary.groups[name] ?? []}/>)}
@@ -387,7 +398,7 @@ function StatsPage() {
           rows={summary.datasets.map(row => ({...row, id: `${row.pxd} ${row.engine}`,
             label: <><a href={`https://www.ebi.ac.uk/pride/archive/projects/${row.pxd}`}>{row.pxd}</a> <span className="muted">engine {row.engine}</span></>})).reverse()}/>
       </div>
-      <p className="muted small">A group shows only when at least {summary.min_installs} computers sent records for it. Public datasets and the totals show at any count. Updated {new Date(summary.updated).toLocaleString('en')}.</p>
+      <p className="muted small">A group shows only when at least {summary.min_installs} computers sent records for it. Public datasets and the totals show at any count. Time, CPU efficiency and memory are means of the completed analyses. CPU efficiency is the CPU time over the wall time of the threads that OpenDIA used. Updated {new Date(summary.updated).toLocaleString('en')}.</p>
     </>}
     </>}
   </main>;

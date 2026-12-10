@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS runs (
   proteins INTEGER,
   median_run_precursors INTEGER,
   wall_seconds INTEGER,
+  cpu_seconds INTEGER,             -- added later: ALTER TABLE runs ADD COLUMN cpu_seconds INTEGER
   peak_memory_mb INTEGER,
   outcome TEXT NOT NULL,           -- ok or failed
   error TEXT,

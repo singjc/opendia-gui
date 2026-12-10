@@ -12,7 +12,7 @@ export const FIELDS = {
   os: text(16), arch: text(16), cores: int, ram_gb: int, formats: text(64), runs: int, reference: oneOf('fasta', 'library'),
   decoys: oneOf('library', 'predict'), searched_precursors: int, enzyme: text(32), missed_cleavages: int, variable_mods: int,
   max_variable_mods: int, threads: int, precursors: int, peptides: int, proteins: int, median_run_precursors: int,
-  wall_seconds: int, peak_memory_mb: int, outcome: oneOf('ok', 'failed'), error: text(32), pxd: text(9, /^PXD\d{6}$/),
+  wall_seconds: int, cpu_seconds: int, peak_memory_mb: int, outcome: oneOf('ok', 'failed'), error: text(32), pxd: text(9, /^PXD\d{6}$/),
 };
 const REQUIRED = ['schema', 'id', 'app', 'mode', 'runs', 'reference', 'outcome'];
 
@@ -44,14 +44,20 @@ const ENOUGH = `HAVING installs >= ${MIN_INSTALLS}`;
 /** Totals for the public statistics page. It never returns rows, install IDs or small groups. */
 export async function summary(db) {
   const all = sql => db.prepare(sql).all().then(result => result.results);
-  const [totals] = await all(`SELECT COUNT(*) AS analyses, COUNT(DISTINCT install) AS installs, MIN(received) AS since FROM runs`);
+  // CPU efficiency: CPU time over the wall time of the threads that OpenDIA used (all cores when threads is automatic).
+  const results = `COUNT(*) AS analyses, COUNT(DISTINCT install) AS installs, ROUND(AVG(runs), 1) AS runs,
+    ROUND(AVG(median_run_precursors)) AS precursors_per_run, ROUND(AVG(proteins)) AS proteins,
+    ROUND(AVG(1.0 * wall_seconds / runs)) AS seconds_per_run,
+    ROUND(AVG(1.0 * cpu_seconds / (wall_seconds * COALESCE(threads, cores))), 3) AS cpu_efficiency,
+    ROUND(AVG(peak_memory_mb) / 1024.0, 1) AS peak_memory_gb`;
+  const [counts] = await all(`SELECT COUNT(*) AS analyses, COUNT(DISTINCT install) AS installs, SUM(runs) AS runs, MIN(received) AS since FROM runs`);
+  const [done] = await all(`SELECT ${results} FROM runs WHERE outcome = 'ok'`);
+  const totals = {...counts, seconds_per_run: done.seconds_per_run, cpu_efficiency: done.cpu_efficiency, peak_memory_gb: done.peak_memory_gb};
   const groups = {};
   for (const [name, column] of Object.entries(GROUPS)) {
     groups[name] = await all(`SELECT ${column} AS key, COUNT(*) AS analyses, COUNT(DISTINCT install) AS installs FROM runs
       WHERE ${column} IS NOT NULL GROUP BY key ${ENOUGH} ORDER BY ${name === 'month' ? 'key' : 'analyses DESC'}`);
   }
-  const results = `COUNT(*) AS analyses, COUNT(DISTINCT install) AS installs, ROUND(AVG(median_run_precursors)) AS precursors_per_run,
-    ROUND(AVG(proteins)) AS proteins, ROUND(AVG(1.0 * wall_seconds / runs)) AS seconds_per_run`;
   const engines = await all(`SELECT engine AS key, ${results} FROM runs WHERE outcome = 'ok' AND engine IS NOT NULL
     GROUP BY key ${ENOUGH} ORDER BY key`);
   const datasets = await all(`SELECT pxd, engine, ${results} FROM runs WHERE outcome = 'ok' AND pxd IS NOT NULL

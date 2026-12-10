@@ -29,13 +29,17 @@ export const validPxd = (text: string) => /^(PXD\d{6})?$/.test(normalizePxd(text
 /** Numbers that OpenDIA writes to its log. Fed line by line while the analysis runs. */
 export type LogStats = {
   searched: number | null; precursors: number | null; peptides: number | null; proteins: number | null;
-  runs: Map<string, number>; wallSeconds: number | null; peakMemoryMb: number | null; tail: string[];
+  runs: Map<string, number>; wallSeconds: number | null; cpuSeconds: number | null; peakMemoryMb: number | null; tail: string[];
 };
 export const newLogStats = (): LogStats => ({searched: null, precursors: null, peptides: null, proteins: null,
-  runs: new Map(), wallSeconds: null, peakMemoryMb: null, tail: []});
+  runs: new Map(), wallSeconds: null, cpuSeconds: null, peakMemoryMb: null, tail: []});
 
-/** OpenMS writes "01:16:34 h", "03:15 m" or "12.34 s": the unit names the largest part. */
-const wallSeconds = (value: string) => Math.round(value.split(':').map(Number).reduce((total, part) => total * 60 + part, 0));
+/** OpenMS writes "1d 02:16:34 h", "01:16:34 h", "03:15 m" or "12.34 s": the unit names the largest part after the days. */
+const DURATION = String.raw`((?:\d+d )?[\d:.]+) [hms]`;
+const seconds = (value: string) => {
+  const [, days, rest] = /^(?:(\d+)d )?(.*)$/.exec(value)!;
+  return Math.round(Number(days ?? 0) * 86400 + rest.split(':').map(Number).reduce((total, part) => total * 60 + part, 0));
+};
 
 export function scanLog(stats: LogStats, text: string): void {
   for (const line of text.split(/\r?\n/)) {
@@ -48,8 +52,10 @@ export function scanLog(stats: LogStats, text: string): void {
     if (m) stats.runs.set(m[1], Number(m[2]));
     m = /\bOverall: precursors=(\d+) peptides=(\d+) proteins=(\d+)/.exec(line);
     if (m) [stats.precursors, stats.peptides, stats.proteins] = [Number(m[1]), Number(m[2]), Number(m[3])];
-    m = /\btook ([\d:.]+) [hms] \(wall\)/.exec(line);
-    if (m) stats.wallSeconds = wallSeconds(m[1]);
+    m = new RegExp(String.raw`\btook ${DURATION} \(wall\)`).exec(line);
+    if (m) stats.wallSeconds = seconds(m[1]);
+    m = new RegExp(String.raw`\(wall\), ${DURATION} \(CPU\)`).exec(line);
+    if (m) stats.cpuSeconds = seconds(m[1]);
     m = /Peak Memory Usage: (\d+) MB/.exec(line);
     if (m) stats.peakMemoryMb = Number(m[1]);
   }
@@ -110,6 +116,7 @@ export function buildRecord(f: RunFacts): TelemetryRecord {
     proteins: f.stats.proteins,
     median_run_precursors: median([...f.stats.runs.values()]),
     wall_seconds: f.stats.wallSeconds ?? (f.elapsedSeconds === null ? null : Math.round(f.elapsedSeconds)),
+    cpu_seconds: f.stats.cpuSeconds,
     peak_memory_mb: f.stats.peakMemoryMb,
     outcome: f.outcome,
     error: f.outcome === 'failed' ? errorCategory(f.stats.tail) : null,

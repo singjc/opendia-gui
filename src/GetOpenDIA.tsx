@@ -1,5 +1,5 @@
 /** Web version, not connected: install and start OpenDIA on this computer with one step (src/getOpenDIA.ts). */
-import {useEffect, useState} from 'react';
+import {useEffect, useState, type MouseEvent} from 'react';
 import {CheckCircle2, ClipboardCopy, Download, Server} from 'lucide-react';
 import {desktopDownload, detectOs, installCommand} from './getOpenDIA.ts';
 import {APP_RELEASE_CACHE, cachedDaily, latestAppRelease, RELEASES_PAGE, type AppRelease} from './updates.ts';
@@ -20,18 +20,17 @@ async function runningPort(): Promise<number | null> {
 
 export function GetOpenDIA({onOtherComputer}: {onOtherComputer: () => void}) {
   const os = detectOs();
-  const [release, setRelease] = useState<AppRelease | null>(null);
   const [copied, setCopied] = useState(false);
   const [watching, setWatching] = useState(false);
   const [port, setPort] = useState<number | null>(null);
   const command = installCommand(window.location.href);
-  const desktop = desktopDownload(release, os);
 
-  useEffect(() => {
-    let live = true;
-    void cachedDaily(APP_RELEASE_CACHE, () => latestAppRelease()).then(value => { if (live) setRelease(value); });
-    return () => { live = false; };
-  }, []);
+  // The page makes no request to other sites until the user asks: the newest release is looked up on click.
+  async function downloadDesktop(event: MouseEvent<HTMLAnchorElement>) {
+    event.preventDefault();
+    const release = await cachedDaily<AppRelease | null>(APP_RELEASE_CACHE, () => latestAppRelease()).catch(() => null);
+    window.location.assign(desktopDownload(release, os)?.url ?? `${RELEASES_PAGE}/latest`);
+  }
   // Look for OpenDIA on this computer only after the user starts the install: the first request to 127.0.0.1 can make
   // the browser ask for permission ("apps on your device"), which should not appear for people who only look around.
   useEffect(() => {
@@ -49,9 +48,8 @@ export function GetOpenDIA({onOtherComputer}: {onOtherComputer: () => void}) {
     setWatching(true);
   }
 
-  const desktopLink = desktop
-    ? <a className="button secondary small-btn" href={desktop.url}><Download size={15}/> Download the desktop app ({desktop.name})</a>
-    : <a className="button secondary small-btn" href={`${RELEASES_PAGE}/latest`} target="_blank" rel="noopener noreferrer"><Download size={15}/> Download the desktop app</a>;
+  const desktopLink = <a className="button secondary small-btn" href={`${RELEASES_PAGE}/latest`} onClick={event => void downloadDesktop(event)}>
+    <Download size={15}/> Download the desktop app{{windows: ' (Windows installer)', macos: ' (.dmg)', linux: ' (AppImage)', other: ''}[os]}</a>;
 
   return <section className="work-card get-opendia" aria-live="polite">
     <h2>Install OpenDIA on this computer</h2>

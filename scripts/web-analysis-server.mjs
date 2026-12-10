@@ -974,7 +974,7 @@ export async function createLocalWorker({appUrl=hostedAppUrl(),engine,dataRoot=h
           return json(res,202,{opened:Boolean(await openLink(`${appUrl}#worker=${host.split(':')[1]}&key=${sessionToken}`))});
         }
         if(!authorized(req,hosted))throw wrong('Worker session token is missing or incorrect.',401);
-        if(req.method==='GET'&&pathname==='/api/local/status')return json(res,200,{connected:true,mode:'localhost-only',engine:exe,engineInstalled:Boolean(exe),engineVersion:installedEngineVersion(exe),enginePlatform:enginePlatform(),engineInstall,dataRoot:data,outputRoot:outputs,cpuCount:availableParallelism(),hostname:hostname(),scienceAvailable,rawAvailable,protocolVersion:LOCAL_WORKER_PROTOCOL,workerVersion:WORKER_VERSION,updateCheck:!updateCheckOff()});
+        if(req.method==='GET'&&pathname==='/api/local/status')return json(res,200,{connected:true,mode:'localhost-only',engine:exe,engineInstalled:Boolean(exe),engineVersion:installedEngineVersion(exe),enginePlatform:enginePlatform(),engineInstall,dataRoot:data,outputRoot:outputs,cpuCount:availableParallelism(),hostname:hostname(),scienceAvailable,rawAvailable,crossRunIpfSettings:true,protocolVersion:LOCAL_WORKER_PROTOCOL,workerVersion:WORKER_VERSION,updateCheck:!updateCheckOff()});
         if(req.method==='GET'&&pathname==='/api/local/system')return json(res,200,systemUsage());
         if(req.method==='GET'&&pathname==='/api/local/telemetry')
           return json(res,200,{os:{darwin:'macos',win32:'windows'}[process.platform]??process.platform,arch:process.arch,disabled:telemetryOff()});

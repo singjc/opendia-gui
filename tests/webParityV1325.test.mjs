@@ -5,6 +5,17 @@ import {buildArgs,DEFAULT_CONFIG} from '../src/command.ts';
 import {helpDefaultArgument} from '../src/help.ts';
 
 const base={...DEFAULT_CONFIG,executable:'/bin/opendia',rawFiles:['/data/run.mzML'],reference:'/data/a.pqp',outputDir:'/jobs/run',threads:1};
+test('cross-run RT and peptidoform inference are independent and preserve engine defaults',()=>{
+ const flags=c=>buildArgs({...base,...c}).filter(a=>a.includes('cross_run_rt')||a.startsWith('-ipf:'));
+ assert.deepEqual(flags({}),[]);
+ assert.deepEqual(flags({crossRunRt:false,ipfPropagate:false,ipfMaxReportPep:-1}),['-calibration:no_cross_run_rt']);
+ assert.deepEqual(flags({ipfEnabled:true,ipfPropagate:false}),['-ipf:enable','-ipf:no_propagate']);
+ for(const value of [0,0.4,1]){
+   const args=buildArgs({...base,ipfEnabled:true,ipfMaxReportPep:value});
+   assert.equal(args[args.indexOf('-ipf:max_report_pep')+1],String(value));
+ }
+ for(const value of [-1,1.01])assert.throws(()=>buildArgs({...base,ipfEnabled:true,ipfMaxReportPep:value}),/Maximum peptidoform PEP/);
+});
 test('reporting q-value cuts are passed to the native CLI argument path',()=>{
  const args=buildArgs({...base,reportQ:0.05,peptideQ:1,proteinQ:1});
  for(const [key,value] of [['-report:q','0.05'],['-report:peptide_q','1'],['-report:protein_q','1']])assert.equal(args[args.indexOf(key)+1],value);

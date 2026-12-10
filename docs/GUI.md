@@ -127,6 +127,10 @@ The page where an analysis is set up and started.
    missed cleavages, peptide length), the modifications, the charge limits, and the instrument and
    collision energy used for prediction. A blank field means "use OpenDIA's default".
 
+   **Cross-run retention time.** With two or more runs, OpenDIA can search again for a precursor near its aligned retention time from another run. This is on by default. Turn it off to skip the extra search.
+
+   **Inference of peptidoforms (IPF).** Turn this on to localize modifications on identified peptides and write the `peptidoforms` and `peptidoform_matrix` tables. The default modification is `Phospho (STY)`. This does not add phosphorylation to the search library. You can use fragment-ion evidence from aligned runs (on by default) or only the evidence from each run. The maximum posterior error probability for rows in `peptidoforms` defaults to 0.4. A smaller value is more selective. This threshold is separate from the reporting FDR.
+
    **Modifications.** Buttons turn on the common ones: carbamidomethyl (C) fixed (on by default),
    oxidation (M) variable (on by default) and phospho (S, T, Y) variable. **Other modification**
    adds any UniMod residue modification by its OpenMS name, for example `Deamidated (N)`; the list

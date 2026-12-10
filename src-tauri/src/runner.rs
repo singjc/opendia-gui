@@ -37,6 +37,10 @@ pub struct AnalysisConfig {
     peakmaps_decoys: bool,
     features_out: bool,
     no_rt_refine: bool,
+    cross_run_rt: bool,
+    ipf_enabled: bool,
+    ipf_propagate: bool,
+    ipf_max_report_pep: Option<f64>,
     im_array_as_vssc: bool,
     enzyme: String,
     fixed_mods: Vec<String>,
@@ -78,6 +82,10 @@ impl Default for AnalysisConfig {
             peakmaps_decoys: false,
             features_out: false,
             no_rt_refine: false,
+            cross_run_rt: true,
+            ipf_enabled: false,
+            ipf_propagate: true,
+            ipf_max_report_pep: None,
             im_array_as_vssc: false,
             enzyme: DEFAULT_ENZYME.into(),
             fixed_mods: DEFAULT_FIXED_MODS.iter().map(|m| m.to_string()).collect(),
@@ -123,6 +131,7 @@ const RESERVED: &[&str] = &[
     "library:scoring_lib", "library:decoys", "report:q", "report:peptide_q", "report:protein_q",
     "report:inference_context", "report:output_format", "report:peakmaps_out", "report:peakmaps_q",
     "report:peakmaps_rt_padding", "report:peakmaps_decoys", "report:features_out", "calibration:no_rt_refine",
+    "calibration:no_cross_run_rt", "ipf:enable", "ipf:no_propagate", "ipf:max_report_pep",
     "calibration:im_array_as_vssc", "fasta_library:prefilter_pairs", "fasta_library:survey_runs",
     "fasta_library:missed_cleavages", "fasta_library:min_length", "fasta_library:max_length",
     "fasta_library:min_charge", "fasta_library:max_charge", "fasta_library:fragments",
@@ -137,7 +146,7 @@ fn is_fasta(path: &Path) -> bool {
 }
 
 /// (flag, value, min, max, integer)
-fn number_rules(c: &AnalysisConfig) -> [(&'static str, Option<f64>, f64, f64, bool); 16] {
+fn number_rules(c: &AnalysisConfig) -> [(&'static str, Option<f64>, f64, f64, bool); 17] {
     [
         ("report:q", c.report_q, 0.0, 1.0, false),
         ("report:peptide_q", c.peptide_q, 0.0, 1.0, false),
@@ -155,6 +164,7 @@ fn number_rules(c: &AnalysisConfig) -> [(&'static str, Option<f64>, f64, f64, bo
         ("fasta_library:max_charge", c.max_charge, 1.0, 10.0, true),
         ("fasta_library:fragments", c.fragments, 5.0, 99.0, true),
         ("fasta_library:nce", c.fasta_nce, 0.0, 100.0, false),
+        ("ipf:max_report_pep", c.ipf_enabled.then_some(c.ipf_max_report_pep).flatten(), 0.0, 1.0, false),
     ]
 }
 
@@ -540,6 +550,9 @@ fn build_args(
         ("report:peakmaps_decoys", config.peakmaps_out && config.peakmaps_decoys),
         ("report:features_out", config.features_out),
         ("calibration:no_rt_refine", config.no_rt_refine),
+        ("calibration:no_cross_run_rt", !config.cross_run_rt),
+        ("ipf:enable", config.ipf_enabled),
+        ("ipf:no_propagate", config.ipf_enabled && !config.ipf_propagate),
         ("calibration:im_array_as_vssc", config.im_array_as_vssc),
     ] {
         if on {
@@ -823,6 +836,57 @@ mod tests {
         assert!(args.iter().any(|a| a == "-report:peakmaps_out"));
         assert!(!args.iter().any(|a| a.starts_with("-fasta_library:")));
     }
+    #[test]
+    fn calibration_and_ipf_defaults_and_flags() {
+        let defaults = AnalysisConfig::default();
+        assert!(defaults.cross_run_rt);
+        assert!(!defaults.ipf_enabled);
+        assert!(defaults.ipf_propagate);
+        assert_eq!(defaults.ipf_max_report_pep, None);
+        assert!(split_advanced("-calibration:no_cross_run_rt -ipf:enable -ipf:no_propagate -ipf:max_report_pep 0.5").is_err());
+
+        let dir = tempfile::tempdir().unwrap();
+        let raw = dir.path().join("sample.mzML");
+        let reference = dir.path().join("library.pqp");
+        File::create(&raw).unwrap();
+        File::create(&reference).unwrap();
+        let config = AnalysisConfig {
+            executable: std::env::current_exe().unwrap().to_string_lossy().into_owned(),
+            raw_files: vec![raw.to_string_lossy().into_owned()],
+            reference: reference.to_string_lossy().into_owned(),
+            output_dir: dir.path().to_string_lossy().into_owned(),
+            cross_run_rt: false,
+            ipf_enabled: true,
+            ipf_propagate: false,
+            ipf_max_report_pep: Some(0.25),
+            ..AnalysisConfig::default()
+        };
+        let args = build_args(&config, &[raw], &reference, validate(&config, &registry().unwrap()).unwrap());
+        for flag in ["-calibration:no_cross_run_rt", "-ipf:enable", "-ipf:no_propagate"] {
+            assert!(args.iter().any(|arg| arg == flag), "missing {flag}");
+        }
+        assert!(args.windows(2).any(|p| p[0] == "-ipf:max_report_pep" && p[1] == "0.25"));
+    }
+
+    #[test]
+    fn disabled_ipf_suboptions_are_ignored_without_validation() {
+        let dir = tempfile::tempdir().unwrap();
+        let raw = dir.path().join("sample.mzML");
+        let reference = dir.path().join("library.pqp");
+        File::create(&raw).unwrap();
+        File::create(&reference).unwrap();
+        let config = AnalysisConfig {
+            executable: std::env::current_exe().unwrap().to_string_lossy().into_owned(),
+            raw_files: vec![raw.to_string_lossy().into_owned()],
+            reference: reference.to_string_lossy().into_owned(),
+            output_dir: dir.path().to_string_lossy().into_owned(),
+            ipf_max_report_pep: Some(2.0),
+            ..AnalysisConfig::default()
+        };
+        let args = build_args(&config, &[raw], &reference, validate(&config, &registry().unwrap()).unwrap());
+        assert!(!args.iter().any(|arg| arg.starts_with("-ipf:")));
+    }
+
     #[test]
     fn fasta_digestion_and_modifications() {
         let dir = tempfile::tempdir().unwrap();

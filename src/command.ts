@@ -29,6 +29,10 @@ export type AnalysisConfig = {
   featuresOut: boolean;
   // Calibration
   noRtRefine: boolean;
+  crossRunRt: boolean;
+  ipfEnabled: boolean;
+  ipfPropagate: boolean;
+  ipfMaxReportPep: number | null;
   imArrayAsVssc: boolean;
   // FASTA library
   /** OpenMS enzyme name (-fasta_library:enzyme). */
@@ -68,6 +72,7 @@ export const DEFAULT_CONFIG: AnalysisConfig = {
   // Peak maps feed the Results chromatogram/mobilogram/spectrum viewer; they cost one extra spectrum replay.
   peakmapsOut: true, peakmapsQ: null, peakmapsRtPadding: null, peakmapsDecoys: false, featuresOut: false,
   noRtRefine: false, imArrayAsVssc: false,
+  crossRunRt: true, ipfEnabled: false, ipfPropagate: true, ipfMaxReportPep: null,
   enzyme: 'Trypsin/P', fixedMods: ['Carbamidomethyl (C)'], variableMods: ['Oxidation (M)'], maxVariableMods: null,
   prefilterPairs: null, surveyRuns: null, missedCleavages: null, minLength: null, maxLength: null,
   minCharge: null, maxCharge: null, fragments: null, fastaInstrument: 'auto', fastaNce: null, libraryIm: 'auto',
@@ -95,6 +100,7 @@ export function referenceFlag(reference: string): '-fasta' | '-lib' {
 
 // Every option the GUI writes. Advanced arguments may add other options, never override these.
 const RESERVED = new Set(['in', 'lib', 'fasta', 'out_dir', 'ini', 'write_ini', 'help', 'helphelp', 'version', 'threads', 'debug',
+  'calibration:no_cross_run_rt', 'ipf:enable', 'ipf:no_propagate', 'ipf:max_report_pep',
   'library:scoring_lib', 'library:decoys', 'report:q', 'report:peptide_q', 'report:protein_q', 'report:inference_context',
   'report:output_format', 'report:peakmaps_out', 'report:peakmaps_q', 'report:peakmaps_rt_padding', 'report:peakmaps_decoys',
   'report:features_out', 'calibration:no_rt_refine', 'calibration:im_array_as_vssc', 'fasta_library:prefilter_pairs',
@@ -141,6 +147,7 @@ type NumberRule = [label: string, flag: string, value: number | null, min: numbe
 /** Allowed values of each number setting. The form checks them while you type; buildArgs refuses to run with others. */
 export const NUMBER_LIMITS = {
   reportQ: {label: 'Precursor q-value cut', flag: '-report:q', min: 0, max: 1, integer: false},
+  ipfMaxReportPep: {label: 'Maximum peptidoform PEP', flag: '-ipf:max_report_pep', min: 0, max: 1, integer: false},
   peptideQ: {label: 'Peptide q-value cut', flag: '-report:peptide_q', min: 0, max: 1, integer: false},
   proteinQ: {label: 'Protein q-value cut', flag: '-report:protein_q', min: 0, max: 1, integer: false},
   peakmapsQ: {label: 'Peak-map q-value cut', flag: '-report:peakmaps_q', min: 0, max: 1, integer: false},
@@ -173,7 +180,7 @@ export function numberError(field: NumberField, value: number | null, config?: P
 }
 
 function numberRules(c: AnalysisConfig): NumberRule[] {
-  return (Object.keys(NUMBER_LIMITS) as NumberField[]).filter(field => field !== 'threads').map(field => {
+  return (Object.keys(NUMBER_LIMITS) as NumberField[]).filter(field => field !== 'threads' && (field !== 'ipfMaxReportPep' || c.ipfEnabled)).map(field => {
     const {label, flag, min, max, integer} = NUMBER_LIMITS[field];
     return [label, flag, c[field], min, max, integer];
   });
@@ -220,6 +227,11 @@ export function buildArgs(config: AnalysisConfig): string[] {
   if (c.peakmapsOut && c.peakmapsDecoys) args.push('-report:peakmaps_decoys');
   if (c.featuresOut) args.push('-report:features_out');
   if (c.noRtRefine) args.push('-calibration:no_rt_refine');
+  if (!c.crossRunRt) args.push('-calibration:no_cross_run_rt');
+  if (c.ipfEnabled) {
+    args.push('-ipf:enable');
+    if (!c.ipfPropagate) args.push('-ipf:no_propagate');
+  }
   if (c.imArrayAsVssc) args.push('-calibration:im_array_as_vssc');
   for (const [, flag, value] of numberRules(c)) {
     if (value === null) continue;

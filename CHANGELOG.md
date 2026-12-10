@@ -9,6 +9,8 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Added
 
+- Scientific settings now include cross-run retention-time search and inference of peptidoforms, with controls for sharing fragment-ion evidence and reporting localized sites.
+
 - Desktop app: **Install and restart** in the update notice downloads the new version, checks its
   signature, installs it and restarts OpenDIA (Windows, macOS and the Linux AppImage; a `.deb` install keeps
   **Download**). Releases attach signed update files and `latest.json`.

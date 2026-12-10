@@ -264,6 +264,7 @@ export default function App() {
         if (config.extraArgs.length > 4096) throw new Error('Advanced arguments exceed the 4096-character worker limit.');
         if (advancedTokens.length > 128) throw new Error('Advanced arguments exceed the 128-token worker limit.');
         if (!workerConnected || !workerInfo) return {text:'Connect the local worker to preview the OpenDIA command.',error:''};
+        if (!workerInfo.crossRunIpfSettings && (!config.crossRunRt || config.ipfEnabled)) throw new Error('Update the worker to use the selected cross-run or peptidoform settings.');
         if (!config.rawFiles.length || !config.reference.trim()) return {text:'Select DIA data and a reference to preview the command.',error:''};
         const workerConfig = {...config, executable:workerInfo.engine||'OpenDIA', outputDir:`${config.outputDir.trim()?((/^(?:\/|[A-Za-z]:[\\/])/.test(config.outputDir)?config.outputDir:workerInfo.outputRoot+'/'+config.outputDir)):workerInfo.outputRoot}/<job-id>`};
         const args = buildArgs(workerConfig);
@@ -882,6 +883,16 @@ export default function App() {
                 <label className="checkrow"><input type="checkbox" checked={config.noRtRefine} onChange={e=>set('noRtRefine',e.target.checked)}/> Faster analysis: skip retention-time refinement (about half the time, fewer identifications)</label>
                 <label className="checkrow"><input type="checkbox" checked={config.imArrayAsVssc} onChange={e=>set('imArrayAsVssc',e.target.checked)}/> Treat unlabelled ion-mobility values in mzML files as 1/K0</label>
               </div>
+            </SettingsGroup>
+            <SettingsGroup title="Cross-run retention time" hint="With two or more runs, OpenDIA can use a confident identification in one run to narrow the search in another. This adds analysis time.">
+              <label className="checkrow"><input type="checkbox" checked={config.crossRunRt} onChange={e=>set('crossRunRt',e.target.checked)}/> Use retention times from other runs</label>
+            </SettingsGroup>
+            <SettingsGroup title="Inference of peptidoforms (IPF)" hint="Use fragment ions to identify which residue carries a modification. By default, OpenDIA localizes phosphorylation on S, T and Y.">
+              <label className="checkrow"><input type="checkbox" checked={config.ipfEnabled} onChange={e=>set('ipfEnabled',e.target.checked)}/> Infer modification sites and save peptidoform tables</label>
+              {config.ipfEnabled && <>
+                <label className="checkrow"><input type="checkbox" checked={config.ipfPropagate} onChange={e=>set('ipfPropagate',e.target.checked)}/> Use fragment-ion evidence from aligned runs</label>
+                <NumberSetting label="Maximum posterior error probability (PEP) to report" field="ipfMaxReportPep" config={config} set={set} placeholder="0.4"/>
+              </>}
             </SettingsGroup>
             <SettingsGroup title="False discovery rate (FDR)" hint="Cut-offs for the reported results.">
               <div className="two-col">

@@ -21,6 +21,11 @@ const execFileAsync=promisify(execFile);
 const LIMIT=65536;
 // Anonymous usage statistics (docs/TELEMETRY.md), stored by the Cloudflare Worker in telemetry/.
 const TELEMETRY_URL='https://opendia-telemetry.opendia.workers.dev/';
+// Update notices in the app (src/updates.ts): the version of a built opendia-worker (none from a source checkout),
+// and OPENDIA_NO_UPDATE_CHECK=1 to turn the check off for this computer.
+/* global __OPENDIA_VERSION__ */
+const WORKER_VERSION=typeof __OPENDIA_VERSION__==='string'?__OPENDIA_VERSION__:null;
+const updateCheckOff=()=>/^(1|true|yes)$/i.test((process.env.OPENDIA_NO_UPDATE_CHECK||'').trim());
 const telemetryOff=()=>/^(1|true|yes)$/i.test((process.env.DO_NOT_TRACK||'').trim())||/^(0|false|off|no)$/i.test((process.env.OPENDIA_TELEMETRY||'').trim());
 // Matrix TSV imports still use browser summary readers; Results TSVs are indexed from a stream on the worker.
 const MAX_MATRIX=1024*1024*1024;
@@ -959,7 +964,7 @@ export async function createLocalWorker({appUrl=hostedAppUrl(),engine,dataRoot=h
         if(req.headers.origin && !appOrigin(req.headers.origin))throw wrong('Unexpected Origin header.',403);
         if(pathname==='/api/local/health'&&req.method==='GET')return json(res,200,{service:'OpenDIA localhost worker',connected:false});
         if(!authorized(req,hosted))throw wrong('Worker session token is missing or incorrect.',401);
-        if(req.method==='GET'&&pathname==='/api/local/status')return json(res,200,{connected:true,mode:'localhost-only',engine:exe,engineInstalled:Boolean(exe),engineVersion:installedEngineVersion(exe),enginePlatform:enginePlatform(),engineInstall,dataRoot:data,outputRoot:outputs,cpuCount:availableParallelism(),hostname:hostname(),scienceAvailable,rawAvailable,protocolVersion:LOCAL_WORKER_PROTOCOL});
+        if(req.method==='GET'&&pathname==='/api/local/status')return json(res,200,{connected:true,mode:'localhost-only',engine:exe,engineInstalled:Boolean(exe),engineVersion:installedEngineVersion(exe),enginePlatform:enginePlatform(),engineInstall,dataRoot:data,outputRoot:outputs,cpuCount:availableParallelism(),hostname:hostname(),scienceAvailable,rawAvailable,protocolVersion:LOCAL_WORKER_PROTOCOL,workerVersion:WORKER_VERSION,updateCheck:!updateCheckOff()});
         if(req.method==='GET'&&pathname==='/api/local/system')return json(res,200,systemUsage());
         if(req.method==='GET'&&pathname==='/api/local/telemetry')
           return json(res,200,{os:{darwin:'macos',win32:'windows'}[process.platform]??process.platform,arch:process.arch,disabled:telemetryOff()});

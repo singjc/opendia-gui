@@ -827,3 +827,10 @@ button.qc-bar-row:hover,button.qc-bar-row.selected{background:#eaf4fc;border-rad
 .stats-tooltip i{width:10px;height:10px;border-radius:2px}
 .stats-tooltip b{font-weight:inherit;text-align:right}.stats-tooltip em{font-style:normal;text-align:right;color:#8a9aae}
 .stats-tooltip .total{border-top:1px solid #e6edf4;margin-top:4px;padding-top:5px;color:#172235;font-weight:650}
+
+/* Update notices (src/Updates.tsx). */
+.update-banner{margin:14px 36px 0;padding:10px 14px;border:1px solid #b6d1e7;background:#e9f4ff;border-radius:10px;color:#234764;font-size:12px;display:flex;flex-direction:column;gap:6px}
+.update-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.update-row>svg{flex:none;color:#2779bd}.update-row>span{flex:1;min-width:200px}
+.update-close{border:0;background:transparent;color:#5d7a96;padding:2px}.update-banner>.text-button{align-self:flex-start;padding:0}
+.update-banner small{font-size:11px}.update-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#4ca7ff;margin-left:6px;vertical-align:middle}
+@media(max-width:680px){.update-banner{margin:10px 15px 0}}

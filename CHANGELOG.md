@@ -9,6 +9,10 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Added
 
+- Update notices: a banner (and a dot next to the version in the sidebar) when a newer desktop app,
+  `opendia-worker` or engine is available. The web version can update the engine from the banner. The app asks
+  GitHub at most once a day. Turn it off in the banner, in the Usage statistics card, or with
+  `OPENDIA_NO_UPDATE_CHECK=1` on the worker's computer ([docs/GUI.md](docs/GUI.md#updates)).
 - Usage statistics: the record has the CPU time of the analysis (`cpu_seconds`). The usage page shows the number
   of runs, the mean time per run, CPU efficiency and peak memory, in total and for each engine version and PXD ID.
 

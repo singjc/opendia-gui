@@ -28,6 +28,8 @@ import type {ResultData} from './results.ts';
 import {connectWorker, startWorkerJob, pollWorkerJob, cancelWorkerJob, uploadWorkerFile, uploadWorkerDirectory, collectDroppedBrukerDirectory, browserRunBlocker, listWorkerHistory, forgetWorkerHistory, deleteWorkerHistoryFiles, readWorkerHistoryLog, suggestedThreads} from './webAnalysis.ts';
 import type {BrukerMember, PersistedWorkerJob, LocalWorkerStatus} from './webAnalysis.ts';
 import {EngineInstallPanel} from './EngineInstall.tsx';
+import {UpdateBanner, useUpdateNotices} from './Updates.tsx';
+import {loadUpdateSettings, saveUpdateSettings} from './updates.ts';
 import {FastaDownloadPanel} from './FastaDownload.tsx';
 import {resultText, type FastaResult} from './fastaDownload.ts';
 import { platformCapabilities } from './browserPreview.ts';
@@ -181,6 +183,7 @@ export default function App() {
   const jobOutputs = useRef(new Map<string,string>());
   // Usage statistics: the settings of the running analysis and the numbers from its log.
   const [telemetry,setTelemetry] = useState(()=>loadTelemetrySettings());
+  const [updateSettings,setUpdateSettings] = useState(()=>loadUpdateSettings());
   const [telemetryHost,setTelemetryHost] = useState<{os:string;arch:string;disabled:boolean}|null>(null);
   const [sentRecord,setSentRecord] = useState<TelemetryRecord|null>(null);
   const [showUsage,setShowUsage] = useState(false);
@@ -653,6 +656,8 @@ export default function App() {
   }
 
   useEffect(()=>saveTelemetrySettings(telemetry),[telemetry]);
+  useEffect(()=>saveUpdateSettings(updateSettings),[updateSettings]);
+  const updates = useUpdateNotices({isDesktop, workerInfo:workerConnected?workerInfo:null, settings:updateSettings});
   useEffect(()=>{
     if(!isDesktop&&!workerConnected){setTelemetryHost(null);return;}
     let active=true;
@@ -742,11 +747,12 @@ export default function App() {
       <SystemUsagePanel source={isDesktop?'desktop':workerConnected?'worker':null}/>
       <button type="button" className="sidebar-note tour-getting-started" onClick={()=>{setTourTab(workspace);setTourMode('all');}}><BookOpen size={18}/><div><strong>Guided tour</strong><span>A quick walk through each tab.</span></div></button>
       <button type="button" className="sidebar-connect" data-tour="connect" title="Open OpenDIA that runs on a workstation or cluster, through an SSH tunnel" onClick={()=>setShowConnect(true)}><Server size={14}/> Use another computer</button>
-      <div className="sidebar-bottom"><span title={workerConnected&&workerInfo?.hostname?`OpenDIA runs on ${workerInfo.hostname}`:undefined}><Chip>{isDesktop?'Desktop':workerConnected?(workerInfo?.hostname||'Local'):'Preview'}</Chip></span><small>v{__APP_VERSION__}</small></div>
+      <div className="sidebar-bottom"><span title={workerConnected&&workerInfo?.hostname?`OpenDIA runs on ${workerInfo.hostname}`:undefined}><Chip>{isDesktop?'Desktop':workerConnected?(workerInfo?.hostname||'Local'):'Preview'}</Chip></span><small>v{__APP_VERSION__}{updates.length>0&&<span className="update-dot" title="An update is available"/>}</small></div>
     </aside>
 
     <main className="main">
       <header className="topbar"><div className="breadcrumb">OpenDIA <span>/</span> <strong>{workspace==='Chromatograms'?'Raw data':workspace}</strong></div><div className="topbar-right"><span className={`dot ${running?'pulse':''}`}/>{running?'Analysis running':isDesktop||workerConnected?'Connected':'Not connected'}<button type="button" className="button secondary small-btn tour-launch" onClick={()=>{setTourTab(workspace);setTourMode('tab');}}><BookOpen size={15}/> Tour this tab</button><button type="button" data-tour="analysis-help" className="icon-button" title="All OpenDIA settings" aria-label="All OpenDIA settings" onClick={()=>setShowHelp(true)}><CircleHelp size={18}/></button></div></header>
+      <UpdateBanner notices={updates} settings={updateSettings} onSettings={setUpdateSettings} workerInfo={workerConnected?workerInfo:null} onStatus={setWorkerInfo} busy={running}/>
       {!isDesktop && workspace==='Analysis' && !workerConnected && <div className="web-preview-banner" role="status">{hostedWorker()
         ? <><strong>Not connected</strong> to OpenDIA on this computer (port {hostedWorker()?.port}). <button type="button" className="text-button" onClick={()=>window.location.reload()}>Try again</button> </>
         : <><strong>Not connected:</strong> start OpenDIA on this computer with <code>opendia-worker start</code> and open the link that it shows to run analyses. <a href="https://github.com/singjc/opendia-gui/releases" target="_blank" rel="noreferrer">Get OpenDIA</a> </>}
@@ -889,7 +895,7 @@ export default function App() {
         <section className="work-card below-card"><button className="expander" type="button" aria-expanded={showAdvanced} onClick={()=>setShowAdvanced(!showAdvanced)}><div><Settings2 size={18}/><span><strong>Advanced options</strong><small>Extra OpenDIA command-line options</small></span></div><ChevronDown className={showAdvanced?'rotated':''} size={19}/></button>
           {showAdvanced&&<div className="advanced-body"><textarea rows={4} spellCheck={false} aria-label="Advanced OpenDIA arguments" value={config.extraArgs} onChange={e=>set('extraArgs',e.target.value)} placeholder={'-extraction:spectrum_cache_dir /fast/disk\n-scoring:seed 1'}/><small>Runs, library and results folder are set above and can't be changed here. Click the ? at the top right to browse every option.</small></div>}
         </section>
-        <UsageStatistics settings={telemetry} onChange={setTelemetry} disabledHere={!!telemetryHost?.disabled} record={usageRecord} sent={!!sentRecord} open={showUsage} setOpen={setShowUsage}/>
+        <UsageStatistics settings={telemetry} onChange={setTelemetry} disabledHere={!!telemetryHost?.disabled} record={usageRecord} sent={!!sentRecord} open={showUsage} setOpen={setShowUsage} updates={updateSettings} onUpdates={setUpdateSettings}/>
         <section className="work-card below-card" data-tour="analysis-preview"><button type="button" className="expander" aria-expanded={showPreview} onClick={()=>setShowPreview(!showPreview)}><div><Terminal size={19}/><span><strong>Command preview</strong><small>The OpenDIA command that will run.</small></span></div><ChevronDown className={showPreview?'rotated':''} size={19}/></button>{showPreview&&<div className="advanced-body">{preview.error?<p className="inline-error">{preview.error}</p>:<><pre className="command-preview">{preview.text}</pre><button className="button secondary small-btn" type="button" onClick={()=>void copyPreview()}><ClipboardCopy size={15}/> Copy command</button></>}</div>}</section>
         {error&&<div className="alert error" role="alert"><TriangleAlert size={19}/><span>{error}</span><button type="button" title="Dismiss error" onClick={()=>setError('')}><X size={16}/></button></div>}
         {notice&&<div className="alert info" role="status"><CheckCircle2 size={19}/><span>{notice}</span><button type="button" title="Dismiss notice" onClick={()=>setNotice('')}><X size={16}/></button></div>}

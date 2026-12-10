@@ -1,0 +1,71 @@
+/** Tells the user about a newer app, opendia-worker or engine (src/updates.ts). */
+import {useEffect, useState} from 'react';
+import {ArrowUpCircle, X} from 'lucide-react';
+import {cachedDaily, latestAppRelease, updateNotices, type AppRelease, type UpdateNotice, type UpdateSettings} from './updates.ts';
+import {connectWorker, engineInstallText, installLatestEngine, latestEngineRelease, type LatestEngine, type LocalWorkerStatus} from './webAnalysis.ts';
+
+export function useUpdateNotices({isDesktop, workerInfo, settings}: {isDesktop: boolean; workerInfo: LocalWorkerStatus | null; settings: UpdateSettings}): UpdateNotice[] {
+  const [app, setApp] = useState<AppRelease | null>(null);
+  const [engine, setEngine] = useState<LatestEngine | null>(null);
+  // OPENDIA_NO_UPDATE_CHECK=1 on the worker's computer turns the check off there.
+  const allowed = settings.enabled && (isDesktop || workerInfo?.updateCheck !== false);
+  const wantApp = allowed && (isDesktop || !!workerInfo?.workerVersion);
+  const platform = !isDesktop && workerInfo?.engineVersion ? workerInfo.enginePlatform ?? 'unknown' : null;
+  const wantEngine = allowed && !!platform;
+  useEffect(() => {
+    if (!wantApp) return;
+    let live = true;
+    void cachedDaily('opendia-update-app-v1', () => latestAppRelease()).then(value => { if (live) setApp(value); });
+    return () => { live = false; };
+  }, [wantApp]);
+  useEffect(() => {
+    if (!wantEngine) return;
+    let live = true;
+    void cachedDaily(`opendia-update-engine-v1-${platform}`, () => latestEngineRelease()).then(value => { if (live) setEngine(value); });
+    return () => { live = false; };
+  }, [wantEngine, platform]);
+  if (!allowed) return [];
+  return updateNotices({isDesktop, appVersion: __APP_VERSION__, app: wantApp ? app : null, workerVersion: workerInfo?.workerVersion,
+    engineVersion: workerInfo?.engineVersion, engine: wantEngine ? engine : null, dismissed: settings.dismissed});
+}
+
+const TEXT: Record<UpdateNotice['kind'], (n: UpdateNotice) => string> = {
+  app: n => `OpenDIA ${n.version} is available. You have ${n.installed}.`,
+  worker: n => `A new opendia-worker (${n.version}) is available. This computer runs ${n.installed}.`,
+  engine: n => `The OpenDIA engine ${n.version} is available. This computer has ${n.installed}.`,
+};
+
+export function UpdateBanner({notices, settings, onSettings, workerInfo, onStatus, busy}: {
+  notices: UpdateNotice[]; settings: UpdateSettings; onSettings: (s: UpdateSettings) => void;
+  workerInfo: LocalWorkerStatus | null; onStatus: (info: LocalWorkerStatus) => void; busy: boolean;
+}) {
+  const [error, setError] = useState('');
+  const install = workerInfo?.engineInstall;
+  const working = install?.state === 'working';
+  // Follow the engine download; the worker switches to the new engine when it is done.
+  useEffect(() => {
+    if (!working) return;
+    const timer = window.setInterval(() => { void connectWorker().then(onStatus).catch(() => {}); }, 1000);
+    return () => window.clearInterval(timer);
+  }, [working, onStatus]);
+  if (!notices.length) return null;
+  async function updateEngine() {
+    setError('');
+    try { await installLatestEngine(); onStatus(await connectWorker()); } catch (e) { setError((e as Error).message); }
+  }
+  const progress = engineInstallText(install);
+  return <div className="update-banner" role="status">
+    {notices.map(n => <div className="update-row" key={n.id}>
+      <ArrowUpCircle size={17}/><span>{TEXT[n.kind](n)}</span>
+      <a className="text-button" href={n.url} target="_blank" rel="noopener noreferrer">What is new</a>
+      {n.kind === 'engine'
+        ? <button type="button" className="button secondary small-btn" disabled={busy || working} title={busy ? 'Wait for the running analysis to finish.' : undefined}
+          onClick={() => void updateEngine()}>{working ? 'Updating…' : 'Update now'}</button>
+        : <a className="button secondary small-btn" href={n.url} target="_blank" rel="noopener noreferrer">Download</a>}
+      <button type="button" className="update-close" title="Hide until the next version" onClick={() => onSettings({...settings, dismissed: [...settings.dismissed, n.id]})}><X size={15}/></button>
+    </div>)}
+    {(working || install?.state === 'failed') && progress && <small>{progress}</small>}
+    {error && <small className="engine-install-error">{error}</small>}
+    {notices.length > 0 && <button type="button" className="text-button" onClick={() => onSettings({...settings, enabled: false})}>Do not check for updates</button>}
+  </div>;
+}

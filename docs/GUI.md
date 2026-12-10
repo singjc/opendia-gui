@@ -202,6 +202,33 @@ The sidebar shows the CPU and memory use of the computer that runs OpenDIA, upda
 With the web version this is the computer of the local program, which can be a remote workstation.
 The bars become amber from 75% and red from 90%.
 
+## Updates
+
+A banner below the top bar tells you when a newer version is available. A dot next to the version number at
+the bottom of the sidebar shows the same thing.
+
+- **Desktop app:** a newer app release. The engine is inside the app, so it updates with the app.
+  **Download** opens the release page.
+- **Web version:** the page is always the newest. The banner tells you about the programs on the computer that
+  runs OpenDIA:
+  - a newer `opendia-worker`, with a **Download** link. A worker started from a source checkout has no version
+    and is not checked.
+  - a newer engine. **Update now** downloads and installs it, like **Update to OpenDIA** in the Analysis page.
+
+The app asks the GitHub releases API (`api.github.com`) at most once a day and keeps the answer in the browser
+storage. The web version asks the worker for the newest engine, and the worker asks GitHub. Nothing about you
+or your data is sent. Without internet access, nothing is shown.
+
+- The **×** hides a notice until the next version.
+- **Do not check for updates** in the banner, or **Check for new OpenDIA versions** in the Usage statistics
+  card of the Analysis page, turns the check off.
+- `OPENDIA_NO_UPDATE_CHECK=1` on the computer of the worker turns the check off for everyone who uses that
+  worker.
+
+The code is in `src/updates.ts` (versions, the daily check) and `src/Updates.tsx` (the banner). The app version
+comes from the newest full app release (`v…`). The engine version comes from the newest full release with an
+engine for that computer, as for **Install OpenDIA**. Pre-releases are not offered.
+
 ## Guided tour
 
 **Guided tour** (sidebar) and **Tour this tab** (top bar) walk through the controls of each page.

@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import {BarChart3, ChevronDown, X} from 'lucide-react';
 import {normalizePxd, STATS_PAGE_URL, validPxd, type TelemetryRecord, type TelemetrySettings} from './telemetry.ts';
+import type {UpdateSettings} from './updates.ts';
 
 const WHAT = 'the number of identifications, run time, memory, settings such as the enzyme, and the type of computer';
 const NEVER = 'It never sends file names, folder paths, sequences or protein names.';
@@ -16,9 +17,10 @@ export function UsageNotice({settings, onChange, onDetails}: {settings: Telemetr
   </div>;
 }
 
-export function UsageStatistics({settings, onChange, disabledHere, record, sent, open, setOpen}: {
+export function UsageStatistics({settings, onChange, disabledHere, record, sent, open, setOpen, updates, onUpdates}: {
   settings: TelemetrySettings; onChange: (s: TelemetrySettings) => void; disabledHere: boolean;
   record: TelemetryRecord; sent: boolean; open: boolean; setOpen: (open: boolean) => void;
+  updates: UpdateSettings; onUpdates: (s: UpdateSettings) => void;
 }) {
   const [pxd, setPxd] = useState(settings.pxd);
   const on = settings.enabled && !disabledHere;
@@ -41,6 +43,9 @@ export function UsageStatistics({settings, onChange, disabledHere, record, sent,
       <button type="button" className="text-button" onClick={() => onChange({...settings, installId: crypto.randomUUID()})}>Make a new install ID</button>
       <a className="text-button" href={STATS_PAGE_URL} target="_blank" rel="noopener noreferrer">Open the Usage and benchmarks page</a>
       <small className="field-foot">The install ID is random. It shows that records come from the same computer, not whose computer it is.</small>
+      <label className="checkrow"><input type="checkbox" checked={updates.enabled} onChange={e => onUpdates({...updates, enabled: e.target.checked})}/>
+        <span>Check for new OpenDIA versions</span></label>
+      <small className="field-foot">At most once a day, the app asks GitHub for the newest release. It sends nothing about you or your data.</small>
     </div>}
   </section>;
 }

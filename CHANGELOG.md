@@ -26,6 +26,22 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Fixed
 
+## [engine 0.2.0] - 2026-12-10
+
+Built from OpenMS [841b3a7ab0](https://github.com/OpenMS/OpenMS/commit/841b3a7ab09503a34c879e6ef49d2db3eaeca6f5).
+
+### Commits
+
+- Release 0.2.0 (engine and app): OpenMS 841b3a7ab0 (Bruker calibration without the SDK), update notices, CPU time in usage statistics (859607a)
+- Usage statistics: CPU time in the record (app and launcher, days in OpenMS durations); usage page shows runs, time per run, CPU efficiency and peak memory (7a9918c)
+- Engine launcher: wait up to 5 s for the usage record in Slurm jobs; docs for Slurm, containers and offline nodes (ca66898)
+- Release 0.1.0 (engine and app): first full release, same OpenMS commit as 0.1.0-alpha.3 (13de741)
+- Release 0.1.0-alpha.4 (engine and app): same OpenMS commit, launcher with usage statistics (16efae2)
+- Engine launcher: anonymous usage record after command-line analyses (mode cli) (7ea0794)
+- Engine smoke test: the calibration error also shows that the .raw run was read (the engine no longer names the failed run) (a6e86f8)
+
+Full list of changes: https://github.com/singjc/opendia-gui/compare/engine-v0.1.0-alpha.3...engine-v0.2.0
+
 ## [0.1.0] - 2026-12-10
 
 ### Added

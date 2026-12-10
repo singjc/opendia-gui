@@ -1,7 +1,7 @@
 {
-  "version": "0.1.0",
+  "version": "0.2.0",
   "openmsRepository": "OpenMS/OpenMS",
-  "openmsRef": "867bb4a55613e5113fc7dd44a98f6ab30c70c5dc",
+  "openmsRef": "841b3a7ab09503a34c879e6ef49d2db3eaeca6f5",
   "dotnetChannel": "8.0",
   "releaseRepository": "singjc/opendia-gui"
 }

@@ -13,11 +13,22 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Fixed
 
+## [0.4.1] - 2026-12-10
+
+### Fixed
+
 - Results of large analyses load. For 9 runs with 19 million reported rows, the results table took hours to
   index; it now takes minutes once, and its overview is stored with the index. Calibration plots no longer
   exceed the worker's 16 MB response limit (anchor peptides are an even sample across runs; the table says so).
   The score plot reads only the run winners of the QPX feature view, instead of refusing views with more than
   30 million candidate rows.
+
+### Commits
+
+- Version 0.4.1 (12c4b8b)
+- Load large analyses: fast Results index, bounded calibration response, columnar QPX score reader (a36c631)
+
+Full list of changes: https://github.com/singjc/opendia-gui/compare/v0.4.0...v0.4.1
 
 ## [0.4.0] - 2026-12-10
 

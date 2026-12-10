@@ -9,6 +9,14 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [0.3.0] - 2026-12-10
+
+### Added
+
 - Web version: without OpenDIA on the computer, the Analysis page shows **Install OpenDIA on this
   computer**. On Linux and macOS it gives one terminal command (`curl -fsSL …/install.sh | sh`) that
   installs `opendia-worker` and the engine, starts OpenDIA and opens it in the browser. It also
@@ -20,11 +28,21 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
   keeps the key for the next visit and forgets it when OpenDIA starts again with a new key. The
   install panel is hidden while the page is connected.
 
-### Changed
-
 ### Fixed
 
 - `opendia-worker` finds an engine that was installed with `OPENDIA_BIN_DIR` set.
+
+### Commits
+
+- Release 0.3.0 (e761dbd)
+- Install panel: clear button to find an installed OpenDIA (c4972c3)
+- Web app: find OpenDIA on this computer, Connect this page, keep the key for the next visit (8f91206)
+- Install panel: look up the desktop download only on click (no remote request on page load) (d104165)
+- Pages: deploy automatically on pushes that change the web app (0024369)
+- Changelog: engine found in OPENDIA_BIN_DIR (2d285df)
+- Web version: one-step install of OpenDIA (install.sh, Install panel, opendia-worker --open) (c5d20af)
+
+Full list of changes: https://github.com/singjc/opendia-gui/compare/v0.2.0...v0.3.0
 
 ## [0.2.0] - 2026-12-10
 

@@ -11,6 +11,8 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Changed
 
+- Usage and benchmarks: the totals (analyses, computers) and the public datasets (PXD IDs) show at any number of
+  computers. The other groups still need records from 5 computers.
 - Engine package: in a Slurm job, the `OpenDIA` command waits up to 5 s for the usage record to be sent, because
   Slurm stops the processes of a job when it ends. [docs/TELEMETRY.md](docs/TELEMETRY.md#slurm-and-containers)
   explains Slurm, containers and compute nodes without internet access.

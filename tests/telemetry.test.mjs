@@ -118,7 +118,7 @@ test('the public summary hides groups with fewer than 5 install IDs', async () =
   assert.equal(body.totals.installs, 5);
   assert.deepEqual(body.groups.month.map(group => group.key), ['2026-12']);
   assert.ok(!body.groups.os.some(group => group.key === 'freebsd'));
-  assert.deepEqual(body.datasets.map(row => row.pxd), ['PXD017703']);
+  assert.deepEqual(body.datasets.map(row => [row.pxd, row.installs]), [['PXD000001', 1], ['PXD017703', 5]]);
   assert.equal(body.engines[0].precursors_per_run, 8000);
   assert.doesNotMatch(JSON.stringify(body), new RegExp(installs[0]));
 });

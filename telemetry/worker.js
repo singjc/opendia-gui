@@ -31,7 +31,8 @@ export function clean(record) {
 
 const reply = (status, body, headers = {}) => new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json', ...headers}});
 
-// The public totals show a group only when it has records from at least this many install IDs.
+// The public totals show a group only when it has records from at least this many install IDs. The overall totals
+// and the public datasets (PXD IDs, which are public data) show at any count.
 // (Not exported: a Worker module may export only functions and handler objects.)
 const MIN_INSTALLS = 5;
 const GROUPS = {
@@ -54,9 +55,8 @@ export async function summary(db) {
   const engines = await all(`SELECT engine AS key, ${results} FROM runs WHERE outcome = 'ok' AND engine IS NOT NULL
     GROUP BY key ${ENOUGH} ORDER BY key`);
   const datasets = await all(`SELECT pxd, engine, ${results} FROM runs WHERE outcome = 'ok' AND pxd IS NOT NULL
-    GROUP BY pxd, engine ${ENOUGH} ORDER BY pxd, engine`);
-  const enough = totals.installs >= MIN_INSTALLS;
-  return {updated: new Date().toISOString(), min_installs: MIN_INSTALLS, totals: enough ? totals : null, groups, engines, datasets};
+    GROUP BY pxd, engine ORDER BY pxd, engine`);
+  return {updated: new Date().toISOString(), min_installs: MIN_INSTALLS, totals, groups, engines, datasets};
 }
 
 export default {

@@ -387,7 +387,7 @@ function StatsPage() {
           rows={summary.datasets.map(row => ({...row, id: `${row.pxd} ${row.engine}`,
             label: <><a href={`https://www.ebi.ac.uk/pride/archive/projects/${row.pxd}`}>{row.pxd}</a> <span className="muted">engine {row.engine}</span></>})).reverse()}/>
       </div>
-      <p className="muted small">A group shows only when at least {summary.min_installs} computers sent records for it. Updated {new Date(summary.updated).toLocaleString('en')}.</p>
+      <p className="muted small">A group shows only when at least {summary.min_installs} computers sent records for it. Public datasets and the totals show at any count. Updated {new Date(summary.updated).toLocaleString('en')}.</p>
     </>}
     </>}
   </main>;

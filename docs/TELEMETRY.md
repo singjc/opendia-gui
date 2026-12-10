@@ -104,7 +104,10 @@ reasons, and the mean results for each engine version and each PXD ID. It reads 
 them for one hour.
 
 `/summary` never returns rows or install IDs. It leaves out each group with records from fewer than 5 install
-IDs (`MIN_INSTALLS`), so a single lab cannot be seen. The page is published with the web app. Open
+IDs (`MIN_INSTALLS`), so a single lab cannot be seen in the versions, operating systems, formats and other
+groups. Two parts show at any count: the overall totals (analyses, computers, first record), and the public
+datasets, because a PXD ID names public data. A PXD row from one install shows that one computer analysed that
+dataset. The page is published with the web app. Open
 `stats.html?summary=http://127.0.0.1:8787/summary` to read the totals from `wrangler dev`.
 
 ## Set up the service

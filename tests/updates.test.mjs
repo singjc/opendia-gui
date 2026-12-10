@@ -59,9 +59,9 @@ test('update settings default to on and survive bad storage', () => {
 
 test('the desktop window opens web links ("What is new", "Download") in the system browser', async () => {
   const {readFileSync} = await import('node:fs');
-  const main = readFileSync(new URL('../src/main.tsx', import.meta.url), 'utf8');
+  const main = readFileSync('src/main.tsx', 'utf8');
   assert.match(main, /if \(isTauri\(\)\) document\.addEventListener\('click'/);
   assert.match(main, /invoke\('open_web_link', \{url: link\.href\}\)/);
-  const lib = readFileSync(new URL('../src-tauri/src/lib.rs', import.meta.url), 'utf8');
+  const lib = readFileSync('src-tauri/src/lib.rs', 'utf8');
   assert.match(lib, /generate_handler!\[[^\]]*\bopen_web_link\b/);
 });

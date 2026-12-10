@@ -23,18 +23,6 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Fixed
 
-## [engine 0.1.0-alpha.4] - 2026-12-10
-
-Built from OpenMS [867bb4a556](https://github.com/OpenMS/OpenMS/commit/867bb4a55613e5113fc7dd44a98f6ab30c70c5dc).
-
-### Commits
-
-- Release 0.1.0-alpha.4 (engine and app): same OpenMS commit, launcher with usage statistics (16efae2)
-- Engine launcher: anonymous usage record after command-line analyses (mode cli) (7ea0794)
-- Engine smoke test: the calibration error also shows that the .raw run was read (the engine no longer names the failed run) (a6e86f8)
-
-Full list of changes: https://github.com/singjc/opendia-gui/compare/engine-v0.1.0-alpha.3...engine-v0.1.0-alpha.4
-
 ## [0.1.0-alpha.3] - 2026-12-09
 
 ### Added

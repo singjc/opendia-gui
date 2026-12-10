@@ -91,6 +91,7 @@ export function GetOpenDIA({onOtherComputer, hadLink}: {onOtherComputer: () => v
   return <section className="work-card get-opendia" aria-live="polite">
     <h2>Install OpenDIA on this computer</h2>
     <p>This page is the OpenDIA app. To analyse data, OpenDIA must also run on your computer. It is free, and it does not need administrator rights.</p>
+    {os !== 'windows' && os !== 'other' && !watching && <p><button type="button" className="button secondary small-btn" onClick={() => { markUsed(); setWatching(true); }}><Server size={15}/> Already installed? Find OpenDIA on this computer</button></p>}
     {(os === 'macos' || os === 'linux') && <>
       <ol className="get-steps">
         <li>Open a terminal{os === 'macos' ? ' (the Terminal app)' : ''} and run this command:
@@ -101,7 +102,7 @@ export function GetOpenDIA({onOtherComputer, hadLink}: {onOtherComputer: () => v
       <small className="field-foot">
         {os === 'macos' ? 'For Macs with Apple silicon (M1 or newer). ' : 'For Linux on x86-64 (glibc 2.39 or newer, for example Ubuntu 24.04). '}
         It puts <code>opendia-worker</code> in <code>~/.local/bin</code> and the engine in <code>~/.local/share/opendia</code>. <a href={SCRIPT_SOURCE} target="_blank" rel="noopener noreferrer">Read the script</a>
-        {watching ? ' · Looking for OpenDIA on this computer…' : <> · <button type="button" className="text-button" onClick={() => { markUsed(); setWatching(true); }}>It is installed</button></>}
+        {watching && ' · Looking for OpenDIA on this computer…'}
       </small>
       <p className="get-or">Or use the desktop app, which has everything inside: {desktopLink}</p>
       {os === 'macos' && <small className="field-foot">The desktop app is not signed yet. If macOS says that it is damaged, run <code>xattr -dr com.apple.quarantine /Applications/OpenDIA.app</code> once.</small>}

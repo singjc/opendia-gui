@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS runs (
   install TEXT,
   app TEXT NOT NULL,
   engine TEXT,
-  mode TEXT NOT NULL,              -- desktop or web
+  mode TEXT NOT NULL,              -- desktop, web or cli (the engine launcher)
   os TEXT,
   arch TEXT,
   cores INTEGER,

@@ -8,7 +8,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 // Field name: check. A field may also be null, except the required ones.
 export const FIELDS = {
-  schema: oneOf(1), id: text(36, UUID), install: text(36, UUID), app: text(32), engine: text(32), mode: oneOf('desktop', 'web'),
+  schema: oneOf(1), id: text(36, UUID), install: text(36, UUID), app: text(32), engine: text(32), mode: oneOf('desktop', 'web', 'cli'),
   os: text(16), arch: text(16), cores: int, ram_gb: int, formats: text(64), runs: int, reference: oneOf('fasta', 'library'),
   decoys: oneOf('library', 'predict'), searched_precursors: int, enzyme: text(32), missed_cleavages: int, variable_mods: int,
   max_variable_mods: int, threads: int, precursors: int, peptides: int, proteins: int, median_run_precursors: int,

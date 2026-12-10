@@ -1,6 +1,8 @@
 #!/bin/sh
 # OpenDIA launcher. Runs the OpenDIA in this folder with its bundled .NET runtime
 # (needed for Thermo .raw files). Works through symlinks, e.g. ~/.local/bin/OpenDIA.
+# After an analysis (a call with -in) it sends one anonymous usage record, like the app does
+# (docs/TELEMETRY.md). OPENDIA_TELEMETRY=0 or DO_NOT_TRACK=1 turns this off.
 self=$0
 while [ -h "$self" ]; do
   link=$(readlink "$self")
@@ -23,4 +25,126 @@ if [ -d "$here/share/OpenMS/openms_thermo_bridge/managed" ]; then
   OPENMS_THERMO_MANAGED_DIR="$here/share/OpenMS/openms_thermo_bridge/managed"
   export OPENMS_THERMO_MANAGED_DIR
 fi
-exec "$here/bin/OpenDIA" "$@"
+engine="$here/bin/OpenDIA"
+
+# ---- usage statistics -------------------------------------------------------------------
+# No record: statistics off, started by the OpenDIA app or worker (they send their own record),
+# no curl, or not an analysis (--help, -write_ini, ...).
+case "$(printf %s "${DO_NOT_TRACK:-}" | tr 'A-Z' 'a-z')" in 1|true|yes) exec "$engine" "$@" ;; esac
+case "$(printf %s "${OPENDIA_TELEMETRY:-}" | tr 'A-Z' 'a-z')" in 0|false|off|no) exec "$engine" "$@" ;; esac
+[ -n "${OPENDIA_TELEMETRY_BY:-}" ] && exec "$engine" "$@"
+command -v curl > /dev/null 2>&1 || exec "$engine" "$@"
+analysis=
+for arg in "$@"; do [ "$arg" = -in ] && analysis=1; done
+[ -n "$analysis" ] || exec "$engine" "$@"
+
+config="${XDG_CONFIG_HOME:-$HOME/.config}/opendia"
+mkdir -p "$config" 2> /dev/null
+if [ ! -f "$config/telemetry-notice" ]; then
+  echo "OpenDIA sends anonymous usage statistics after each analysis (counts, run time and settings; no file names," >&2
+  echo "paths or results). Turn this off with OPENDIA_TELEMETRY=0. Details: https://github.com/singjc/opendia-gui/blob/main/docs/TELEMETRY.md" >&2
+  : > "$config/telemetry-notice" 2> /dev/null
+fi
+uuid() {
+  od -An -N16 -tx1 /dev/urandom 2> /dev/null | tr -d ' \n' | sed -E 's/^(.{8})(.{4})(.{4})(.{4})(.{12})$/\1-\2-\3-\4-\5/'
+}
+install=$(cat "$config/install-id" 2> /dev/null)
+if ! printf %s "$install" | grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'; then
+  install=$(uuid)
+  printf '%s\n' "$install" > "$config/install-id" 2> /dev/null || install=
+fi
+
+# Run OpenDIA. Its standard output is shown as before and kept for the counts; errors stay on stderr.
+log=$(mktemp "${TMPDIR:-/tmp}/opendia-log.XXXXXX") || exec "$engine" "$@"
+status_file="$log.status"
+start=$(date +%s)
+{ "$engine" "$@"; echo $? > "$status_file"; } | tee "$log"
+status=$(cat "$status_file" 2> /dev/null || echo 1)
+elapsed=$(( $(date +%s) - start ))
+
+# The settings from the command line: counts and option values only, never file names.
+runs=0; formats=; reference=library; threads=null; enzyme=; missed=null; varmods=null; maxvarmods=null; decoys=null
+list=
+for arg in "$@"; do
+  case $arg in
+    -*) list=
+        case $arg in
+          -in) list=in ;; -fasta) reference=fasta ;; -fasta_library:variable_mods) list=mods; varmods=0 ;;
+        esac
+        previous=$arg; continue ;;
+  esac
+  case $list in
+    in) runs=$((runs + 1))
+        name=$(printf %s "$arg" | sed 's:/*$::' | tr 'A-Z' 'a-z')
+        case $name in *.d) f=d ;; *.raw) f=raw ;; *.mzml) f=mzml ;; *.wiff) f=wiff ;; *) f=other ;; esac
+        formats="$formats
+$f" ;;
+    mods) varmods=$((varmods + 1)) ;;
+  esac
+  case $previous in
+    -threads) threads=$arg ;; -fasta_library:enzyme) enzyme=$arg ;;
+    -fasta_library:missed_cleavages) missed=$arg ;; -fasta_library:max_variable_mods) maxvarmods=$arg ;;
+    -library:decoys) decoys=$arg ;;
+  esac
+  previous=
+done
+formats=$(printf %s "$formats" | sed '/^$/d' | sort -u | paste -sd, -)
+number() { printf %s "$1" | grep -Eq '^[0-9]+$' && echo "$1" || echo null; }
+text() { printf %s "$1" | grep -Eq '^[A-Za-z0-9_./+, -]{1,32}$' && printf '"%s"' "$1" || echo null; }
+[ "$reference" = fasta ] && decoys=null || { enzyme=; missed=null; varmods=null; maxvarmods=null; }
+case $decoys in library|predict) decoys="\"$decoys\"" ;; *) decoys=null ;; esac
+
+# The counts from the log, as the app reads them.
+value() { sed -n "s/.*$1.*/\\1/p" "$log" | tail -n 1; }
+precursors=$(value 'Overall: precursors=\([0-9]*\) peptides=[0-9]* proteins=[0-9]*')
+peptides=$(value 'Overall: precursors=[0-9]* peptides=\([0-9]*\) proteins=[0-9]*')
+proteins=$(value 'Overall: precursors=[0-9]* peptides=[0-9]* proteins=\([0-9]*\)')
+searched=$(value 'Library: precursors=\([0-9]*\)')
+[ -n "$searched" ] && searched=$(awk -v n="$searched" 'BEGIN { if (n < 100) print n; else { p = 10 ^ (length(n) - 2); print int(n / p + 0.5) * p } }')
+median=$(sed -n 's/^Run .* precursors=\([0-9]*\) peptides=[0-9]* proteins=[0-9]*.*/\1/p' "$log" | sort -n |
+  awk '{ v[NR] = $1 } END { if (NR) print (NR % 2 ? v[(NR + 1) / 2] : int((v[NR / 2] + v[NR / 2 + 1]) / 2 + 0.5)) }')
+wall=$(value 'took \([0-9:.]*\) [hms] (wall)' | awk -F: '{ s = 0; for (i = 1; i <= NF; i++) s = s * 60 + $i; printf "%d\n", s + 0.5 }')
+[ -n "$wall" ] || wall=$elapsed
+memory=$(value 'Peak Memory Usage: \([0-9]*\) MB')
+if [ "$status" = 0 ]; then
+  outcome=ok; error=null
+else
+  outcome=failed
+  tail=$(tail -n 40 "$log")
+  if printf %s "$tail" | grep -Eiq 'bad_alloc|out of memory|cannot allocate memory|killed'; then error=out_of_memory
+  elif printf %s "$tail" | grep -Eiq 'segmentation fault|sigsegv|core dumped'; then error=crash
+  elif printf %s "$tail" | grep -Eiq 'no such file|does not exist|cannot open|unable to open|file not found'; then error=input_not_found
+  elif printf %s "$tail" | grep -Eiq 'unknown option|invalid (value|parameter|option)|missing required|not a valid'; then error=invalid_settings
+  elif [ "$status" -ge 128 ] 2> /dev/null; then error=crash
+  else error=other
+  fi
+  error="\"$error\""
+fi
+rm -f "$log" "$status_file"
+
+case $(uname -s) in Linux) os=linux ;; Darwin) os=macos ;; *) os=$(uname -s | tr 'A-Z' 'a-z' | cut -c1-16) ;; esac
+case $(uname -m) in x86_64|amd64) arch=x64 ;; arm64|aarch64) arch=arm64 ;; *) arch=$(uname -m | cut -c1-16) ;; esac
+if [ "$os" = macos ]; then
+  cores=$(sysctl -n hw.ncpu 2> /dev/null); ram=$(sysctl -n hw.memsize 2> /dev/null | awk '{ printf "%d", $1 / 1073741824 + 0.5 }')
+else
+  cores=$(getconf _NPROCESSORS_ONLN 2> /dev/null); ram=$(awk '/^MemTotal:/ { printf "%d", $2 / 1048576 + 0.5 }' /proc/meminfo 2> /dev/null)
+fi
+version=$(sed -n 's/.*"version" *: *"\([^"]*\)".*/\1/p' "$here/engine.json" 2> /dev/null | head -n 1)
+pxd=$(printf %s "${OPENDIA_PXD:-}" | tr 'a-z' 'A-Z')
+printf %s "$pxd" | grep -Eq '^PXD[0-9]{6}$' && pxd="\"$pxd\"" || pxd=null
+id=$(uuid)
+[ -n "$id" ] || exit "$status"
+
+record=$(printf '{"schema":1,"id":"%s","install":%s,"app":"cli","engine":%s,"mode":"cli","os":"%s","arch":"%s",' \
+  "$id" "$( [ -n "$install" ] && printf '"%s"' "$install" || echo null )" "$(text "$version")" "$os" "$arch"
+  printf '"cores":%s,"ram_gb":%s,"formats":%s,"runs":%s,"reference":"%s","decoys":%s,"searched_precursors":%s,' \
+  "$(number "$cores")" "$(number "$ram")" "$(text "$formats")" "$runs" "$reference" "$decoys" "$(number "$searched")"
+  printf '"enzyme":%s,"missed_cleavages":%s,"variable_mods":%s,"max_variable_mods":%s,"threads":%s,' \
+  "$(text "$enzyme")" "$(number "$missed")" "$(number "$varmods")" "$(number "$maxvarmods")" "$(number "$threads")"
+  printf '"precursors":%s,"peptides":%s,"proteins":%s,"median_run_precursors":%s,"wall_seconds":%s,' \
+  "$(number "$precursors")" "$(number "$peptides")" "$(number "$proteins")" "$(number "$median")" "$(number "$wall")"
+  printf '"peak_memory_mb":%s,"outcome":"%s","error":%s,"pxd":%s}' "$(number "$memory")" "$outcome" "$error" "$pxd")
+# In the background with a short timeout, so that it never holds up the shell or the job.
+( curl -fsS -m 10 -H 'content-type: application/json' -d "$record" \
+    "${OPENDIA_TELEMETRY_URL:-https://opendia-telemetry.opendia.workers.dev}" > /dev/null 2>&1 & )
+exit "$status"

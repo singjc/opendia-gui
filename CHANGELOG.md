@@ -12,10 +12,14 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 - Results > Calibration: the precursor (MS1) mass accuracy of each run, with the mass errors of the anchors, the
   fitted model and the accepted window, and the MS1 offset and window in the table of all runs (engines from
   0.1.0-alpha.3).
+- Engine package: the `OpenDIA` command on Linux and macOS sends the same anonymous usage record after each
+  analysis, with `mode` `cli`. A notice shows on the first analysis. `OPENDIA_TELEMETRY=0` or `DO_NOT_TRACK=1`
+  turns it off, and `OPENDIA_PXD` adds a PXD ID ([docs/TELEMETRY.md](docs/TELEMETRY.md#command-line)).
 
 ### Changed
 
 - Usage and benchmarks: the tables show the newest results first.
+- Usage and benchmarks: CPU efficiency, and a Stages tab with the run time of each part of an analysis.
 
 ### Fixed
 

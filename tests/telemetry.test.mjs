@@ -122,3 +122,43 @@ test('the public summary hides groups with fewer than 5 install IDs', async () =
   assert.equal(body.engines[0].precursors_per_run, 8000);
   assert.doesNotMatch(JSON.stringify(body), new RegExp(installs[0]));
 });
+
+test('the engine launcher sends one valid record for a command-line analysis, and none when told not to', {skip: process.platform === 'win32'}, async () => {
+  const {mkdtempSync, mkdirSync, writeFileSync, copyFileSync, chmodSync, rmSync} = await import('node:fs');
+  const {join} = await import('node:path');
+  const {tmpdir} = await import('node:os');
+  const {createServer} = await import('node:http');
+  const {spawnSync} = await import('node:child_process');
+  const root = mkdtempSync(join(tmpdir(), 'opendia-launcher-'));
+  mkdirSync(join(root, 'bin'));
+  copyFileSync('engine/launcher/OpenDIA', join(root, 'OpenDIA'));
+  writeFileSync(join(root, 'engine.json'), '{"version":"0.1.0-test","platform":"linux-x64"}\n');
+  writeFileSync(join(root, 'bin', 'OpenDIA'), `#!/bin/sh\necho "${LOG.replaceAll('[stdout] ', '').replaceAll('\n', '"\necho "')}"\nexit 0\n`);
+  chmodSync(join(root, 'OpenDIA'), 0o755);
+  chmodSync(join(root, 'bin', 'OpenDIA'), 0o755);
+  const bodies = [];
+  const server = createServer((req, res) => { let body = ''; req.on('data', d => body += d); req.on('end', () => { bodies.push(body); res.end('{}'); }); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const env = {PATH: process.env.PATH, HOME: root, XDG_CONFIG_HOME: join(root, 'config'), OPENDIA_TELEMETRY_URL: `http://127.0.0.1:${server.address().port}/`};
+  const run = (extra = {}) => spawnSync(join(root, 'OpenDIA'), ['-in', '/data/a b.d', '/data/c.raw', '-fasta', '/x.fasta', '-threads', '8'], {env: {...env, ...extra}, encoding: 'utf8'});
+  try {
+    const first = run();
+    assert.equal(first.status, 0);
+    assert.match(first.stdout, /Overall: precursors=9500/);
+    assert.match(first.stderr, /anonymous usage statistics/);
+    assert.doesNotMatch(run().stderr, /anonymous usage statistics/, 'the notice shows once');
+    run({OPENDIA_TELEMETRY: '0'});
+    run({OPENDIA_TELEMETRY_BY: 'app'});
+    for (let i = 0; i < 50 && bodies.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 100));
+    await new Promise(resolve => setTimeout(resolve, 300));
+    assert.equal(bodies.length, 2);
+    const record = JSON.parse(bodies[0]);
+    assert.ok(clean(record).row, clean(record).error);
+    assert.deepEqual([record.mode, record.runs, record.formats, record.reference, record.threads, record.precursors, record.median_run_precursors, record.wall_seconds],
+      ['cli', 2, 'd,raw', 'fasta', 8, 9500, 8000, 4594]);
+    assert.doesNotMatch(bodies[0], /\/data|a b\.d|x\.fasta/, 'no file names');
+  } finally {
+    server.close();
+    rmSync(root, {recursive: true, force: true});
+  }
+});

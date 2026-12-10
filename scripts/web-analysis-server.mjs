@@ -73,7 +73,8 @@ export async function createLocalWorker({appUrl=hostedAppUrl(),engine,dataRoot=h
   const rawAvailable=scienceAvailable;
   function useEngine(path){exe=path;}
   useEngine(exe);
-  const engineProcessEnv=()=>({...process.env,...engineEnv(exe)});
+  // OPENDIA_TELEMETRY_BY: the worker sends the usage record itself, so the engine launcher does not send one.
+  const engineProcessEnv=()=>({...process.env,...engineEnv(exe),OPENDIA_TELEMETRY_BY:'app'});
   function requireEngine(){
     if(!exe)throw wrong('OpenDIA is not installed on this computer yet. Use "Install OpenDIA" first.',409);
     return exe;

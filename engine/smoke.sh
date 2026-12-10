@@ -14,6 +14,8 @@ if command -v sha256sum > /dev/null; then sum=$(sha256sum "$work/small.RAW"); el
 [[ ${sum%% *} == "$raw_sha" ]] || { echo "small.RAW checksum mismatch" >&2; exit 1; }
 cp "$here/smoke/BSA.fasta" "$work/"
 cd "$work"
+# CI runs are not usage.
+export OPENDIA_TELEMETRY=0
 if [[ -f "$engine/OpenDIA.cmd" ]]; then
   launcher=(cmd //c "$(cygpath -w "$engine/OpenDIA.cmd")")
 else

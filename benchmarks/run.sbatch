@@ -20,7 +20,7 @@ IN=($(ls -d $W/data/$SET/*.raw $W/data/$SET/*.d 2>/dev/null))
 X=(); [ $SET = astral ] && X=(-fasta_library:instrument ThermoTOF)
 echo "node $(hostname) cpu $(lscpu | grep 'Model name' | sed 's/.*: *//') set $SET engine $VERSION runs ${#IN[@]}"
 SC=${TMPDIR:-/tmp}/odb-$SLURM_JOB_ID; mkdir -p $SC
-RUN=(singularity exec --cleanenv --no-home --home $SC:/tmp --env TMPDIR=/tmp -B $W $W/sif/ubuntu-24.04.sif $E/OpenDIA)
+RUN=(singularity exec --cleanenv --no-home --home $SC:/tmp --env TMPDIR=/tmp --env OPENDIA_TELEMETRY=0 -B $W $W/sif/ubuntu-24.04.sif $E/OpenDIA)
 # --cleanenv drops SLURM's memory request, so engines that size parallel runs by memory get it as -memory_limit.
 M=(); "${RUN[@]}" --help 2>&1 | grep -q -- -memory_limit && M=(-memory_limit $((${SLURM_MEM_PER_NODE:-262144} / 1024)))
 /usr/bin/time -v -o $O.time "${RUN[@]}" -in "${IN[@]}" -fasta $W/fasta/hye_fdrbench.fasta "${X[@]}" "${M[@]}" \

@@ -2,6 +2,8 @@
 
 After each analysis, the app sends one small, anonymous record to the OpenDIA developers. The records show
 how OpenDIA is used, on which computers, and how identifications, run time and memory change between versions.
+The `OpenDIA` command of the engine package also sends one record after each analysis on Linux and macOS
+(see [Command line](#command-line)).
 
 Usage statistics are **on by default**. The first time the app opens, a notice explains this and has a
 **Turn off** button.
@@ -10,8 +12,8 @@ Usage statistics are **on by default**. The first time the app opens, a notice e
 
 - In the app: **Analysis → Usage statistics → Send anonymous usage statistics**. The setting is saved in the
   browser or the desktop app.
-- On a computer or cluster: set `DO_NOT_TRACK=1` or `OPENDIA_TELEMETRY=0` before you start the app or
-  `opendia-worker`. Then nothing is sent from that computer, whatever the app setting is.
+- On a computer or cluster: set `DO_NOT_TRACK=1` or `OPENDIA_TELEMETRY=0` before you start the app,
+  `opendia-worker` or `OpenDIA`. Then nothing is sent from that computer, whatever the app setting is.
 
 A cancelled analysis sends nothing.
 
@@ -24,8 +26,8 @@ A cancelled analysis sends nothing.
 | `schema` | `1` | Record version |
 | `id` | `3f9c2a7e-…` | Random ID of this record. The service keeps the first copy if a record is sent again. |
 | `install` | `8d0b41c2-…` | Random ID of this app or browser. **Make a new install ID** replaces it. |
-| `app`, `engine` | `0.1.0-alpha.2` | App and engine versions. `custom` for an engine that you selected yourself. |
-| `mode` | `desktop` or `web` | Desktop app or browser with `opendia-worker` |
+| `app`, `engine` | `0.1.0-alpha.2` | App and engine versions. `custom` for an engine that you selected yourself. `app` is `cli` for the command line. |
+| `mode` | `desktop`, `web` or `cli` | Desktop app, browser with `opendia-worker`, or the `OpenDIA` command |
 | `os`, `arch`, `cores`, `ram_gb` | `linux`, `x64`, `32`, `128` | The computer that ran OpenDIA |
 | `formats`, `runs` | `d`, `12` | Input file types and the number of runs |
 | `reference`, `decoys` | `fasta`, `null` | FASTA or spectral library, and the library decoy setting |
@@ -50,8 +52,31 @@ names, host names, user names and log text. The service does not store the IP ad
 - The app does not send the record itself. The desktop app (`src-tauri/src/telemetry.rs`) or `opendia-worker`
   (`POST /api/local/telemetry` in `scripts/web-analysis-server.mjs`) sends it. They check `DO_NOT_TRACK` and
   `OPENDIA_TELEMETRY` first. `OPENDIA_TELEMETRY_URL` sets another address, for tests.
+- The `OpenDIA` command is described in [Command line](#command-line).
 - The service is a Cloudflare Worker with a D1 (SQLite) database, in `telemetry/`. `telemetry/worker.js`
   accepts only the fields above, checks each value, and refuses a record with any other field.
+
+## Command line
+
+The `OpenDIA` launcher of the engine package (`engine/launcher/OpenDIA`, a POSIX `sh` script) sends the
+record on Linux and macOS. It sends a record only when all of these are true:
+
+- The command has `-in`. `--help`, `-write_ini` and other calls without `-in` send nothing.
+- `DO_NOT_TRACK` and `OPENDIA_TELEMETRY` do not turn it off.
+- `OPENDIA_TELEMETRY_BY` is not set. The app and `opendia-worker` set it, because they send their own record.
+- `curl` is installed.
+
+The first analysis prints a notice on stderr. The file `~/.config/opendia/telemetry-notice` records that the
+notice was shown, and `~/.config/opendia/install-id` keeps the install ID (`$XDG_CONFIG_HOME` replaces
+`~/.config`). Delete `install-id` to make a new install ID. Set `OPENDIA_PXD=PXD017703` to add a PXD ID.
+
+The launcher shows the engine output as before and keeps a copy in a temporary file, which it deletes at the
+end. It reads the counts from the output, and the settings from the options: `-threads`, `-fasta`,
+`-library:decoys` and the `-fasta_library:` digestion options. It reads only the file extensions from `-in`.
+It sends the record in the background with `curl -m 10` and exits with the exit code of the engine. A
+failure category is found only from the standard output, so it is often `other`. Ctrl+C sends nothing.
+
+`OpenDIA.cmd` on Windows sends nothing.
 
 ## Public totals
 

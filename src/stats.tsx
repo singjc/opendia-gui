@@ -316,11 +316,11 @@ type Summary = {
 
 const LABELS: [string, string][] = [
   ['month', 'Analyses for each month'], ['app', 'App versions'], ['engine', 'Engine versions'], ['os', 'Operating systems'],
-  ['mode', 'Desktop app or web app'], ['formats', 'File formats'], ['reference', 'FASTA or spectral library'],
+  ['mode', 'Desktop app, web app or command line'], ['formats', 'File formats'], ['reference', 'FASTA or spectral library'],
   ['outcome', 'Result'], ['error', 'Reasons for failed analyses'],
 ];
 const NAMES: Record<string, string> = {ok: 'Completed', failed: 'Failed', fasta: 'FASTA', library: 'Spectral library', d: 'Bruker .d', raw: 'Thermo .raw', mzml: 'mzML',
-  linux: 'Linux', macos: 'macOS', windows: 'Windows', desktop: 'Desktop app', web: 'Web app'};
+  linux: 'Linux', macos: 'macOS', windows: 'Windows', desktop: 'Desktop app', web: 'Web app', cli: 'Command line'};
 const nice = (key: string) => key.split(',').map(part => NAMES[part] ?? part.replace(/_/g, ' ')).join(' + ');
 const number = (value: number | null) => value == null ? '–' : Math.round(value).toLocaleString('en');
 const minutes = (seconds: number | null) => seconds == null ? '–' : `${(seconds / 60).toFixed(1)} min`;

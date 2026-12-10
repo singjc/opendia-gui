@@ -273,6 +273,8 @@ fn apply_engine_env(cmd: &mut Command, executable: &str) {
     for (key, value) in engine_env(Path::new(executable)) {
         cmd.env(key, value);
     }
+    // The app sends the usage record itself, so the engine launcher does not send one.
+    cmd.env("OPENDIA_TELEMETRY_BY", "app");
 }
 
 fn registry() -> Result<FormatRegistry, String> {

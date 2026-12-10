@@ -1,5 +1,6 @@
 {
   "bundle": {
+    "createUpdaterArtifacts": true,
     "resources": {
       "engine-bundle/": "opendia/"
     },

@@ -52,7 +52,22 @@ fix), run the workflow with **release_tag** set:
 3. Publish the release: `gh release create v0.2.0 --title "OpenDIA 0.2.0" --notes ""`
 4. CI builds the three packages with the engine inside, checks that the engine in each package runs
    (and that the Linux app window starts), then attaches the packages, the engine archives and
-   `SHA256SUMS.txt` to the release.
+   `SHA256SUMS.txt` to the release. It also attaches the signed update files (`.sig`, the macOS
+   `.app.tar.gz`) and `latest.json`, which the app's **Install and restart** reads.
+
+### Update signing key
+
+The app installs an update only when its signature matches the public key in
+`src-tauri/tauri.conf.json` (`plugins.updater.pubkey`). The release build signs with the private key in the
+secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` of the GitHub environment `release`
+(Settings > Environments; the build job of `app.yml` uses it). A release fails without
+them; a build by hand without them makes no update files.
+
+- Keep a copy of the private key and its password outside GitHub (a password manager). GitHub secrets cannot be
+  read back.
+- If the key is lost, make a new pair (`npx tauri signer generate -w <file> -p <password>`), put the new public
+  key in `tauri.conf.json` and the new secrets in GitHub. Installed apps cannot check the new signatures, so
+  their users install the next version by hand once.
 
 ## Changelog
 

@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "OpenDIA desktop window permissions",
   "windows": ["main"],
-  "permissions": ["core:default", "core:webview:allow-create-webview-window", "dialog:allow-open", "dialog:allow-save"]
+  "permissions": ["core:default", "core:webview:allow-create-webview-window", "dialog:allow-open", "dialog:allow-save", "updater:default", "process:allow-restart"]
 }

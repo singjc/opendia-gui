@@ -234,7 +234,10 @@ A banner below the top bar tells you when a newer version is available. A dot ne
 the bottom of the sidebar shows the same thing.
 
 - **Desktop app:** a newer app release. The engine is inside the app, so it updates with the app.
-  **Download** opens the release page.
+  **Install and restart** downloads the update, checks its signature, installs it and starts OpenDIA again
+  (Windows, macOS and the Linux AppImage). Wait for running analyses to finish first: the button is off while
+  one runs. A `.deb` install shows **Download** instead: install the new `.deb` with your package manager.
+  If the update cannot be installed, the banner shows the error and **Download**.
 - **Web version:** the page is always the newest. The banner tells you about the programs on the computer that
   runs OpenDIA:
   - a newer `opendia-worker`, with a **Download** link. A worker started from a source checkout has no version
@@ -254,6 +257,14 @@ or your data is sent. Without internet access, nothing is shown.
 The code is in `src/updates.ts` (versions, the daily check) and `src/Updates.tsx` (the banner). The app version
 comes from the newest full app release (`v…`). The engine version comes from the newest full release with an
 engine for that computer, as for **Install OpenDIA**. Pre-releases are not offered.
+
+**Install and restart** uses the Tauri updater (`src/appUpdate.ts`, `plugins.updater` in
+`src-tauri/tauri.conf.json`). It reads `latest.json` of the newest release
+(`releases/latest/download/latest.json`), which names the update file for each system and its signature. The
+app installs the file only when the signature matches the public key that is built into the app. Each release
+makes these files (`createUpdaterArtifacts` in `src-tauri/tauri.engine.conf.json`, `scripts/update-manifest.mjs`,
+see [RELEASING.md](../RELEASING.md#update-signing-key)). Versions before 0.3.1 have no updater: install the
+first version with it by hand.
 
 ## Guided tour
 

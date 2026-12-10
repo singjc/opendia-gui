@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { detectFormat, parsePaths, checkInputSelection } from '../src/formats.ts';
-import { splitArgs, validateAdvanced, buildArgs, DEFAULT_CONFIG } from '../src/command.ts';
+import { splitArgs, validateAdvanced, buildArgs, DEFAULT_CONFIG, numberError } from '../src/command.ts';
+
+test('all reporting q-values accept the boundaries and reject values outside them', () => {
+  for (const field of ['reportQ','peptideQ','proteinQ','peakmapsQ']) {
+    for (const value of [null, 0, 1e-4, 1]) assert.equal(numberError(field, value), '');
+    for (const value of [-1, 1.01]) {
+      assert.match(numberError(field, value), /from 0 to 1/);
+      assert.throws(() => buildArgs({...DEFAULT_CONFIG, [field]: value}), /q-value cut must/);
+    }
+  }
+});
 
 test('compound suffixes and case-insensitive detection', () => {
   assert.equal(detectFormat('/data/run.mzML.gz', 'raw')?.handling, 'gunzip');
@@ -55,6 +65,6 @@ test('zero threads selects OpenMS all-cores mode and negatives are rejected', ()
   };
   const args = buildArgs(base);
   assert.equal(args[args.indexOf('-threads') + 1], '0');
-  assert.throws(() => buildArgs({...base, threads: -1}), /Threads must/);
-  assert.throws(() => buildArgs({...base, threads: 1.5}), /Threads must/);
+  assert.throws(() => buildArgs({...base, threads: -1}), /CPU cores must/);
+  assert.throws(() => buildArgs({...base, threads: 1.5}), /CPU cores must/);
 });

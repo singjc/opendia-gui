@@ -3,6 +3,7 @@ import {useEffect, useState} from 'react';
 import {ArrowUpCircle, X} from 'lucide-react';
 import {APP_RELEASE_CACHE, cachedDaily, latestAppRelease, updateNotices, type AppRelease, type UpdateNotice, type UpdateSettings} from './updates.ts';
 import {connectWorker, engineInstallText, installLatestEngine, latestEngineRelease, type LatestEngine, type LocalWorkerStatus} from './webAnalysis.ts';
+import {appUpdateSupported, installAppUpdate} from './appUpdate.ts';
 
 export function useUpdateNotices({isDesktop, workerInfo, settings}: {isDesktop: boolean; workerInfo: LocalWorkerStatus | null; settings: UpdateSettings}): UpdateNotice[] {
   const [app, setApp] = useState<AppRelease | null>(null);
@@ -35,13 +36,22 @@ const TEXT: Record<UpdateNotice['kind'], (n: UpdateNotice) => string> = {
   engine: n => `The OpenDIA engine ${n.version} is available. This computer has ${n.installed}.`,
 };
 
-export function UpdateBanner({notices, settings, onSettings, workerInfo, onStatus, busy}: {
-  notices: UpdateNotice[]; settings: UpdateSettings; onSettings: (s: UpdateSettings) => void;
+export function UpdateBanner({desktop = false, notices, settings, onSettings, workerInfo, onStatus, busy}: {
+  desktop?: boolean; notices: UpdateNotice[]; settings: UpdateSettings; onSettings: (s: UpdateSettings) => void;
   workerInfo: LocalWorkerStatus | null; onStatus: (info: LocalWorkerStatus) => void; busy: boolean;
 }) {
   const [error, setError] = useState('');
+  const [selfUpdate, setSelfUpdate] = useState(false);
+  const [appProgress, setAppProgress] = useState('');
   const install = workerInfo?.engineInstall;
   const working = install?.state === 'working';
+  const appNotice = desktop && notices.some(n => n.kind === 'app');
+  useEffect(() => {
+    if (!appNotice) return;
+    let live = true;
+    void appUpdateSupported().then(ok => { if (live) setSelfUpdate(ok); });
+    return () => { live = false; };
+  }, [appNotice]);
   // Follow the engine download; the worker switches to the new engine when it is done.
   useEffect(() => {
     if (!working) return;
@@ -53,6 +63,10 @@ export function UpdateBanner({notices, settings, onSettings, workerInfo, onStatu
     setError('');
     try { await installLatestEngine(); onStatus(await connectWorker()); } catch (e) { setError((e as Error).message); }
   }
+  async function updateApp() {
+    setError('');
+    try { await installAppUpdate(setAppProgress); } catch (e) { setAppProgress(''); setSelfUpdate(false); setError(`The update could not be installed: ${(e as Error).message ?? e}. Use Download instead.`); }
+  }
   const progress = engineInstallText(install);
   return <div className="update-banner" role="status">
     {notices.map(n => <div className="update-row" key={n.id}>
@@ -61,10 +75,14 @@ export function UpdateBanner({notices, settings, onSettings, workerInfo, onStatu
       {n.kind === 'engine'
         ? <button type="button" className="button secondary small-btn" disabled={busy || working} title={busy ? 'Wait for the running analysis to finish.' : undefined}
           onClick={() => void updateEngine()}>{working ? 'Updating…' : 'Update now'}</button>
-        : <a className="button secondary small-btn" href={n.url} target="_blank" rel="noopener noreferrer">Download</a>}
+        : n.kind === 'app' && selfUpdate
+          ? <button type="button" className="button secondary small-btn" disabled={busy || !!appProgress} title={busy ? 'Wait for the running analysis to finish.' : undefined}
+            onClick={() => void updateApp()}>{appProgress ? 'Updating…' : 'Install and restart'}</button>
+          : <a className="button secondary small-btn" href={n.url} target="_blank" rel="noopener noreferrer">Download</a>}
       <button type="button" className="update-close" title="Hide until the next version" onClick={() => onSettings({...settings, dismissed: [...settings.dismissed, n.id]})}><X size={15}/></button>
     </div>)}
     {(working || install?.state === 'failed') && progress && <small>{progress}</small>}
+    {appProgress && <small>{appProgress}</small>}
     {error && <small className="engine-install-error">{error}</small>}
     {notices.length > 0 && <button type="button" className="text-button" onClick={() => onSettings({...settings, enabled: false})}>Do not check for updates</button>}
   </div>;

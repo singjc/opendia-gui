@@ -9,7 +9,7 @@ import {
   Library, LoaderCircle, Play, Plus, Settings2, Square, Terminal,
   Trash2, TriangleAlert, X, ChartNoAxesCombined, Save, Search, FileText, Maximize2, Minimize2, Server
 } from 'lucide-react';
-import { buildArgs, formatCommand, splitArgs, validateAdvanced, migrateConfig, referenceFlag, DEFAULT_CONFIG, ENZYMES, type AnalysisConfig } from './command.ts';
+import { buildArgs, formatCommand, splitArgs, validateAdvanced, migrateConfig, referenceFlag, numberError, DEFAULT_CONFIG, ENZYMES, NUMBER_LIMITS, type AnalysisConfig, type NumberField } from './command.ts';
 import ModificationSettings from './ModificationSettings.tsx';
 import { detectFormat } from './formats.ts';
 import { parseHelp, filterHelp, helpDefaultArgument, type HelpSection } from './help.ts';
@@ -106,12 +106,23 @@ function SettingsGroup({title, hint, children}: {title:string; hint:string; chil
   return <section className="settings-group"><h3>{title}</h3><p className="muted small">{hint}</p>{children}</section>;
 }
 
-function NumberSetting({label, value, onChange, placeholder, min, max, step}: {
-  label: string; value: number | null; onChange: (value: number | null) => void;
-  placeholder: string; min?: number; max?: number; step?: number;
+/**
+ * A number setting with the limits of NUMBER_LIMITS (src/command.ts). Keys that cannot give an allowed value (a minus
+ * sign, an exponent, a decimal point in a whole number) are ignored, and a value out of range shows its error below
+ * the field. The analysis does not start while a field has an error.
+ */
+function NumberSetting({label, field, config, set, placeholder}: {
+  label: string; field: NumberField; config: AnalysisConfig;
+  set: <K extends keyof AnalysisConfig>(field: K, value: AnalysisConfig[K]) => void; placeholder: string;
 }) {
-  return <Field label={label}><input type="number" value={value ?? ''} min={min} max={max} step={step ?? 'any'}
-    placeholder={placeholder} onChange={e => onChange(e.target.value === '' ? null : Number(e.target.value))}/></Field>;
+  const {min, max, integer} = NUMBER_LIMITS[field];
+  const value = config[field];
+  const error = numberError(field, value, config);
+  const id = `number-${field}`;
+  return <Field label={label}><input type="number" value={value ?? ''} min={min} max={max} step={integer ? 1 : 'any'} inputMode={integer ? 'numeric' : 'decimal'}
+    placeholder={placeholder} aria-invalid={!!error} aria-describedby={error ? `${id}-error` : undefined}
+    onChange={e => set(field, e.target.value === '' ? null : Number(e.target.value))}/>
+    {error && <small id={`${id}-error`} className="field-error" role="alert">{error}</small>}</Field>;
 }
 
 function HelpBrowser({executable, onClose, onInsert}: {executable: string; onClose: () => void; onInsert:(argument:string)=>void}) {
@@ -755,7 +766,7 @@ export default function App() {
 
     <main className="main">
       <header className="topbar"><div className="breadcrumb">OpenDIA <span>/</span> <strong>{workspace==='Chromatograms'?'Raw data':workspace}</strong></div><div className="topbar-right"><span className={`dot ${running?'pulse':''}`}/>{running?'Analysis running':isDesktop||workerConnected?'Connected':'Not connected'}<button type="button" className="button secondary small-btn tour-launch" onClick={()=>{setTourTab(workspace);setTourMode('tab');}}><BookOpen size={15}/> Tour this tab</button><button type="button" data-tour="analysis-help" className="icon-button" title="All OpenDIA settings" aria-label="All OpenDIA settings" onClick={()=>setShowHelp(true)}><CircleHelp size={18}/></button></div></header>
-      <UpdateBanner notices={updates} settings={updateSettings} onSettings={setUpdateSettings} workerInfo={workerConnected?workerInfo:null} onStatus={setWorkerInfo} busy={running}/>
+      <UpdateBanner desktop={isDesktop} notices={updates} settings={updateSettings} onSettings={setUpdateSettings} workerInfo={workerConnected?workerInfo:null} onStatus={setWorkerInfo} busy={running}/>
       {!isDesktop && workspace==='Analysis' && !workerConnected && (!onWorkerOrigin || connectTried) &&
         <div className="get-opendia-wrap"><GetOpenDIA hadLink={hadHostedLink} onOtherComputer={()=>setShowConnect(true)}/></div>}
       {workspace==='Analysis'?<div className="content">
@@ -801,7 +812,7 @@ export default function App() {
             <div className="card-title"><span className="section-number">2</span><div><h2>Analysis settings</h2><p>The defaults suit most experiments.</p></div></div>
             <Field label="Save results to"><div className="input-with-button"><input value={config.outputDir} onChange={e=>set('outputDir',e.target.value)} placeholder={isDesktop?'Results folder':'Default results folder'} aria-label="Output directory"/><button className="button secondary icon-and-text" type="button" disabled={!isDesktop&&(!workerConnected||running)} onClick={()=>void chooseAnalysisPath('output')}><FolderOpen size={16}/> Browse…</button></div>{!isDesktop&&<small className="field-foot">Each analysis gets its own subfolder.</small>}</Field>
             <div className="two-col">
-            <Field label="CPU cores"><input type="number" min={0} step={1} value={config.threads??''} onChange={e=>set('threads',e.target.value===''?null:Number(e.target.value))} placeholder={defaultThreads?`${defaultThreads} suggested (0 = all cores)`:'0 = all cores'} title={`How many CPU cores to use. 0 uses all of them.${detectedCpus?` This computer has ${detectedCpus}; the suggestion leaves 2 free.`:''}`} aria-label="Threads"/></Field>
+            <Field label="CPU cores"><input type="number" min={0} step={1} inputMode="numeric" aria-invalid={!!numberError('threads',config.threads)} value={config.threads??''} onChange={e=>set('threads',e.target.value===''?null:Number(e.target.value))} placeholder={defaultThreads?`${defaultThreads} suggested (0 = all cores)`:'0 = all cores'} title={`How many CPU cores to use. 0 uses all of them.${detectedCpus?` This computer has ${detectedCpus}; the suggestion leaves 2 free.`:''}`} aria-label="Threads"/>{numberError('threads',config.threads)&&<small className="field-error" role="alert">{numberError('threads',config.threads)}</small>}</Field>
             <Field label="Result table format"><div className="select-wrap"><select aria-label="Report table format" value={config.outputFormat} onChange={e=>set('outputFormat',e.target.value as AnalysisConfig['outputFormat'])}><option value="tsv">TSV (opens in Excel)</option><option value="parquet">Parquet (compact)</option><option value="both">Both</option></select><ChevronDown size={15}/></div></Field></div>
             <label className="checkrow"><input type="checkbox" checked={config.peakmapsOut} onChange={e=>set('peakmapsOut',e.target.checked)}/><span>Save chromatograms and spectra so you can inspect each identification</span></label>
             <div className="subtle-separator"/>
@@ -838,25 +849,25 @@ export default function App() {
               <h4>Digestion</h4>
               <div className="two-col">
                 <Field label="Enzyme"><div className="select-wrap"><select aria-label="Enzyme" value={config.enzyme} onChange={e=>set('enzyme',e.target.value)}>{ENZYMES.map(name=><option key={name} value={name}>{name}{name===DEFAULT_CONFIG.enzyme?' (default)':''}</option>)}</select><ChevronDown size={15}/></div></Field>
-                <NumberSetting label="Missed cleavages" value={config.missedCleavages} onChange={v=>set('missedCleavages',v)} placeholder="1" min={0} step={1}/>
-                <NumberSetting label="Minimum peptide length" value={config.minLength} onChange={v=>set('minLength',v)} placeholder="7" min={4} step={1}/>
-                <NumberSetting label="Maximum peptide length" value={config.maxLength} onChange={v=>set('maxLength',v)} placeholder="30" min={4} step={1}/>
+                <NumberSetting label="Missed cleavages" field="missedCleavages" config={config} set={set} placeholder="1"/>
+                <NumberSetting label="Minimum peptide length" field="minLength" config={config} set={set} placeholder="7"/>
+                <NumberSetting label="Maximum peptide length" field="maxLength" config={config} set={set} placeholder="30"/>
               </div>
               <h4>Modifications</h4>
               <ModificationSettings fixed={config.fixedMods} variable={config.variableMods} onChange={(fixedMods,variableMods)=>setConfig(previous=>({...previous,fixedMods,variableMods}))}/>
-              <div className="two-col"><NumberSetting label="Maximum variable modifications per peptide" value={config.maxVariableMods} onChange={v=>set('maxVariableMods',v)} placeholder="1" min={0} max={5} step={1}/></div>
+              <div className="two-col"><NumberSetting label="Maximum variable modifications per peptide" field="maxVariableMods" config={config} set={set} placeholder="1"/></div>
             </SettingsGroup>
             <SettingsGroup title="Library prediction" hint="How OpenDIA predicts the spectral library of these peptides, and how many it keeps after a quick survey of your runs.">
               <div className="two-col">
-                <NumberSetting label="Peptides kept after the quick survey (0 = keep all)" value={config.prefilterPairs} onChange={v=>set('prefilterPairs',v)} placeholder="1,600,000" min={0} step={1}/>
-                <NumberSetting label="Runs used for the survey (0 = all)" value={config.surveyRuns} onChange={v=>set('surveyRuns',v)} placeholder="All" min={0} step={1}/>
-                <NumberSetting label="Fragments per peptide in the library" value={config.fragments} onChange={v=>set('fragments',v)} placeholder="12" min={5} max={99} step={1}/>
-                <NumberSetting label="Minimum precursor charge" value={config.minCharge} onChange={v=>set('minCharge',v)} placeholder="2" min={1} step={1}/>
-                <NumberSetting label="Maximum precursor charge" value={config.maxCharge} onChange={v=>set('maxCharge',v)} placeholder="4" min={1} step={1}/>
+                <NumberSetting label="Peptides kept after the quick survey (0 = keep all)" field="prefilterPairs" config={config} set={set} placeholder="1,600,000"/>
+                <NumberSetting label="Runs used for the survey (0 = all)" field="surveyRuns" config={config} set={set} placeholder="All"/>
+                <NumberSetting label="Fragments per peptide in the library" field="fragments" config={config} set={set} placeholder="12"/>
+                <NumberSetting label="Minimum precursor charge" field="minCharge" config={config} set={set} placeholder="2"/>
+                <NumberSetting label="Maximum precursor charge" field="maxCharge" config={config} set={set} placeholder="4"/>
                 <Field label="Instrument (for prediction)"><div className="select-wrap"><select aria-label="PeptDeep instrument" value={config.fastaInstrument} onChange={e=>set('fastaInstrument',e.target.value as AnalysisConfig['fastaInstrument'])}>
                   <option value="auto">Automatic (from the file type)</option><option value="QE">QE</option><option value="Lumos">Lumos</option><option value="timsTOF">timsTOF</option><option value="SciexTOF">SciexTOF</option><option value="ThermoTOF">ThermoTOF</option>
                 </select><ChevronDown size={15}/></div></Field>
-                <NumberSetting label="Collision energy (NCE)" value={config.fastaNce} onChange={v=>set('fastaNce',v)} placeholder="30" min={0} max={100}/>
+                <NumberSetting label="Collision energy (NCE)" field="fastaNce" config={config} set={set} placeholder="30"/>
                 <Field label="Predicted ion mobility"><div className="select-wrap"><select aria-label="Predicted ion mobility" value={config.libraryIm} onChange={e=>set('libraryIm',e.target.value as AnalysisConfig['libraryIm'])}><option value="auto">Automatic (on for timsTOF)</option><option value="on">On</option><option value="off">Off</option></select><ChevronDown size={15}/></div></Field>
               </div>
             </SettingsGroup></>
@@ -874,22 +885,22 @@ export default function App() {
             </SettingsGroup>
             <SettingsGroup title="False discovery rate (FDR)" hint="Cut-offs for the reported results.">
               <div className="two-col">
-                <NumberSetting label="Precursor FDR" value={config.reportQ} onChange={v=>set('reportQ',v)} placeholder="0.01 (1%)" min={0} max={1}/>
-                <NumberSetting label="Peptide FDR" value={config.peptideQ} onChange={v=>set('peptideQ',v)} placeholder="0.01 (1%)" min={0} max={1}/>
-                <NumberSetting label="Protein FDR" value={config.proteinQ} onChange={v=>set('proteinQ',v)} placeholder="0.01 (1%)" min={0} max={1}/>
+                <NumberSetting label="Precursor FDR" field="reportQ" config={config} set={set} placeholder="0.01 (1%)"/>
+                <NumberSetting label="Peptide FDR" field="peptideQ" config={config} set={set} placeholder="0.01 (1%)"/>
+                <NumberSetting label="Protein FDR" field="proteinQ" config={config} set={set} placeholder="0.01 (1%)"/>
                 <Field label="Peptide and protein FDR applies"><div className="select-wrap"><select aria-label="Inference context" value={config.inferenceContext} onChange={e=>set('inferenceContext',e.target.value as AnalysisConfig['inferenceContext'])}><option value="run-specific">Per run (default)</option><option value="experiment-wide">Across all runs</option></select><ChevronDown size={15}/></div></Field>
               </div>
             </SettingsGroup>
             <SettingsGroup title="Output and log" hint="What OpenDIA saves besides the result tables, and how much it writes to the log.">
               {config.peakmapsOut&&<><h4>Chromatograms and spectra</h4><div className="two-col">
-                <NumberSetting label="Save for identifications up to FDR" value={config.peakmapsQ} onChange={v=>set('peakmapsQ',v)} placeholder="0.01 (1%)" min={0} max={1}/>
-                <NumberSetting label="Extra time either side of each peak (s)" value={config.peakmapsRtPadding} onChange={v=>set('peakmapsRtPadding',v)} placeholder="15" min={0}/>
+                <NumberSetting label="Save for identifications up to FDR" field="peakmapsQ" config={config} set={set} placeholder="0.01 (1%)"/>
+                <NumberSetting label="Extra time either side of each peak (s)" field="peakmapsRtPadding" config={config} set={set} placeholder="15"/>
               </div>
               <label className="checkrow"><input type="checkbox" checked={config.peakmapsDecoys} onChange={e=>set('peakmapsDecoys',e.target.checked)}/> Also save decoys (for quality control)</label></>}
               <div className="common-checks">
                 <label className="checkrow"><input type="checkbox" checked={config.featuresOut} onChange={e=>set('featuresOut',e.target.checked)}/> Save every scoring feature per run (for method development; files can be several GB)</label>
               </div>
-              <div className="two-col"><NumberSetting label="Log detail (0 = summary, 10 = everything)" value={config.debugLevel} onChange={v=>set('debugLevel',v)} placeholder="0" min={0} max={10} step={1}/></div>
+              <div className="two-col"><NumberSetting label="Log detail (0 = summary, 10 = everything)" field="debugLevel" config={config} set={set} placeholder="0"/></div>
             </SettingsGroup>
           </div>}
         </section>

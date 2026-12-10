@@ -67,6 +67,8 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
+    # The update signing key is a secret of this environment (RELEASING.md#update-signing-key).
+    environment: ${{ github.event_name == 'release' && 'release' || 'unsigned-build' }}
     timeout-minutes: 90
     defaults:
       run:
@@ -141,8 +143,15 @@ jobs:
           SECRET_APPLE_ID: ${{ secrets.APPLE_ID }}
           SECRET_APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           SECRET_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # Signs the update files (latest.json) that the app installs by itself (docs/GUI.md#updates).
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           extra=()
+          if [[ -z "$TAURI_SIGNING_PRIVATE_KEY" ]]; then
+            [[ -z "$RELEASE_TAG" ]] || { echo "::error::The secret TAURI_SIGNING_PRIVATE_KEY is missing: a release needs signed update files."; exit 1; }
+            extra+=(--config '{"bundle":{"createUpdaterArtifacts":false}}')
+          fi
           if [[ $RUNNER_OS == macOS ]]; then
             if [[ -n "$SECRET_APPLE_SIGNING_IDENTITY" ]]; then
               # Developer ID signing and notarization when the repository has the Apple secrets.
@@ -153,7 +162,7 @@ jobs:
               fi
             else
               # Ad-hoc signature: Apple silicon runs nothing unsigned.
-              extra=(--config '{"bundle":{"macOS":{"signingIdentity":"-"}}}')
+              extra+=(--config '{"bundle":{"macOS":{"signingIdentity":"-"}}}')
             fi
           fi
           npm run tauri -- build --bundles ${{ matrix.bundles }} --config src-tauri/tauri.engine.conf.json "${extra[@]}"
@@ -167,6 +176,15 @@ jobs:
             macOS) cp "$bundle"/dmg/*.dmg dist-app/ ;;
             Windows) cp "$bundle"/nsis/*-setup.exe dist-app/ ;;
           esac
+          # Update files for the app's own updater: a signature (.sig) next to the file that it installs. macOS
+          # installs OpenDIA.app.tar.gz, renamed here with version and architecture.
+          version=$(node -p "require('./package.json').version")
+          case $RUNNER_OS in
+            Linux) sigs=("$bundle"/appimage/*.AppImage.sig) ;;
+            macOS) for f in "$bundle"/macos/*.app.tar.gz*; do [[ -e $f ]] && cp "$f" "dist-app/OpenDIA_${version}_aarch64.app.tar.gz${f##*.app.tar.gz}"; done; sigs=() ;;
+            Windows) sigs=("$bundle"/nsis/*-setup.exe.sig) ;;
+          esac
+          for f in "${sigs[@]}"; do [[ -e $f ]] && cp "$f" dist-app/; done
           ls -la dist-app
 
       - name: Build opendia-worker (Linux, macOS)
@@ -249,6 +267,7 @@ jobs:
           rm -f assets/*.sha256 assets/SHA256SUMS*
       - name: Upload
         run: |
+          node scripts/update-manifest.mjs --tag "$RELEASE_TAG" --dir assets --repo "$GITHUB_REPOSITORY"
           cd assets
           if command -v sha256sum > /dev/null; then sha256sum * > SHA256SUMS.txt; fi
           gh release upload "$RELEASE_TAG" ./* --clobber --repo "$GITHUB_REPOSITORY"

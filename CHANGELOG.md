@@ -9,7 +9,13 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Added
 
+- Desktop app: **Install and restart** in the update notice downloads the new version, checks its
+  signature, installs it and restarts OpenDIA (Windows, macOS and the Linux AppImage; a `.deb` install keeps
+  **Download**). Releases attach signed update files and `latest.json`.
+
 ### Changed
+
+- Analysis settings show the allowed range beside invalid numbers. A q-value must be between 0 and 1, inclusive, before an analysis can start.
 
 ### Fixed
 

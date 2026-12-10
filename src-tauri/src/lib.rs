@@ -73,10 +73,19 @@ fn save_plot_file(path: String, format: String, bytes: Vec<u8>) -> Result<(), St
     std::fs::write(output, bytes).map_err(|e| format!("Cannot save plot: {e}"))
 }
 
+/// The app can install its own update: Windows installer, macOS app and Linux AppImage. A .deb install is updated
+/// with the package manager, so it keeps the Download link.
+#[tauri::command]
+fn app_update_supported() -> bool {
+    !cfg!(target_os = "linux") || std::env::var_os("APPIMAGE").is_some()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(AppState::default())
         .manage(AgentState::default())
         .manage(FastaDownloadState::default())
@@ -122,6 +131,7 @@ pub fn run() {
             ollama_setup_status,
             ollama_setup_open_official,
             open_web_link,
+            app_update_supported,
             ollama_setup_open_selected_installer,
             uniprot_taxonomy_search,
             uniprot_fasta_counts,

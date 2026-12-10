@@ -138,25 +138,45 @@ export function validateAdvanced(tokens: string[]): void {
 
 type NumberRule = [label: string, flag: string, value: number | null, min: number, max: number, integer: boolean];
 
+/** Allowed values of each number setting. The form checks them while you type; buildArgs refuses to run with others. */
+export const NUMBER_LIMITS = {
+  reportQ: {label: 'Precursor q-value cut', flag: '-report:q', min: 0, max: 1, integer: false},
+  peptideQ: {label: 'Peptide q-value cut', flag: '-report:peptide_q', min: 0, max: 1, integer: false},
+  proteinQ: {label: 'Protein q-value cut', flag: '-report:protein_q', min: 0, max: 1, integer: false},
+  peakmapsQ: {label: 'Peak-map q-value cut', flag: '-report:peakmaps_q', min: 0, max: 1, integer: false},
+  peakmapsRtPadding: {label: 'Peak-map RT padding', flag: '-report:peakmaps_rt_padding', min: 0, max: 3600, integer: false},
+  debugLevel: {label: 'Log detail', flag: '-debug', min: 0, max: 10, integer: true},
+  prefilterPairs: {label: 'Survey prefilter pairs', flag: '-fasta_library:prefilter_pairs', min: 0, max: 1e9, integer: true},
+  surveyRuns: {label: 'Survey runs', flag: '-fasta_library:survey_runs', min: 0, max: 1e6, integer: true},
+  missedCleavages: {label: 'Missed cleavages', flag: '-fasta_library:missed_cleavages', min: 0, max: 10, integer: true},
+  maxVariableMods: {label: 'Maximum variable modifications', flag: '-fasta_library:max_variable_mods', min: 0, max: 5, integer: true},
+  minLength: {label: 'Minimum peptide length', flag: '-fasta_library:min_length', min: 4, max: 100, integer: true},
+  maxLength: {label: 'Maximum peptide length', flag: '-fasta_library:max_length', min: 4, max: 100, integer: true},
+  minCharge: {label: 'Minimum precursor charge', flag: '-fasta_library:min_charge', min: 1, max: 10, integer: true},
+  maxCharge: {label: 'Maximum precursor charge', flag: '-fasta_library:max_charge', min: 1, max: 10, integer: true},
+  fragments: {label: 'Library fragments', flag: '-fasta_library:fragments', min: 5, max: 99, integer: true},
+  fastaNce: {label: 'Prediction NCE', flag: '-fasta_library:nce', min: 0, max: 100, integer: false},
+  threads: {label: 'CPU cores', flag: '-threads', min: 0, max: Infinity, integer: true},
+} as const satisfies Partial<Record<keyof AnalysisConfig, {label: string; flag: string; min: number; max: number; integer: boolean}>>;
+export type NumberField = keyof typeof NUMBER_LIMITS;
+
+/** What is wrong with a number setting, in plain words, or '' (blank uses the OpenDIA default). */
+export function numberError(field: NumberField, value: number | null, config?: Partial<AnalysisConfig>): string {
+  if (value === null) return '';
+  const {min, max, integer} = NUMBER_LIMITS[field];
+  if (field === 'threads') return Number.isSafeInteger(value) && value >= 0 ? '' : 'Enter a nonnegative whole number. Use 0 for all cores.';
+  if (!Number.isFinite(value) || value < min || value > max || (integer && !Number.isInteger(value)))
+    return `Enter ${integer ? 'a whole number' : 'a number'} from ${min} to ${max.toLocaleString('en')}${min === 0 && max === 1 ? ' (0.01 = 1%)' : ''}.`;
+  if (field === 'maxLength' && config?.minLength != null && value < config.minLength) return 'Must not be less than the minimum length.';
+  if (field === 'maxCharge' && config?.minCharge != null && value < config.minCharge) return 'Must not be less than the minimum charge.';
+  return '';
+}
+
 function numberRules(c: AnalysisConfig): NumberRule[] {
-  return [
-    ['Precursor q-value cut', '-report:q', c.reportQ, 0, 1, false],
-    ['Peptide q-value cut', '-report:peptide_q', c.peptideQ, 0, 1, false],
-    ['Protein q-value cut', '-report:protein_q', c.proteinQ, 0, 1, false],
-    ['Peak-map q-value cut', '-report:peakmaps_q', c.peakmapsQ, 0, 1, false],
-    ['Peak-map RT padding', '-report:peakmaps_rt_padding', c.peakmapsRtPadding, 0, 3600, false],
-    ['Log detail', '-debug', c.debugLevel, 0, 10, true],
-    ['Survey prefilter pairs', '-fasta_library:prefilter_pairs', c.prefilterPairs, 0, 1e9, true],
-    ['Survey runs', '-fasta_library:survey_runs', c.surveyRuns, 0, 1e6, true],
-    ['Missed cleavages', '-fasta_library:missed_cleavages', c.missedCleavages, 0, 10, true],
-    ['Maximum variable modifications', '-fasta_library:max_variable_mods', c.maxVariableMods, 0, 5, true],
-    ['Minimum peptide length', '-fasta_library:min_length', c.minLength, 4, 100, true],
-    ['Maximum peptide length', '-fasta_library:max_length', c.maxLength, 4, 100, true],
-    ['Minimum precursor charge', '-fasta_library:min_charge', c.minCharge, 1, 10, true],
-    ['Maximum precursor charge', '-fasta_library:max_charge', c.maxCharge, 1, 10, true],
-    ['Library fragments', '-fasta_library:fragments', c.fragments, 5, 99, true],
-    ['Prediction NCE', '-fasta_library:nce', c.fastaNce, 0, 100, false],
-  ];
+  return (Object.keys(NUMBER_LIMITS) as NumberField[]).filter(field => field !== 'threads').map(field => {
+    const {label, flag, min, max, integer} = NUMBER_LIMITS[field];
+    return [label, flag, c[field], min, max, integer];
+  });
 }
 
 export function buildArgs(config: AnalysisConfig): string[] {
@@ -164,8 +184,8 @@ export function buildArgs(config: AnalysisConfig): string[] {
   const errors = checkInputSelection(c.rawFiles, c.reference);
   if (!c.outputDir.trim()) errors.push('Choose an output directory.');
   if (!c.executable.trim()) errors.push('Choose an OpenDIA executable.');
-  if (c.threads !== null && (!Number.isInteger(c.threads) || c.threads < 0)) {
-    errors.push('Threads must be a non-negative integer (0 uses all cores), or blank for the OpenDIA default.');
+  if (numberError('threads', c.threads)) {
+    errors.push('CPU cores must be a nonnegative whole number (0 uses all cores), or blank for the OpenDIA default.');
   }
   for (const [label, , value, min, max, integer] of numberRules(c)) {
     if (value !== null && (!Number.isFinite(value) || value < min || value > max || (integer && !Number.isInteger(value)))) {

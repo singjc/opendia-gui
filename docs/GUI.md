@@ -24,12 +24,20 @@ on this computer**:
   checks it against `SHA256SUMS.txt`, and puts it in `~/.local/bin` (set `OPENDIA_BIN_DIR` to
   change this). Then it runs `opendia-worker install-engine` and `opendia-worker start --open`.
   It does not need administrator rights. After **Copy**, the page looks for OpenDIA on ports
-  8765 to 8767 of this computer and tells you when it runs.
+  8765 to 8767 of this computer. It also looks at once on later visits from this browser.
 - Windows: the page offers the desktop app installer. `opendia-worker` is not available for Windows.
 - The panel also links to the desktop app for your system.
 
-`opendia-worker start --open` (also `run` and `status`) opens the app with its key in the web
-browser of this computer, and shows a short local message instead of the SSH steps. In an SSH
+When the page finds OpenDIA but has no key, the panel changes to **OpenDIA is running on this
+computer**. **Connect this page** asks OpenDIA to open the web app link with its key in a new tab
+of the browser of this computer. The key is not in the reply, so other users of the computer cannot
+get it. The first tab then connects too. OpenDIA opens at most one tab every 5 seconds, and only
+when it runs in a desktop session (not in an SSH session or a batch job). An `opendia-worker`
+older than this feature has no **Connect this page**: run `opendia-worker status` and open the web
+app link that it shows, or paste it in the panel.
+
+`opendia-worker start --open` (also `run` and `status`) opens the web app link with its key in the
+web browser of this computer, and shows a short local message instead of the SSH steps. In an SSH
 session, in a batch job, or without a display, it opens nothing.
 
 To run analyses with the web app, start OpenDIA on your computer (`opendia-worker
@@ -42,8 +50,9 @@ key is after `#`, and the browser does not send that part to the web site.
   blocked it, allow it again in the site settings (the icon left of the address).
 - If your browser blocks the connection (some Safari versions do), open the
   `http://127.0.0.1:…/?key=…` link instead. It shows the same app.
-- The key stays in this browser tab only. In a new tab, open the link again, or paste the
-  `http://127.0.0.1:…/?key=…` link in **Use another computer**.
+- The browser keeps the key (localStorage of the web app), so a reload or a new tab connects again.
+  When OpenDIA starts again, it has a new key: the page forgets the old one and shows
+  **Connect this page**. You can also paste a link in **Use another computer**.
 
 ### Run OpenDIA on another computer (workstation or cluster)
 

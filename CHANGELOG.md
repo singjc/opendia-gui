@@ -15,6 +15,10 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
   links to the desktop app for the system (the installer on Windows).
 - `opendia-worker start --open` (also `run` and `status`) opens the app in the browser of this
   computer.
+- Web version: when OpenDIA runs on this computer but the page has no key, **Connect this page**
+  asks OpenDIA to open the web app with its key in a new tab (desktop sessions only). The page
+  keeps the key for the next visit and forgets it when OpenDIA starts again with a new key. The
+  install panel is hidden while the page is connected.
 
 ### Changed
 

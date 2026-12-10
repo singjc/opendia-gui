@@ -844,3 +844,4 @@ button.qc-bar-row:hover,button.qc-bar-row.selected{background:#eaf4fc;border-rad
 .get-or{margin-top:14px!important}.get-or .button{margin-left:6px}
 .get-other{margin-top:14px;display:inline-flex;gap:6px;align-items:center;padding:0}
 @media(max-width:1140px){.get-opendia-wrap{padding:20px 24px 0}}@media(max-width:680px){.get-opendia-wrap{padding:15px 15px 0}.get-command{flex-direction:column;align-items:stretch}}
+.get-opendia h2 .get-ok{color:#1f8a4c;vertical-align:-3px;margin-right:4px}.get-note{font-size:13px;color:#1f8a4c;margin-left:8px}

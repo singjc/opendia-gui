@@ -18,6 +18,11 @@ export function parseWorkerAddress(text: string): WorkerAddress {
     let url: URL;
     try { url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : `http://${value}`); }
     catch { return {error: 'This is not a link or a port number.'}; }
+    if (url.protocol === 'https:' && /(^|[#&])worker=\d+&key=/.test(url.hash)) {
+      // The web app link: https://…/opendia-gui/#worker=8765&key=…
+      const params = new URLSearchParams(url.hash.slice(1));
+      return parseWorkerAddress(`http://127.0.0.1:${params.get('worker')}/?key=${params.get('key') ?? ''}`);
+    }
     if (url.protocol !== 'http:') return {error: 'The link must start with http://127.0.0.1.'};
     if (url.hostname !== '127.0.0.1' && url.hostname !== 'localhost')
       return {error: `The link must go to 127.0.0.1 (this computer), not to ${url.hostname}. To use another computer, open an SSH tunnel first, then use the link with 127.0.0.1.`};

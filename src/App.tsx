@@ -17,7 +17,7 @@ import WorkerPathPicker from './WorkerPathPicker.tsx';
 import {filterLogLines, progressPercent, nextRunTimes, elapsedLabel, NO_RUN_TIMES, type LogKind, type RunTimes} from './logs.ts';
 import SystemUsagePanel from './SystemUsagePanel.tsx';
 import ConnectWorkerDialog from './ConnectWorkerDialog.tsx';
-import {hostedWorker, workerReachable} from './workerLink.ts';
+import {hadHostedLink, hostedWorker, workerReachable} from './workerLink.ts';
 import ResultsExplorer from './ResultsExplorer.tsx';
 import ChromatogramViewer from './ChromatogramViewer.tsx';
 import AssistantWorkspace from './AssistantWorkspace.tsx';
@@ -214,6 +214,8 @@ export default function App() {
   const [bundledExecutable,setBundledExecutable] = useState('');
   const workerToken = ''; // Automatic HttpOnly cookie from same-origin local worker.
   const [workerConnected,setWorkerConnected] = useState(false);
+  // The first connection attempt has ended (the web version shows the install panel only then, without a flash).
+  const [connectTried,setConnectTried] = useState(false);
   const [workerInfo,setWorkerInfo] = useState<LocalWorkerStatus|null>(null);
   // CPU count of the machine that runs OpenDIA: the desktop itself, or the local worker.
   const detectedCpus = isDesktop ? (navigator.hardwareConcurrency || 0) : workerInfo ? (workerInfo.cpuCount ?? navigator.hardwareConcurrency ?? 0) : null;
@@ -341,7 +343,7 @@ export default function App() {
     let active=true;
     void connectWorker().then(async info=>{
       if(!active)return;
-      setWorkerInfo(info);setWorkerConnected(true);setError('');
+      setWorkerInfo(info);setWorkerConnected(true);setError('');setConnectTried(true);
       // Reattach after a browser reload: native job state lives in the worker.
       try{
         const job=await pollWorkerJob('');
@@ -362,7 +364,7 @@ export default function App() {
         if(job.status==='completed'){publishedCompletedWorkerJob.current=job.id;setCompletedOutput({jobId:job.id,outputDir:job.outputDir});}
       }catch{/* Empty worker history is normal. */}
       setWorkspace(current=>current==='Results'?'Analysis':current);
-    }).catch(error=>{if(active){setWorkerInfo(null);setWorkerConnected(false);setError(error instanceof Error?error.message:String(error));}});
+    }).catch(error=>{if(active){setWorkerInfo(null);setWorkerConnected(false);setConnectTried(true);setError(error instanceof Error?error.message:String(error));}});
     return ()=>{active=false;};
   },[onWorkerOrigin]);
   async function uploadChosenFiles(kind:'raw'|'reference', files:FileList|null){
@@ -754,9 +756,8 @@ export default function App() {
     <main className="main">
       <header className="topbar"><div className="breadcrumb">OpenDIA <span>/</span> <strong>{workspace==='Chromatograms'?'Raw data':workspace}</strong></div><div className="topbar-right"><span className={`dot ${running?'pulse':''}`}/>{running?'Analysis running':isDesktop||workerConnected?'Connected':'Not connected'}<button type="button" className="button secondary small-btn tour-launch" onClick={()=>{setTourTab(workspace);setTourMode('tab');}}><BookOpen size={15}/> Tour this tab</button><button type="button" data-tour="analysis-help" className="icon-button" title="All OpenDIA settings" aria-label="All OpenDIA settings" onClick={()=>setShowHelp(true)}><CircleHelp size={18}/></button></div></header>
       <UpdateBanner notices={updates} settings={updateSettings} onSettings={setUpdateSettings} workerInfo={workerConnected?workerInfo:null} onStatus={setWorkerInfo} busy={running}/>
-      {!isDesktop && workspace==='Analysis' && !workerConnected && (hostedWorker()
-        ? <div className="web-preview-banner" role="status"><strong>Not connected</strong> to OpenDIA on this computer (port {hostedWorker()?.port}). <button type="button" className="text-button" onClick={()=>window.location.reload()}>Try again</button> <button type="button" className="text-button" onClick={()=>setShowConnect(true)}>Use another computer</button></div>
-        : <div className="get-opendia-wrap"><GetOpenDIA onOtherComputer={()=>setShowConnect(true)}/></div>)}
+      {!isDesktop && workspace==='Analysis' && !workerConnected && (!onWorkerOrigin || connectTried) &&
+        <div className="get-opendia-wrap"><GetOpenDIA hadLink={hadHostedLink} onOtherComputer={()=>setShowConnect(true)}/></div>}
       {workspace==='Analysis'?<div className="content">
         <div className="page-head" data-tour="analysis-profile"><div><p className="eyebrow">ANALYSIS WORKSPACE</p><h1>New analysis</h1><p>Add your DIA runs and a protein database or spectral library, then press Run.</p></div><div className="profile-actions"><button type="button" className="button secondary small-btn" disabled={running} onClick={()=>void loadProfile()}><FolderOpen size={15}/> Load settings</button>
           <button type="button" className="button secondary small-btn" onClick={()=>void saveProfile()}><Save size={15}/> Save settings</button>

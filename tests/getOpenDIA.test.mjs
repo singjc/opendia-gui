@@ -61,7 +61,7 @@ test('opendia-worker status --open shows the local link and opens it', async () 
     const text = lines.join('\n');
     if (platform() !== 'win32') {
       assert.match(text, /running on this computer, port 8790/);
-      assert.match(text, new RegExp(`http://127\\.0\\.0\\.1:8790/\\?key=${key}`));
+      assert.match(text, new RegExp(`#worker=8790&key=${key}`));
       assert.doesNotMatch(text, /ssh -N/);
     }
     assert.match(text, /opens in your web browser now/);
@@ -95,4 +95,47 @@ test('install.sh checks the download, installs opendia-worker and starts it', {s
     writeFileSync(join(bin, 'OpenDIA'), '#!/bin/sh\n', {mode: 0o755});
     assert.equal(findEngine({PATH: '/nowhere', OPENDIA_BIN_DIR: bin}, 'linux'), join(bin, 'OpenDIA'));
   } finally { rmSync(dir, {recursive: true, force: true}); }
+});
+
+test('Connect this page: OpenDIA opens the web app link with its key, and never sends the key', async () => {
+  const {createLocalWorker} = await import('../scripts/web-analysis-server.mjs');
+  const temp = mkdtempSync(join(tmpdir(), 'opendia-pair-test-'));
+  const dist = join(temp, 'dist');
+  mkdirSync(dist); writeFileSync(join(dist, 'index.html'), '<html>OpenDIA test</html>');
+  const key = 'e'.repeat(48), app = 'https://singjc.github.io', opened = [];
+  const workers = [];
+  try {
+    const make = openLink => createLocalWorker({dataRoot: temp, outputRoot: join(temp, 'out'), distRoot: dist, port: 0, sessionToken: key, requireKey: true,
+      findInstalledEngine: () => null, appUrl: `${app}/opendia-gui/`, openLink});
+    const worker = await make(url => { opened.push(url); return true; });
+    workers.push(worker);
+    const port = new URL(worker.url).port;
+    const health = await (await fetch(`${worker.url}/api/local/health`, {headers: {Origin: app}})).json();
+    assert.equal(health.pair, true);
+    const pair = () => fetch(`${worker.url}/api/local/pair`, {method: 'POST', headers: {Origin: app, 'Sec-Fetch-Site': 'cross-site'}});
+    const reply = await pair();
+    assert.equal(reply.status, 202);
+    const text = await reply.text();
+    assert.doesNotMatch(text, new RegExp(key));
+    assert.deepEqual(opened, [`${app}/opendia-gui/#worker=${port}&key=${key}`]);
+    assert.equal((await pair()).status, 429, 'at most one tab every few seconds');
+    assert.equal((await fetch(`${worker.url}/api/local/pair`, {method: 'POST', headers: {Origin: 'https://evil.example', 'Sec-Fetch-Site': 'cross-site'}})).status, 403);
+    assert.equal((await fetch(`${worker.url}/api/local/pair`, {method: 'POST'})).status, 404, 'only the web app asks');
+    assert.equal(opened.length, 1);
+    // Without a desktop (SSH session, batch job) there is no pairing.
+    const headless = await make(null);
+    workers.push(headless);
+    assert.equal((await (await fetch(`${headless.url}/api/local/health`)).json()).pair, undefined);
+    assert.equal((await fetch(`${headless.url}/api/local/pair`, {method: 'POST', headers: {Origin: app, 'Sec-Fetch-Site': 'cross-site'}})).status, 404);
+  } finally {
+    for (const worker of workers) await worker.close();
+    rmSync(temp, {recursive: true, force: true});
+  }
+});
+
+test('the connect dialog also takes the web app link', async () => {
+  const {parseWorkerAddress} = await import('../src/remoteWorker.ts');
+  const key = 'f'.repeat(48);
+  assert.deepEqual(parseWorkerAddress(`https://singjc.github.io/opendia-gui/#worker=8766&key=${key}`), {url: `http://127.0.0.1:8766/?key=${key}`, port: 8766, hasKey: true});
+  assert.ok('error' in parseWorkerAddress('https://singjc.github.io/opendia-gui/#worker=8766&key=short'));
 });

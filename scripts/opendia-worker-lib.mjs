@@ -110,19 +110,26 @@ export function browserCommand(platform = process.platform, env = process.env) {
 }
 
 /**
- * Opens the app with its key in the browser of this computer. Only for a desktop session (see browserCommand): the
- * link is on the command line of the browser for a moment. A page file would hide it, but a browser installed as a
- * snap (Ubuntu) cannot read files in ~/.opendia.
+ * Opens a link in the browser of this computer. Only for a desktop session (see browserCommand): the link is on the
+ * command line of the browser for a moment. A page file would hide it, but a browser installed as a snap (Ubuntu)
+ * cannot read files in ~/.opendia.
  */
-export function openInBrowser(state, {env = process.env, platform = process.platform, run = spawn} = {}) {
+export function openUrl(url, {env = process.env, platform = process.platform, run = spawn} = {}) {
   const command = browserCommand(platform, env);
   if (!command) return false;
   try {
-    const child = run(command[0], [...command.slice(1), `http://127.0.0.1:${state.port}/?key=${state.key}`], {detached: true, stdio: 'ignore'});
+    const child = run(command[0], [...command.slice(1), url], {detached: true, stdio: 'ignore'});
     child.on?.('error', () => {});
     child.unref?.();
     return true;
   } catch { return false; }
+}
+
+/** The link that --open opens: the web app with the key (it keeps the key for the next visit), else the worker page. */
+export const openLinkFor = (state, appUrl) => appUrl ? `${appUrl}#worker=${state.port}&key=${state.key}` : `http://127.0.0.1:${state.port}/?key=${state.key}`;
+
+export function openInBrowser(state, {appUrl = '', ...options} = {}) {
+  return openUrl(openLinkFor(state, appUrl), options);
 }
 
 export function stateHome(env = process.env) {
@@ -245,13 +252,13 @@ export async function main(argv, {env = process.env, out = console.log, err = co
   const local = options.open && browserCommand(process.platform, env) !== null;
   const show = state => local
     ? [`OpenDIA is running on this computer, port ${state.port}.${state.log ? ` Log: ${state.log}` : ''}`,
-      `Link: http://127.0.0.1:${state.port}/?key=${state.key}`,
+      `Link: ${openLinkFor(state, appUrl)}`,
       'Analyses keep running when you close the browser or the terminal.',
       'Show this again: opendia-worker status --open    Stop OpenDIA: opendia-worker stop'].join('\n')
     : instructions(state);
   const openApp = state => {
     if (!options.open) return;
-    out(open(state, {env}) ? '\nOpenDIA opens in your web browser now.' : '\nOpen the link above in your web browser.');
+    out(open(state, {env, appUrl}) ? '\nOpenDIA opens in your web browser now.' : '\nOpen the link above in your web browser.');
   };
 
   if (command === 'help') { out(USAGE); return 0; }
@@ -314,7 +321,9 @@ export async function main(argv, {env = process.env, out = console.log, err = co
     let worker;
     try {
       const files = appFiles(home);
-      worker = await createLocalWorker({...options, port, ...files, sessionToken: key, requireKey: true, appUrl});
+      // On a desktop, "Connect this page" in the web app asks OpenDIA to open the web app link here (no SSH session or batch job).
+      const openLink = browserCommand(process.platform, env) ? url => openUrl(url, {env}) : null;
+      worker = await createLocalWorker({...options, port, ...files, sessionToken: key, requireKey: true, appUrl, openLink});
     } catch (error) { err(`OpenDIA could not start: ${error.message}`); return 1; }
     const state = {pid: process.pid, host, port, key, version: WORKER_VERSION, startedAt: Date.now(), log: env.OPENDIA_WORKER_LOG || ''};
     const file = writeState(home, state);

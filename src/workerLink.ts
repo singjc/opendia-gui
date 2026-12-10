@@ -5,7 +5,8 @@
  * The key is in the part after '#', so the browser never sends it to the web host. It goes only to 127.0.0.1.
  */
 const KEY = /^[0-9a-f]{48}$/;
-const STORE = 'opendia-worker';
+/** localStorage key of the port and key of OpenDIA on this computer (the hosted web app only). */
+export const WORKER_STORE = 'opendia-worker';
 export type HostedWorker = {port: number; key: string};
 
 /** Port and key from `worker=8765&key=…` (with or without '#'), or null. */
@@ -22,15 +23,24 @@ export const onWorkerPage = () => browser && window.location.protocol === 'http:
 let hosted: HostedWorker | null = null;
 if (browser && !onWorkerPage()) {
   const fromLink = parseWorkerLink(window.location.hash);
-  // The key stays in this tab only (sessionStorage) and leaves the address bar.
+  // The key leaves the address bar. It is kept in this browser, so that a reload or a new tab connects again; it
+  // is forgotten when OpenDIA refuses it (OpenDIA was started again with a new key).
   if (fromLink) { saveHostedWorker(fromLink); window.history.replaceState(null, '', window.location.pathname + window.location.search); }
-  hosted = fromLink ?? parseWorkerLink(window.sessionStorage.getItem(STORE) ?? '');
+  hosted = fromLink ?? parseWorkerLink(window.localStorage.getItem(WORKER_STORE) ?? window.sessionStorage.getItem(WORKER_STORE) ?? '');
 }
 
 export function saveHostedWorker({port, key}: HostedWorker) {
-  window.sessionStorage.setItem(STORE, `worker=${port}&key=${key}`);
+  window.localStorage.setItem(WORKER_STORE, `worker=${port}&key=${key}`);
+  window.localStorage.setItem('opendia-local-used', '1'); // the install panel then looks for OpenDIA at once (GetOpenDIA.tsx)
+}
+export function forgetHostedWorker() {
+  hosted = null;
+  window.localStorage.removeItem(WORKER_STORE);
+  window.sessionStorage.removeItem(WORKER_STORE);
 }
 export const hostedWorker = () => hosted;
+/** The hosted web app had a key when the page loaded (it may be forgotten later, see forgetHostedWorker). */
+export const hadHostedLink = hosted !== null;
 /** The web version can call a worker: it is the worker page, or the hosted app has a link. */
 export const workerReachable = () => onWorkerPage() || hosted !== null;
 
@@ -53,7 +63,9 @@ export async function workerFetch(path: string, init: RequestInit = {}): Promise
     if (!hosted || (error instanceof DOMException && error.name === 'AbortError')) throw error;
     throw new Error(`Cannot reach OpenDIA on this computer (port ${hosted.port}). Check that it runs: opendia-worker status. If the browser asked to let this site use apps on your device, choose Allow.`);
   }
-  if (hosted && response.status === 401)
-    throw new Error('The link to OpenDIA is old (OpenDIA was started again). Run opendia-worker status and open the new link.');
+  if (hosted && response.status === 401) {
+    forgetHostedWorker();
+    throw new Error('The link to OpenDIA is old (OpenDIA was started again). Connect again below.');
+  }
   return response;
 }

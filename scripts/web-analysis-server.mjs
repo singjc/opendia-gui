@@ -58,7 +58,7 @@ function typedFields(raw){
 
 // resourceRoot holds dist/, resources/formats.json and scripts/stage-bruker-zip.py: the repository, or the folder that the
 // opendia-worker binary unpacks.
-export async function createLocalWorker({appUrl=hostedAppUrl(),engine,dataRoot=homedir(),outputRoot=join(homedir(),'OpenDIA-results'),resourceRoot=sourceRoot,distRoot=join(resourceRoot,'dist'),port=8765,scienceExecutable,ollamaPort=11434,nativePicker=pickNativePaths,sessionToken=randomBytes(24).toString('hex'),findInstalledEngine=findEngine,releaseFetch=fetch,engineInstallRoot,requireKey=false}={}){
+export async function createLocalWorker({appUrl=hostedAppUrl(),engine,dataRoot=homedir(),outputRoot=join(homedir(),'OpenDIA-results'),resourceRoot=sourceRoot,distRoot=join(resourceRoot,'dist'),port=8765,scienceExecutable,ollamaPort=11434,nativePicker=pickNativePaths,sessionToken=randomBytes(24).toString('hex'),findInstalledEngine=findEngine,releaseFetch=fetch,engineInstallRoot,requireKey=false,openLink=null}={}){
   if(!Number.isInteger(port)||port<0||port>65535)throw wrong('Invalid port.');
   if(!Number.isInteger(ollamaPort)||ollamaPort<1||ollamaPort>65535)throw wrong('Invalid local Ollama port.');
   // dataRoot is only where the file browser opens; outputRoot is the default results
@@ -352,6 +352,7 @@ export async function createLocalWorker({appUrl=hostedAppUrl(),engine,dataRoot=h
   let base='';
   const authBytes=Buffer.from(sessionToken);
   const hostedOrigin=appUrl?new URL(appUrl).origin:null;
+  let lastPair=0;
   // A session cookie is issued only by the app's own loopback HTML response.
   // Preserve the explicit header for existing native clients and test tooling.
   // Cookies do not depend on the port: one cookie name per browser-visible port, so that two workers (or a local
@@ -962,7 +963,16 @@ export async function createLocalWorker({appUrl=hostedAppUrl(),engine,dataRoot=h
       if(req.headers['sec-fetch-site']==='cross-site'&&!hosted)throw wrong('Cross-site requests are not permitted.',403);
       if(pathname.startsWith('/api/local/')){
         if(req.headers.origin && !appOrigin(req.headers.origin))throw wrong('Unexpected Origin header.',403);
-        if(pathname==='/api/local/health'&&req.method==='GET')return json(res,200,{service:'OpenDIA localhost worker',connected:false});
+        if(pathname==='/api/local/health'&&req.method==='GET')return json(res,200,{service:'OpenDIA localhost worker',connected:false,...(openLink&&hostedOrigin?{pair:true}:{})});
+        // "Connect this page" in the hosted web app: OpenDIA opens the web app link with its key in the browser of
+        // this computer (openLink). The key itself never goes into the reply, so another user of this computer gains
+        // nothing from the call. At most one browser tab every 5 s.
+        if(pathname==='/api/local/pair'&&req.method==='POST'){
+          if(!openLink||!hosted)throw wrong('Connect with the link that opendia-worker shows.',404);
+          if(Date.now()-lastPair<5000)throw wrong('A browser tab was opened a moment ago.',429);
+          lastPair=Date.now();
+          return json(res,202,{opened:Boolean(await openLink(`${appUrl}#worker=${host.split(':')[1]}&key=${sessionToken}`))});
+        }
         if(!authorized(req,hosted))throw wrong('Worker session token is missing or incorrect.',401);
         if(req.method==='GET'&&pathname==='/api/local/status')return json(res,200,{connected:true,mode:'localhost-only',engine:exe,engineInstalled:Boolean(exe),engineVersion:installedEngineVersion(exe),enginePlatform:enginePlatform(),engineInstall,dataRoot:data,outputRoot:outputs,cpuCount:availableParallelism(),hostname:hostname(),scienceAvailable,rawAvailable,protocolVersion:LOCAL_WORKER_PROTOCOL,workerVersion:WORKER_VERSION,updateCheck:!updateCheckOff()});
         if(req.method==='GET'&&pathname==='/api/local/system')return json(res,200,systemUsage());

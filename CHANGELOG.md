@@ -11,6 +11,10 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Changed
 
+- Engine package: in a Slurm job, the `OpenDIA` command waits up to 5 s for the usage record to be sent, because
+  Slurm stops the processes of a job when it ends. [docs/TELEMETRY.md](docs/TELEMETRY.md#slurm-and-containers)
+  explains Slurm, containers and compute nodes without internet access.
+
 ### Fixed
 
 ## [0.1.0] - 2026-12-10

@@ -144,7 +144,13 @@ record=$(printf '{"schema":1,"id":"%s","install":%s,"app":"cli","engine":%s,"mod
   printf '"precursors":%s,"peptides":%s,"proteins":%s,"median_run_precursors":%s,"wall_seconds":%s,' \
   "$(number "$precursors")" "$(number "$peptides")" "$(number "$proteins")" "$(number "$median")" "$(number "$wall")"
   printf '"peak_memory_mb":%s,"outcome":"%s","error":%s,"pxd":%s}' "$(number "$memory")" "$outcome" "$error" "$pxd")
-# In the background with a short timeout, so that it never holds up the shell or the job.
-( curl -fsS -m 10 -H 'content-type: application/json' -d "$record" \
-    "${OPENDIA_TELEMETRY_URL:-https://opendia-telemetry.opendia.workers.dev}" > /dev/null 2>&1 & )
+# In the background with a short timeout, so that it never holds up the shell. In a Slurm job, wait up to 5 s:
+# Slurm stops all processes of the job when the batch script ends, and that can stop curl before it sends.
+if [ -n "${SLURM_JOB_ID:-}" ]; then
+  curl -fsS -m 5 -H 'content-type: application/json' -d "$record" \
+    "${OPENDIA_TELEMETRY_URL:-https://opendia-telemetry.opendia.workers.dev}" > /dev/null 2>&1
+else
+  ( curl -fsS -m 10 -H 'content-type: application/json' -d "$record" \
+      "${OPENDIA_TELEMETRY_URL:-https://opendia-telemetry.opendia.workers.dev}" > /dev/null 2>&1 & )
+fi
 exit "$status"

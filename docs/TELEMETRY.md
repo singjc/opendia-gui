@@ -76,6 +76,23 @@ end. It reads the counts from the output, and the settings from the options: `-t
 It sends the record in the background with `curl -m 10` and exits with the exit code of the engine. A
 failure category is found only from the standard output, so it is often `other`. Ctrl+C sends nothing.
 
+The record is sent after the engine has finished, so it cannot change the analysis. Without network, curl
+fails without a message, nothing is kept or sent again, and the exit code is still the one of the engine.
+
+### Slurm and containers
+
+- In a Slurm job (`SLURM_JOB_ID` is set), the launcher waits for curl for up to 5 s (`curl -m 5`) before it
+  exits. Slurm stops all processes of a job when the batch script ends, and a curl in the background can be
+  stopped before it sends. A compute node without internet access adds at most these 5 s to the job.
+- The compute node needs HTTPS access to `opendia-telemetry.opendia.workers.dev`, and `curl` must be on the
+  node (or in the container).
+- To turn it off for a job, add `export OPENDIA_TELEMETRY=0` to the batch script.
+- `singularity exec --cleanenv` and `apptainer exec --cleanenv` drop the environment, so pass the setting
+  into the container: `--env OPENDIA_TELEMETRY=0`. The same applies to `OPENDIA_PXD` and to `SLURM_JOB_ID`,
+  which turns on the 5 s wait (`--env SLURM_JOB_ID=$SLURM_JOB_ID`).
+- Each user account has its own install ID in `~/.config/opendia/install-id`, so all jobs of one account
+  count as one install.
+
 `OpenDIA.cmd` on Windows sends nothing.
 
 ## Public totals

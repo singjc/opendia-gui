@@ -72,8 +72,11 @@ fix), run the workflow with **release_tag** set:
 
 ## Browser preview on GitHub Pages
 
-`.github/workflows/web-preview.yml` (run by hand) publishes a read-only build of the frontend that
-can open result tables but cannot run analyses. It refuses to publish unless
+`.github/workflows/web-preview.yml` publishes a build of the frontend to GitHub Pages. It runs by
+itself on each push to `main` that changes the web app (`src/`, `public/`, `index.html`,
+`stats.html`, `vite.config.ts`, `package.json` or `package-lock.json`, and the workflow itself).
+A push publishes like an alpha test build: the same tests and checks, without the acceptance record.
+You can also run it by hand. A manual run refuses to publish unless
 `.github/web-preview/READY.md` records a manual check of the exact commit in Chromium, Firefox and
 the desktop app (copy `READY.example.md`). Pages needs a public repository or a paid plan.
 For an alpha test, tick **Alpha test build** when you run the workflow: it runs the same tests and

@@ -1,5 +1,5 @@
 import React from 'react';
-import { isTauri } from '@tauri-apps/api/core';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import LinkedTraceDock, {type DockSelection} from './LinkedTraceDock.tsx';
@@ -21,6 +21,14 @@ if (popup) {
     }
   } catch { /* A malformed local inspector URL never starts analysis. */ }
 }
+// The desktop window cannot open new windows: web links ("What is new", "Download", help pages) open in the
+// system browser instead (open_web_link in src-tauri/src/ollama_setup.rs).
+if (isTauri()) document.addEventListener('click', event => {
+  const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+  if (!(link instanceof HTMLAnchorElement) || event.defaultPrevented || !/^https?:$/.test(link.protocol) || link.origin === window.location.origin) return;
+  event.preventDefault();
+  void invoke('open_web_link', {url: link.href}).catch(error => console.error(error));
+});
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>{popup
     ? <main className="trace-popup-content">{popupSelection

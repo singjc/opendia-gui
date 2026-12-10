@@ -13,6 +13,9 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Fixed
 
+- Desktop app: web links ("What is new" and "Download" in the update notice, help and usage pages)
+  did nothing. They now open in the system web browser.
+
 ## [0.3.0] - 2026-12-10
 
 ### Added

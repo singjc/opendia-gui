@@ -125,7 +125,7 @@ fn official_url(target: &str, platform: &str) -> Result<&'static str, String> {
     }
 }
 
-fn open_system(url: &str) -> Result<(), String> {
+pub(crate) fn open_system(url: &str) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     let mut command = {
         let mut c = Command::new("explorer.exe");
@@ -168,6 +168,25 @@ pub fn ollama_setup_open_official(target: String) -> Result<(), String> {
     open_system(url)
 }
 
+/// A web link (http or https) that the desktop window may open in the system browser. The webview cannot open new
+/// windows, so links such as "What is new" and "Download" go through here.
+pub(crate) fn web_link(url: &str) -> Result<&str, String> {
+    let lower = url.to_ascii_lowercase();
+    let ok = (lower.starts_with("https://") || lower.starts_with("http://"))
+        && url.len() <= 2048
+        && !url.chars().any(|c| c.is_control() || c.is_whitespace() || c == '"');
+    if ok {
+        Ok(url)
+    } else {
+        Err("Only web links (http or https) can be opened.".into())
+    }
+}
+
+#[tauri::command]
+pub fn open_web_link(url: String) -> Result<(), String> {
+    open_system(web_link(&url)?)
+}
+
 fn is_expected_installer(platform: &str, path: &Path) -> bool {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     match platform {
@@ -205,6 +224,16 @@ pub fn ollama_setup_open_selected_installer(path: String) -> Result<(), String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_web_links_open_in_the_browser() {
+        let release = "https://github.com/singjc/opendia-gui/releases/tag/v0.3.0";
+        assert_eq!(web_link(release).unwrap(), release);
+        assert!(web_link("http://127.0.0.1:8765/").is_ok());
+        for bad in ["file:///etc/passwd", "javascript:alert(1)", "/home/user", "https://a b", "https://x\n--flag", "ftp://x"] {
+            assert!(web_link(bad).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn only_fixed_official_pages_can_be_opened() {

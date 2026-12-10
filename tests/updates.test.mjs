@@ -56,3 +56,12 @@ test('update settings default to on and survive bad storage', () => {
   storage.setItem('opendia-update-settings-v1', 'not json');
   assert.deepEqual(loadUpdateSettings(storage), {enabled: true, dismissed: []});
 });
+
+test('the desktop window opens web links ("What is new", "Download") in the system browser', async () => {
+  const {readFileSync} = await import('node:fs');
+  const main = readFileSync(new URL('../src/main.tsx', import.meta.url), 'utf8');
+  assert.match(main, /if \(isTauri\(\)\) document\.addEventListener\('click'/);
+  assert.match(main, /invoke\('open_web_link', \{url: link\.href\}\)/);
+  const lib = readFileSync(new URL('../src-tauri/src/lib.rs', import.meta.url), 'utf8');
+  assert.match(lib, /generate_handler!\[[^\]]*\bopen_web_link\b/);
+});

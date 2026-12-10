@@ -21,6 +21,7 @@ use assistant_agent::{
 };
 use ollama_setup::{
     ollama_setup_open_official, ollama_setup_open_selected_installer, ollama_setup_status,
+    open_web_link,
 };
 use runner::{
     cancel_analysis, discover_result_artifacts, export_log, get_bundled_opendia, get_opendia_help,
@@ -120,6 +121,7 @@ pub fn run() {
             assistant_ollama_pull,
             ollama_setup_status,
             ollama_setup_open_official,
+            open_web_link,
             ollama_setup_open_selected_installer,
             uniprot_taxonomy_search,
             uniprot_fasta_counts,

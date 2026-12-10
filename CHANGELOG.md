@@ -20,6 +20,8 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Fixed
 
+- `opendia-worker` finds an engine that was installed with `OPENDIA_BIN_DIR` set.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added

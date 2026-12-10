@@ -9,6 +9,14 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [0.1.0] - 2026-12-10
+
+### Added
+
 - Results > Calibration: the precursor (MS1) mass accuracy of each run, with the mass errors of the anchors, the
   fitted model and the accepted window, and the MS1 offset and window in the table of all runs (engines from
   0.1.0-alpha.3).
@@ -21,7 +29,22 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 - Usage and benchmarks: the tables show the newest results first.
 - Usage and benchmarks: CPU efficiency, and a Stages tab with the run time of each part of an analysis.
 
-### Fixed
+### Commits
+
+- Release 0.1.0 (engine and app): first full release, same OpenMS commit as 0.1.0-alpha.3 (13de741)
+- Release 0.1.0-alpha.4 (engine and app): same OpenMS commit, launcher with usage statistics (16efae2)
+- Engine launcher: anonymous usage record after command-line analyses (mode cli) (7ea0794)
+- Stages tab: hover tooltip with the time and share of every part of the bar (a189f0e)
+- Benchmarks: time of each OpenDIA stage from the log (library, passes per run, reports), Stages tab with stacked bars (0960fe5)
+- Benchmarks: CPU time, threads and CPU efficiency in each record (added to the existing results), shown on the page (3efe59a)
+- Benchmarks: threads from the job's CPUs (-t<n> folders when not 16), job memory as -memory_limit (5f5af74)
+- Results > Calibration: precursor (MS1) mass accuracy (errors of the anchors, model, window) and MS1 columns in the run table (146a168)
+- Usage and benchmarks: newest results first in the tables (65d2ec8)
+- Browser preview: deploy-pages v5, upload-pages-artifact v5, configure-pages v6 (deploy-pages v4 no longer finds the artifact) (7062dfb)
+- Link the Usage and benchmarks page from the README (badge and docs list) and name it in the app (73cf969)
+- Benchmarks: 0.1.0-alpha.3 results for the Exploris and Astral sets (1379dd2)
+
+Full list of changes: https://github.com/singjc/opendia-gui/compare/v0.1.0-alpha.3...v0.1.0
 
 ## [engine 0.1.0] - 2026-12-10
 

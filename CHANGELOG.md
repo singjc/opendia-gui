@@ -9,6 +9,14 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [0.4.0] - 2026-12-10
+
+### Added
+
 - Scientific settings now include cross-run retention-time search and inference of peptidoforms, with controls for sharing fragment-ion evidence and reporting localized sites.
 
 - Desktop app: **Install and restart** in the update notice downloads the new version, checks its
@@ -23,6 +31,16 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 - Desktop app: web links ("What is new" and "Download" in the update notice, help and usage pages)
   did nothing. They now open in the system web browser.
+
+### Commits
+
+- Version 0.4.0 (4a80107)
+- Expose cross-run retention time and peptidoform inference settings (f8375a5)
+- Install signed desktop updates in-app and validate analysis settings inline (018b7ac)
+- Test: read sources from the working directory (f5e2051)
+- Desktop: open web links in the system browser (update notice links did nothing) (7063172)
+
+Full list of changes: https://github.com/singjc/opendia-gui/compare/v0.3.0...v0.4.0
 
 ## [0.3.0] - 2026-12-10
 

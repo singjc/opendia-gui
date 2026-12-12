@@ -91,9 +91,12 @@ jobs:
           dnf install -y -q epel-release
           dnf module enable -y -q nodejs:20
           dnf install -y -q nodejs bison flex ninja-build patch pkgconf-pkg-config ccache git zip unzip \
-            perl-IPC-Cmd perl-FindBin perl-Time-Piece autoconf automake libtool libicu
+            perl autoconf automake libtool libicu
           command -v cmake > /dev/null || pipx install cmake
           echo "CC=gcc" >> "$GITHUB_ENV"; echo "CXX=g++" >> "$GITHUB_ENV"
+          # github.workspace is the runner's path; in the container the workspace is elsewhere.
+          echo "VCPKG_BINARY_SOURCES=clear;files,$GITHUB_WORKSPACE/.vcpkg-cache,readwrite" >> "$GITHUB_ENV"
+          echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
           gcc --version | head -1; cmake --version | head -1
           git config --global --add safe.directory '*'
 
@@ -185,6 +188,7 @@ jobs:
         working-directory: o
         run: |
           mkdir -p "$GITHUB_WORKSPACE/.vcpkg-cache"
+          echo "vcpkg binary cache: $VCPKG_BINARY_SOURCES; ccache: $CCACHE_DIR"
           cmake --preset ${{ matrix.preset }} -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} \
             -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/opendia-engine-not-installed" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \

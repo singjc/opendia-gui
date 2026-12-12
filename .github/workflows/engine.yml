@@ -49,7 +49,11 @@ jobs:
         run: |
           node -e '
             const all = [
-              {os: "ubuntu-24.04", platform: "linux-x64", preset: "linux-x64-ci", triplet: "x64-linux-dynamic-vcrel"},
+              // Linux: built on manylinux_2_28 (AlmaLinux 8, glibc 2.28, gcc-toolset), so the engine runs on clusters
+              // with RHEL/Rocky 8 and newer, not only on the newest Ubuntu. Checked on a clean AlmaLinux 8.
+              {os: "ubuntu-24.04", platform: "linux-x64", preset: "linux-x64-ci", triplet: "x64-linux-dynamic-vcrel", cache: "x64-linux-manylinux228",
+               container: {image: "quay.io/pypa/manylinux_2_28_x86_64", volumes: ["/usr/local/lib/android:/host-android", "/opt/hostedtoolcache:/host-toolcache"]},
+               verifyContainer: {image: "almalinux:8"}},
               {os: "macos-15", platform: "macos-arm64", preset: "macos-arm64-ci", triplet: "arm64-osx-dynamic-sysroot-vcrel"},
               {os: "windows-2025", platform: "windows-x64", preset: "windows-x64-ci", triplet: "x64-windows-static-md-release"},
             ];
@@ -67,6 +71,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
     timeout-minutes: 360
     defaults:
       run:
@@ -78,6 +83,20 @@ jobs:
       CCACHE_MAXSIZE: 2G
       CCACHE_COMPRESS: 'true'
     steps:
+      - name: Build tools (manylinux)
+        if: matrix.container
+        run: |
+          # Space: the runner's Android SDK and tool cache, mounted into the container.
+          rm -rf /host-android/* /host-toolcache/CodeQL || true
+          dnf install -y -q epel-release
+          dnf module enable -y -q nodejs:20
+          dnf install -y -q nodejs bison flex ninja-build patch pkgconf-pkg-config ccache git zip unzip \
+            perl-IPC-Cmd perl-FindBin perl-Time-Piece autoconf automake libtool libicu
+          command -v cmake > /dev/null || pipx install cmake
+          echo "CC=gcc" >> "$GITHUB_ENV"; echo "CXX=g++" >> "$GITHUB_ENV"
+          gcc --version | head -1; cmake --version | head -1
+          git config --global --add safe.directory '*'
+
       - uses: actions/checkout@v4
 
       - name: Read the engine pin
@@ -105,11 +124,11 @@ jobs:
 
       # ---------------------------------------------------------------- tools
       - name: Free disk space (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && !matrix.container
         run: sudo rm -rf /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
 
       - name: Install build tools (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && !matrix.container
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq bison flex ninja-build patch pkg-config ccache patchelf
@@ -141,18 +160,18 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .vcpkg-cache
-          key: vcpkg-${{ matrix.triplet }}-${{ hashFiles('o/vcpkg.json', 'o/vcpkg-configuration.json', 'o/vcpkg-overlays/**') }}-${{ github.run_id }}
+          key: vcpkg-${{ matrix.cache || matrix.triplet }}-${{ hashFiles('o/vcpkg.json', 'o/vcpkg-configuration.json', 'o/vcpkg-overlays/**') }}-${{ github.run_id }}
           restore-keys: |
-            vcpkg-${{ matrix.triplet }}-${{ hashFiles('o/vcpkg.json', 'o/vcpkg-configuration.json', 'o/vcpkg-overlays/**') }}-
-            vcpkg-${{ matrix.triplet }}-
+            vcpkg-${{ matrix.cache || matrix.triplet }}-${{ hashFiles('o/vcpkg.json', 'o/vcpkg-configuration.json', 'o/vcpkg-overlays/**') }}-
+            vcpkg-${{ matrix.cache || matrix.triplet }}-
 
       - name: Restore the compiler cache
         id: ccache
         uses: actions/cache/restore@v4
         with:
           path: .ccache
-          key: ccache-${{ matrix.platform }}-${{ steps.pin.outputs.ref }}-${{ github.run_id }}
-          restore-keys: ccache-${{ matrix.platform }}-
+          key: ccache-${{ matrix.cache || matrix.platform }}-${{ steps.pin.outputs.ref }}-${{ github.run_id }}
+          restore-keys: ccache-${{ matrix.cache || matrix.platform }}-
 
       - name: Set up vcpkg
         uses: lukka/run-vcpkg@v11
@@ -235,10 +254,16 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
+    container: ${{ matrix.verifyContainer }}
     defaults:
       run:
         shell: bash
     steps:
+      - name: A clean AlmaLinux 8 (glibc 2.28), with what a cluster node has
+        if: matrix.verifyContainer
+        run: |
+          dnf module enable -y -q nodejs:20
+          dnf install -y -q nodejs tar gzip findutils which procps-ng libicu krb5-libs openssl-libs zlib
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:

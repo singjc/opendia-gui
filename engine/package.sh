@@ -58,6 +58,18 @@ case "$platform" in
     if grep -q 'not found' <<<"$deps" || awk '$2 == "=>" && $3 ~ /^\//' <<<"$deps" | grep -v "$stage/" | grep -vqE '^\s*(linux-vdso|ld-linux|libc\.|libm\.|libdl\.|librt\.|libpthread\.|libresolv\.|libutil\.|libnss_|libstdc\+\+|libgcc_s)'; then
       echo "$deps" >&2; echo "Libraries outside the package" >&2; exit 1
     fi
+    # The system libraries must be old enough for clusters: RHEL/Rocky 8 has glibc 2.28 and GCC 8's libstdc++
+    # (GLIBCXX_3.4.25). Built on manylinux_2_28 (gcc-toolset links newer C++ parts into the binaries), the package
+    # needs no more. A build on a newer distribution fails here, not on the user's cluster.
+    newest() { for f in "$stage/bin/$exe" "$stage"/lib/*.so*; do objdump -T "$f" 2>/dev/null; done |
+      grep -oE "\b$1_[0-9]+(\.[0-9]+)*" | sort -u -V | tail -1; }
+    glibc=$(newest GLIBC); glibcxx=$(newest GLIBCXX)
+    echo "Needs from the system: $glibc, $glibcxx"
+    if [[ $(printf '%s\n' "$glibc" GLIBC_2.28 | sort -V | tail -1) != GLIBC_2.28 ]] ||
+       [[ -n $glibcxx && $(printf '%s\n' "$glibcxx" GLIBCXX_3.4.25 | sort -V | tail -1) != GLIBCXX_3.4.25 ]]; then
+      echo "The package needs $glibc / $glibcxx: newer than RHEL 8 (GLIBC_2.28, GLIBCXX_3.4.25). Build on manylinux_2_28." >&2
+      exit 1
+    fi
     ;;
   macos-*)
     # dylibbundler copies every non-system dylib, rewrites install names relative to the

@@ -96,10 +96,28 @@ export async function createLocalWorker({appUrl=hostedAppUrl(),engine,dataRoot=h
     });
     return {available:true,installed:instruments.some(item=>item.installed),instruments,root};
   }
+  // Adding prediction store parts to the installed engine's store (Scientific settings, FASTA input), followed
+  // through /api/local/prediction-store. Independent of engine updates.
+  let storeInstall={state:'idle'};
+  function startStoreInstall(request={}){
+    if(storeInstall.state==='working'||engineInstall.state==='working')throw wrong('The prediction store is already being installed.',409);
+    const folder=exe&&installedEngineVersion(exe)?dirname(dirname(exe)):null;
+    if(!folder||!enginePredictionStore(folder))throw wrong('The installed OpenDIA has no prediction store to download. Update OpenDIA first.',409);
+    let instruments;
+    try{instruments=storeInstruments(Array.isArray(request.instruments)?request.instruments.join(','):'');}
+    catch(error){throw wrong(error.message,400);}
+    if(!instruments.length)throw wrong('Choose at least one instrument.',400);
+    const root=engineEnv(exe).OPENDIA_PREDICTION_STORE||predictionStoreRoot();
+    storeInstall={state:'working',phase:'checking',received:0,total:0};
+    void storeOf(folder,{root,instruments,fetchImpl:releaseFetch,onProgress:p=>{storeInstall={...storeInstall,...p,state:'working'};}})
+      .then(store=>{storeInstall=store.state==='failed'?{state:'failed',message:store.message,store}:{state:'done',store};});
+    return {started:true};
+  }
   // One engine download at a time; the browser follows it through /api/local/status.
   let engineInstall={state:'idle'};
   function startEngineInstall(request={}){
     if(engineInstall.state==='working')throw wrong('OpenDIA is already being installed.',409);
+    if(storeInstall.state==='working')throw wrong('Wait for the prediction store download to finish.',409);
     if(current&&['preparing','running'].includes(current.status))throw wrong('Wait for the running analysis to finish before installing OpenDIA.',409);
     let instruments;
     try{instruments=storeInstruments(Array.isArray(request.instruments)?request.instruments.join(','):'all');}
@@ -1012,6 +1030,11 @@ export async function createLocalWorker({appUrl=hostedAppUrl(),engine,dataRoot=h
         if(req.method==='GET'&&pathname==='/api/local/engine/latest'){
           try{const {version,release,name,size,platform}=await latestEngine({fetchImpl:releaseFetch});return json(res,200,{version,release,name,size,platform});}
           catch(error){throw wrong(String(error?.message||error).slice(0,400),502);}
+        }
+        if(req.method==='GET'&&pathname==='/api/local/prediction-store')return json(res,200,{...predictionStoreStatus(),install:storeInstall});
+        if(req.method==='POST'&&pathname==='/api/local/prediction-store/install'){
+          if(!appOrigin(req.headers.origin))throw wrong('Expected a request from the OpenDIA app.',403);
+          return json(res,202,startStoreInstall(await readJson(req,4096)));
         }
         if(req.method==='POST'&&pathname==='/api/local/engine/install'){
           if(!appOrigin(req.headers.origin))throw wrong('Expected a request from the OpenDIA app.',403);

@@ -33,13 +33,9 @@ export function EngineInstallPanel({info, onStatus, busy}:{info:LocalWorkerStatu
   // Default: the instruments already in the store, else all.
   const picked = chosen ?? new Set(storeItems.some(item => item.installed) ? storeItems.filter(item => item.installed).map(item => item.id) : storeItems.map(item => item.id));
   const engineCurrent = Boolean(info.engineInstalled && latest && info.engineVersion === latest.version);
-  const toAdd = storeItems.filter(item => picked.has(item.id) && !item.installed);
-  let offer = engineOffer(info, latest);
-  if (engineCurrent && info.predictionStore?.available) {
-    offer = toAdd.length ? {label: `Add the prediction store for ${toAdd.map(item => item.label.replace(/ \(.*/, '')).join(' and ')}`, enabled: true}
-      : {label: 'OpenDIA is up to date', enabled: false};
-  }
-  const showStore = !working && (!info.engineInstalled || !engineCurrent || info.predictionStore?.available);
+  const offer = engineOffer(info, latest);
+  // With a current engine, the store is managed in Scientific settings > Library prediction.
+  const showStore = !working && !engineCurrent;
   const progress = engineInstallText(install);
   const percent = working && (install?.phase === 'downloading' || install?.phase === 'store-downloading') && install.total ? Math.min(100, Math.round((install.received ?? 0) / install.total * 100)) : null;
 

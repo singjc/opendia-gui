@@ -8,6 +8,34 @@ export const LOCAL_WORKER_PROTOCOL = 34;
 export type PredictionStoreResult = {state:'none'|'skipped'|'present'|'installed'|'failed'; root?:string|null; added?:number; parts?:string[]; message?:string};
 /** The prediction store for one instrument: installed, or the bytes that adding it downloads. */
 export type StoreInstrument = {id:string; label:string; installed:boolean; size:number};
+/** A running or finished download of prediction store parts (worker, or desktop app). */
+export type StoreInstallState = {state:'idle'|'working'|'done'|'failed'; phase?:string; part?:string; partIndex?:number; partCount?:number; received?:number; total?:number; message?:string; store?:PredictionStoreResult};
+/** The prediction store of an OpenDIA: whether its engine names a prefilled store, where it is, and per instrument. */
+export type PredictionStoreStatus = {available:boolean; root?:string; instruments?:StoreInstrument[]; install?:StoreInstallState};
+
+/** The instruments of the prefilled store that these runs need: .d runs timsTOF, .raw runs QE (OpenDIA's choice for
+ * instrument auto). An instrument set by hand is used as is; instruments the store has no MS2 for give nothing. */
+export function storeInstrumentsFor(rawFiles:string[], fastaInstrument = 'auto'):string[] {
+  if (fastaInstrument !== 'auto') return ['timsTOF', 'QE'].includes(fastaInstrument) ? [fastaInstrument] : [];
+  const out = new Set<string>();
+  for (const file of rawFiles) {
+    const name = file.replace(/[\\/]+$/, '').toLowerCase();
+    if (name.endsWith('.d') || name.endsWith('.d.zip')) out.add('timsTOF');
+    else if (name.endsWith('.raw')) out.add('QE');
+  }
+  return [...out];
+}
+/** One line about a store download. */
+export function storeInstallText(install:StoreInstallState|undefined):string {
+  if (!install || install.state === 'idle') return '';
+  if (install.state === 'failed') return `The prediction store could not be installed: ${install.message || 'unknown error'}`;
+  if (install.state === 'done') return install.store?.state === 'present' ? 'The prediction store was already installed.' : 'The prediction store is installed: FASTA searches reuse its predictions.';
+  const total = install.total || 0, received = install.received || 0;
+  const part = install.partCount && install.partCount > 1 ? ` (part ${install.partIndex} of ${install.partCount})` : '';
+  if (install.phase === 'store-unpacking') return `Adding the prediction store${part}…`;
+  const amount = total ? ` ${Math.min(100, Math.floor(received / total * 100))}% (${megabytes(received)} of ${megabytes(total)})` : '';
+  return `Downloading the prediction store${part}…${amount}`;
+}
 export type EngineInstallState = {state:'idle'|'working'|'done'|'failed'; phase?:'checking'|'downloading'|'unpacking'|'installing'|'store-downloading'|'store-unpacking'; part?:string; partIndex?:number; partCount?:number; received?:number; total?:number; version?:string; folder?:string; message?:string; store?:PredictionStoreResult};
 export type LocalWorkerStatus = {connected:boolean; mode:string; engine:string|null; engineInstalled?:boolean; engineVersion?:string|null; enginePlatform?:string|null; engineInstall?:EngineInstallState; predictionStore?:{available:boolean; installed?:boolean; instruments?:StoreInstrument[]; root?:string}; dataRoot:string; outputRoot:string; cpuCount?:number; hostname?:string; scienceAvailable?:boolean; crossRunIpfSettings?:boolean; protocolVersion:number; workerVersion?:string|null; updateCheck?:boolean};
 export type LatestEngine = {version:string; release:string; name:string; size:number; platform:string};
@@ -16,12 +44,8 @@ const megabytes = (bytes:number) => `${Math.round(bytes/1024/1024)} MB`;
 /** What the install button offers, given the installed and the newest published version. */
 export function engineOffer(info:Pick<LocalWorkerStatus,'engineInstalled'|'engineVersion'|'predictionStore'>, latest:LatestEngine|null):{label:string; enabled:boolean} {
   if (!info.engineInstalled) return {label: latest ? `Install OpenDIA ${latest.version}` : 'Install OpenDIA', enabled: true};
-  if (latest && info.engineVersion === latest.version) {
-    // An engine with a prefilled prediction store whose download failed or was not done yet.
-    if (info.predictionStore?.available && !info.predictionStore.installed) return {label: 'Install the prediction store', enabled: true};
-    if (info.predictionStore?.instruments?.some(item => !item.installed)) return {label: 'Add to the prediction store', enabled: true};
-    return {label: 'OpenDIA is up to date', enabled: false};
-  }
+  // The prediction store of a current engine is managed in Scientific settings > Library prediction.
+  if (latest && info.engineVersion === latest.version) return {label: 'OpenDIA is up to date', enabled: false};
   return {label: latest ? `Update to OpenDIA ${latest.version}` : 'Install the latest OpenDIA', enabled: true};
 }
 /** One line about an OpenDIA installation, for people who do not know what a release asset is. */
@@ -263,4 +287,15 @@ export async function uploadWorkerDirectory(token:string,input:(File|BrukerMembe
   }
   const finished=await (await request(token,'/api/local/directory/finish',{id})).json() as {path:string};
   return finished.path;
+}
+
+/** The prediction store of the worker's OpenDIA, with a running download (scripts/web-analysis-server.mjs). Null when
+ * the worker is older than this view. */
+export async function workerPredictionStore():Promise<PredictionStoreStatus|null>{
+  try { return await (await request('','/api/local/prediction-store')).json() as PredictionStoreStatus; }
+  catch (error) { if (/HTTP 404|Not found/i.test((error as Error).message)) return null; throw error; }
+}
+/** Starts adding the store parts of these instruments; follow `install` in workerPredictionStore(). */
+export async function installWorkerPredictionStore(instruments:string[]):Promise<void>{
+  await request('','/api/local/prediction-store/install',{instruments});
 }

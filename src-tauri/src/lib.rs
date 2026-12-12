@@ -5,6 +5,7 @@ mod biology;
 mod calibration;
 pub mod mcp;
 mod numpress;
+mod prediction_store;
 mod raw;
 mod ollama_setup;
 mod runner;
@@ -106,6 +107,8 @@ pub fn run() {
             export_log,
             get_opendia_help,
             get_bundled_opendia,
+            prediction_store::prediction_store_status,
+            prediction_store::install_prediction_store,
             discover_result_artifacts,
             read_result_artifact,
             discover_scoring_workflows,

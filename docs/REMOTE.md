@@ -196,8 +196,9 @@ The store comes in parts per instrument. `--instruments` chooses them (the app h
 | `thermo` | Thermo `.raw` (instrument `auto`) | 0.48 GB (RT, MS2) |
 | `all` (default) | both | 0.98 GB |
 
-To add the other instrument later, run `install-engine --instruments <other>` again (or tick it in the app and click
-**Add the prediction store**). It downloads only the missing part into the same store, next to the predictions that
+To add the other instrument later, run `install-engine --instruments <other>` again, or tick it in the app under
+**Scientific settings > Library prediction > Prediction store** and click **Install**. With a FASTA, the app also
+offers the store for the instrument of your runs below the FASTA field. It downloads only the missing part into the same store, next to the predictions that
 your analyses added. Other instruments (`Lumos`, `ThermoTOF`, `SciexTOF`) and other NCE values are not in the
 store: their first search predicts MS2.
 

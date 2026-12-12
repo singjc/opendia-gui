@@ -12,7 +12,9 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 - Prediction store: installing the OpenDIA engine (`opendia-worker install-engine`, **Install OpenDIA**) also downloads
   a prefilled store of PeptDeep predictions for the human proteome, so the first human FASTA search predicts
   nothing. It comes per instrument (timsTOF 0.56 GB, Thermo 0.48 GB, both 0.98 GB): `--instruments` or the checkboxes
-  in the app choose, and another instrument can be added to the same store later. `--prediction-store DIR` chooses its folder (for clusters: one that compute nodes see); the engine remembers
+  in the app choose, and another instrument can be added to the same store later. **Scientific settings > Library
+  prediction > Prediction store** shows what is installed and adds instruments, in the desktop app too; below a FASTA,
+  the app offers the store for the instrument of your runs when it is missing. `--prediction-store DIR` chooses its folder (for clusters: one that compute nodes see); the engine remembers
   it for analyses and job scripts. A folder that cannot be written gives an error that says what to do; the engine
   still installs.
 

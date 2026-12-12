@@ -25,9 +25,10 @@ import GuidedTour from './GuidedTour.tsx';
 import {fullTour, tourFor} from './guidedTour.ts';
 import opendiaLogo from './assets/opendia-logo.svg';
 import type {ResultData} from './results.ts';
-import {connectWorker, startWorkerJob, pollWorkerJob, cancelWorkerJob, uploadWorkerFile, uploadWorkerDirectory, collectDroppedBrukerDirectory, browserRunBlocker, listWorkerHistory, forgetWorkerHistory, deleteWorkerHistoryFiles, readWorkerHistoryLog, suggestedThreads} from './webAnalysis.ts';
+import {connectWorker, startWorkerJob, pollWorkerJob, cancelWorkerJob, uploadWorkerFile, uploadWorkerDirectory, collectDroppedBrukerDirectory, browserRunBlocker, listWorkerHistory, forgetWorkerHistory, deleteWorkerHistoryFiles, readWorkerHistoryLog, suggestedThreads, storeInstrumentsFor} from './webAnalysis.ts';
 import type {BrukerMember, PersistedWorkerJob, LocalWorkerStatus} from './webAnalysis.ts';
 import {EngineInstallPanel} from './EngineInstall.tsx';
+import {PredictionStoreHint, PredictionStorePanel, usePredictionStore} from './PredictionStore.tsx';
 import {UpdateBanner, useUpdateNotices} from './Updates.tsx';
 import {GetOpenDIA} from './GetOpenDIA.tsx';
 import {loadUpdateSettings, saveUpdateSettings} from './updates.ts';
@@ -251,6 +252,9 @@ export default function App() {
 
   const set = <K extends keyof AnalysisConfig>(field:K, value:AnalysisConfig[K])=>setConfig(prev=>({...prev,[field]:value}));
   const running = status === 'running' || status === 'preparing';
+  // The prefilled prediction store of the OpenDIA in use (desktop: bundled or chosen engine; web: the worker's).
+  const predictionStore = usePredictionStore(isDesktop, config.executable, isDesktop || (workerConnected && !!workerInfo?.engineInstalled), `${workerInfo?.engineVersion ?? ''}|${workerInfo?.engineInstall?.state ?? ''}`);
+  const storeNeeded = storeInstrumentsFor(config.rawFiles, config.fastaInstrument);
   function inspectSelectedRaw(path:string){
     setRawInspection(previous=>({path,nonce:(previous?.nonce??0)+1}));
     setWorkspace('Chromatograms');
@@ -801,7 +805,8 @@ export default function App() {
               <button type="button" className="button secondary icon-and-text" disabled={!isDesktop&&(!workerConnected||!!uploading||running)} onClick={()=>void chooseAnalysisPath('reference')}><FolderOpen size={16}/> Browse…</button></div>
               {config.reference&&(downloadedFasta?.path===config.reference
                 ?<small className="field-foot fasta-downloaded"><CheckCircle2 size={13}/> {resultText(downloadedFasta)}</small>
-                :<small className="field-foot">{detectFormat(config.reference,'reference')?.description??'Unrecognised file type. Use a FASTA, PQP or Parquet library.'}</small>)}</>
+                :<small className="field-foot">{detectFormat(config.reference,'reference')?.description??'Unrecognised file type. Use a FASTA, PQP or Parquet library.'}</small>)}
+              {config.reference&&referenceFlag(config.reference)==='-fasta'&&<PredictionStoreHint store={predictionStore} needed={storeNeeded} busy={running}/>}</>
               :null}
               <div hidden={referenceSource!=='uniprot'}><FastaDownloadPanel disabled={running||(!isDesktop&&!!uploading)} available={isDesktop||(workerConnected&&workerInfo?.scienceAvailable!==false)}
                 unavailableReason={!isDesktop&&!workerConnected?'Start OpenDIA on this computer to download from UniProt.':'Downloading from UniProt needs the OpenDIA helper program, which is missing from this installation.'}
@@ -871,6 +876,7 @@ export default function App() {
                 <NumberSetting label="Collision energy (NCE)" field="fastaNce" config={config} set={set} placeholder="30"/>
                 <Field label="Predicted ion mobility"><div className="select-wrap"><select aria-label="Predicted ion mobility" value={config.libraryIm} onChange={e=>set('libraryIm',e.target.value as AnalysisConfig['libraryIm'])}><option value="auto">Automatic (on for timsTOF)</option><option value="on">On</option><option value="off">Off</option></select><ChevronDown size={15}/></div></Field>
               </div>
+              <PredictionStorePanel store={predictionStore} busy={running} suggested={storeNeeded}/>
             </SettingsGroup></>
             :<SettingsGroup title="Spectral library" hint="Options for the library that you chose.">
               <div className="two-col">

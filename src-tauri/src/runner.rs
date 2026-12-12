@@ -228,6 +228,12 @@ fn bundled_engine() -> Option<PathBuf> {
     RESOURCE_DIR.get().and_then(|dir| engine_in(&dir.join("opendia")))
 }
 
+/// The engine folder of `executable` (`<root>/bin/OpenDIA`), or of the engine the app would use when it is empty.
+pub fn engine_root(executable: &str) -> Option<PathBuf> {
+    let exe = if executable.trim().is_empty() { bundled_engine().or_else(installed_engine)? } else { PathBuf::from(executable) };
+    exe.parent().filter(|bin| bin.ends_with("bin")).and_then(Path::parent).map(Path::to_path_buf)
+}
+
 #[tauri::command]
 pub fn get_bundled_opendia() -> Option<String> {
     bundled_engine()
@@ -275,6 +281,12 @@ fn engine_env(executable: &Path) -> Vec<(&'static str, PathBuf)> {
     let managed = root.join("share/OpenMS/openms_thermo_bridge/managed");
     if managed.is_dir() {
         env.push(("OPENMS_THERMO_MANAGED_DIR", managed));
+    }
+    // The store folder chosen at install (opendia-worker install-engine --prediction-store), as the launchers do.
+    if std::env::var_os("OPENDIA_PREDICTION_STORE").is_none() {
+        if let Some(store) = std::fs::read_to_string(root.join("prediction-store.path")).ok().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) {
+            env.push(("OPENDIA_PREDICTION_STORE", PathBuf::from(store)));
+        }
     }
     env
 }

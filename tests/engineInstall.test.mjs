@@ -7,7 +7,7 @@ import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {enginePlatform, findEngine, engineEnv, installedEngineVersion, latestEngine, installEngine, installPredictionStore, predictionStoreRoot, predictionStoreParts, storeInstruments, PredictionStoreError, checkStoreFolder, storeOf} from '../scripts/engine-install.mjs';
 import {createLocalWorker} from '../scripts/web-analysis-server.mjs';
-import {engineInstallText, engineOffer, browserRunBlocker} from '../src/webAnalysis.ts';
+import {engineInstallText, engineOffer, browserRunBlocker, storeInstrumentsFor, storeInstallText} from '../src/webAnalysis.ts';
 
 const posix = process.platform !== 'win32';
 
@@ -310,9 +310,14 @@ test('store progress, success and failure read plainly, and a missing store can 
   assert.match(engineInstallText({state: 'done', version: '0.3.0', store: {state: 'installed', root: '/s'}}), /installed and ready\. Its prediction store is in \/s/);
   assert.match(engineInstallText({state: 'done', version: '0.3.0', store: {state: 'failed', message: 'No permission.'}}), /could not be installed: No permission\./);
   const latest = {version: '0.3.0', release: 'engine-v0.3.0', name: 'x', size: 1, platform: 'linux-x64'};
-  assert.deepEqual(engineOffer({engineInstalled: true, engineVersion: '0.3.0', predictionStore: {available: true, installed: false}}, latest), {label: 'Install the prediction store', enabled: true});
+  assert.deepEqual(engineOffer({engineInstalled: true, engineVersion: '0.3.0', predictionStore: {available: true, installed: false}}, latest), {label: 'OpenDIA is up to date', enabled: false});
   assert.deepEqual(engineOffer({engineInstalled: true, engineVersion: '0.3.0', predictionStore: {available: true, installed: true}}, latest), {label: 'OpenDIA is up to date', enabled: false});
   const tims = {id: 'timsTOF', label: 'Bruker timsTOF (.d)', installed: true, size: 0}, qe = {id: 'QE', label: 'Thermo Orbitrap (.raw)', installed: false, size: 4e8};
-  assert.deepEqual(engineOffer({engineInstalled: true, engineVersion: '0.3.0', predictionStore: {available: true, installed: true, instruments: [tims, qe]}}, latest), {label: 'Add to the prediction store', enabled: true});
+  assert.deepEqual(storeInstrumentsFor(['/d/a.d', '/d/b.d/', 'C:\\x\\c.RAW', 'e.mzML']), ['timsTOF', 'QE']);
+  assert.deepEqual(storeInstrumentsFor(['a.raw'], 'Lumos'), []);
+  assert.deepEqual(storeInstrumentsFor(['a.mzML'], 'QE'), ['QE']);
+  assert.match(storeInstallText({state: 'working', phase: 'store-downloading', partIndex: 1, partCount: 2, received: 1048576, total: 2097152}), /part 1 of 2\)… 50% \(1 MB of 2 MB\)/);
+  assert.match(storeInstallText({state: 'failed', message: 'No permission.'}), /could not be installed: No permission/);
+  void tims; void qe;
   assert.match(engineInstallText({state: 'working', phase: 'store-downloading', partIndex: 2, partCount: 3, received: 1, total: 2}), /part 2 of 3\)…/);
 });

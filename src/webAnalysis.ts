@@ -5,9 +5,11 @@ import {hostedWorker, workerFetch, workerTarget} from './workerLink.ts';
 export const LOCAL_WORKER_PROTOCOL = 34;
 /** Progress of downloading OpenDIA from the latest release (worker side: scripts/engine-install.mjs). */
 /** The prefilled prediction store installed with the engine (scripts/engine-install.mjs installPredictionStore). */
-export type PredictionStoreResult = {state:'none'|'skipped'|'present'|'installed'|'failed'; root?:string|null; added?:number; message?:string};
-export type EngineInstallState = {state:'idle'|'working'|'done'|'failed'; phase?:'checking'|'downloading'|'unpacking'|'installing'|'store-downloading'|'store-unpacking'; received?:number; total?:number; version?:string; folder?:string; message?:string; store?:PredictionStoreResult};
-export type LocalWorkerStatus = {connected:boolean; mode:string; engine:string|null; engineInstalled?:boolean; engineVersion?:string|null; enginePlatform?:string|null; engineInstall?:EngineInstallState; predictionStore?:{available:boolean; installed?:boolean; root?:string}; dataRoot:string; outputRoot:string; cpuCount?:number; hostname?:string; scienceAvailable?:boolean; crossRunIpfSettings?:boolean; protocolVersion:number; workerVersion?:string|null; updateCheck?:boolean};
+export type PredictionStoreResult = {state:'none'|'skipped'|'present'|'installed'|'failed'; root?:string|null; added?:number; parts?:string[]; message?:string};
+/** The prediction store for one instrument: installed, or the bytes that adding it downloads. */
+export type StoreInstrument = {id:string; label:string; installed:boolean; size:number};
+export type EngineInstallState = {state:'idle'|'working'|'done'|'failed'; phase?:'checking'|'downloading'|'unpacking'|'installing'|'store-downloading'|'store-unpacking'; part?:string; partIndex?:number; partCount?:number; received?:number; total?:number; version?:string; folder?:string; message?:string; store?:PredictionStoreResult};
+export type LocalWorkerStatus = {connected:boolean; mode:string; engine:string|null; engineInstalled?:boolean; engineVersion?:string|null; enginePlatform?:string|null; engineInstall?:EngineInstallState; predictionStore?:{available:boolean; installed?:boolean; instruments?:StoreInstrument[]; root?:string}; dataRoot:string; outputRoot:string; cpuCount?:number; hostname?:string; scienceAvailable?:boolean; crossRunIpfSettings?:boolean; protocolVersion:number; workerVersion?:string|null; updateCheck?:boolean};
 export type LatestEngine = {version:string; release:string; name:string; size:number; platform:string};
 
 const megabytes = (bytes:number) => `${Math.round(bytes/1024/1024)} MB`;
@@ -17,6 +19,7 @@ export function engineOffer(info:Pick<LocalWorkerStatus,'engineInstalled'|'engin
   if (latest && info.engineVersion === latest.version) {
     // An engine with a prefilled prediction store whose download failed or was not done yet.
     if (info.predictionStore?.available && !info.predictionStore.installed) return {label: 'Install the prediction store', enabled: true};
+    if (info.predictionStore?.instruments?.some(item => !item.installed)) return {label: 'Add to the prediction store', enabled: true};
     return {label: 'OpenDIA is up to date', enabled: false};
   }
   return {label: latest ? `Update to OpenDIA ${latest.version}` : 'Install the latest OpenDIA', enabled: true};
@@ -42,7 +45,8 @@ export function engineInstallText(install:EngineInstallState|undefined):string {
     case 'store-downloading': {
       const total = install.total || 0, received = install.received || 0;
       const amount = total ? ` ${Math.min(100, Math.floor(received / total * 100))}% (${megabytes(received)} of ${megabytes(total)})` : '';
-      return `Downloading the prediction store (stored PeptDeep predictions)…${amount}`;
+      const part = install.partCount && install.partCount > 1 ? `, part ${install.partIndex} of ${install.partCount}` : '';
+      return `Downloading the prediction store (stored PeptDeep predictions${part})…${amount}`;
     }
     case 'store-unpacking': return 'Adding the prediction store…';
     case 'installing': return 'Adding OpenDIA to your PATH…';
@@ -106,8 +110,8 @@ export async function latestEngineRelease():Promise<LatestEngine>{
   return (await (await request('','/api/local/engine/latest')).json()) as LatestEngine;
 }
 /** Starts downloading and installing it; follow `engineInstall` in the worker status. */
-export async function installLatestEngine():Promise<void>{
-  await request('','/api/local/engine/install',{});
+export async function installLatestEngine(instruments?:string[]):Promise<void>{
+  await request('','/api/local/engine/install',instruments?{instruments}:{});
 }
 export async function startWorkerJob(token:string,config:object):Promise<string>{
   const result=await (await request(token,'/api/local/job',{config})).json() as {id:string};

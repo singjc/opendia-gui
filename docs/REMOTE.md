@@ -52,8 +52,8 @@ flowchart LR
 
    This needs internet. On a cluster, do this on a login node: compute nodes often have no
    internet. The engine goes to `~/.local/share/opendia/` and `OpenDIA` goes on your PATH. Compute
-   nodes that share your home folder find it too. It also downloads the human prediction store (1 GB) to
-   `~/.cache/OpenDIA/predictions`; on a cluster, choose a project folder instead (see
+   nodes that share your home folder find it too. It also downloads the human prediction store (about 1 GB;
+   `--instruments timstof` or `thermo` downloads only 0.6 or 0.5 GB) to `~/.cache/OpenDIA/predictions`; on a cluster, choose a project folder instead (see
    [Prediction store](#prediction-store)). You can also install the engine later with
    **Install OpenDIA** on the Analysis page. While the repository is private, set `GITHUB_TOKEN`
    to a token that can read it first.
@@ -188,6 +188,19 @@ OpenDIA** in the app) also downloads a prefilled store for the human proteome (1
 default digestion; timsTOF `.d` and Thermo `.raw` at NCE 30). The first human FASTA search then needs no prediction.
 Other organisms and settings still work: OpenDIA predicts what is not in the store and adds it.
 
+The store comes in parts per instrument. `--instruments` chooses them (the app has a checkbox per instrument):
+
+| `--instruments` | Data | Download |
+|---|---|---|
+| `timstof` | Bruker timsTOF `.d` | 0.56 GB (RT, CCS, MS2) |
+| `thermo` | Thermo `.raw` (instrument `auto`) | 0.48 GB (RT, MS2) |
+| `all` (default) | both | 0.98 GB |
+
+To add the other instrument later, run `install-engine --instruments <other>` again (or tick it in the app and click
+**Add the prediction store**). It downloads only the missing part into the same store, next to the predictions that
+your analyses added. Other instruments (`Lumos`, `ThermoTOF`, `SciexTOF`) and other NCE values are not in the
+store: their first search predicts MS2.
+
 Where the store goes (first match):
 
 1. `opendia-worker install-engine --prediction-store DIR`
@@ -196,7 +209,8 @@ Where the store goes (first match):
 
 The engine remembers this folder (`prediction-store.path` in the engine folder). Analyses from the app and `OpenDIA` in
 your own job scripts use it, on every node, unless `OPENDIA_PREDICTION_STORE` is set. `--no-prediction-store` skips the
-download. Run `install-engine` again to install the store later or into another folder; it adds only what is missing.
+download. Run `install-engine` again to install the store later, for another instrument or into another folder; it
+adds only what is missing.
 
 **On a cluster:**
 

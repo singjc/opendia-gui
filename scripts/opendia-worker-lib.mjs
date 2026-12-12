@@ -34,14 +34,17 @@ Options:
   --output-root DIR  Default results folder (default: ~/OpenDIA-results)
   --engine FILE      Use this OpenDIA engine (default: the installed one)
   --open             Open OpenDIA in the web browser of this computer (start, run and status)
-  --prediction-store DIR  install-engine: put the prediction store (about 1 GB, grows with use, at most 20 GB)
-                     in DIR instead of $OPENDIA_PREDICTION_STORE or ~/.cache/OpenDIA/predictions
+  --prediction-store DIR  install-engine: put the prediction store (stored PeptDeep predictions; grows with use,
+                     at most 20 GB) in DIR instead of $OPENDIA_PREDICTION_STORE or ~/.cache/OpenDIA/predictions
+  --instruments LIST install-engine: the prediction store for these instruments: timstof (Bruker .d, about
+                     0.6 GB), thermo (Thermo .raw, about 0.5 GB) or all (default, about 1 GB). Run it again
+                     with another instrument to add that one to the same store.
   --no-prediction-store   install-engine: do not download the prediction store
 `;
 
 /** Command and options from the command line. Throws a message for the user on a mistake. */
 export function parseArgs(argv) {
-  const names = {'--port': 'port', '--data-root': 'dataRoot', '--output-root': 'outputRoot', '--engine': 'engine', '--prediction-store': 'predictionStore'};
+  const names = {'--port': 'port', '--data-root': 'dataRoot', '--output-root': 'outputRoot', '--engine': 'engine', '--prediction-store': 'predictionStore', '--instruments': 'instruments'};
   const commands = new Set(['start', 'run', 'status', 'stop', 'install-engine', 'help']);
   let command = 'start';
   const options = {};
@@ -292,20 +295,26 @@ export async function main(argv, {env = process.env, out = console.log, err = co
   }
 
   if (command === 'install-engine') {
-    const {findEngine, installedEngineVersion, latestEngine, installEngine, predictionStoreRoot, storeOf} = await import('./engine-install.mjs');
+    const {findEngine, installedEngineVersion, latestEngine, installEngine, predictionStoreRoot, storeInstruments, storeOf} = await import('./engine-install.mjs');
     const storeRoot = predictionStoreRoot(options.predictionStore, env);
+    let instruments;
+    try { instruments = storeInstruments(options.instruments ?? 'all'); } catch (error) { err(error.message); return 2; }
     let shown = -1, shownStore = -1;
-    const onProgress = ({phase, received = 0, total = 0}) => {
+    let shownPart = '';
+    const onProgress = ({phase, part, partIndex, partCount, received = 0, total = 0}) => {
       const percent = total ? Math.floor(received / total * 10) * 10 : -1;
       if (phase === 'downloading' && percent !== shown && percent >= 0) { shown = percent; out(`  ${percent}%`); }
-      if (phase === 'store-downloading' && percent !== shownStore && percent >= 0) {
-        if (shownStore < 0) out(`Downloading the prediction store to ${storeRoot}…`);
-        shownStore = percent; out(`  ${percent}%`);
+      if (phase === 'store-downloading' && percent >= 0) {
+        if (part !== shownPart) {
+          shownPart = part; shownStore = -1;
+          out(`Downloading the prediction store to ${storeRoot}: part ${partIndex} of ${partCount} (${part}, ${Math.round(total / 1e6)} MB)…`);
+        }
+        if (percent !== shownStore) { shownStore = percent; out(`  ${percent}%`); }
       }
     };
     const report = (store) => {
-      if (store.state === 'installed') out(`The prediction store is installed in ${store.root} (${store.added} new files). OpenDIA predicts only peptides that are not in it.`);
-      else if (store.state === 'present') out(`The prediction store is already in ${store.root}.`);
+      if (store.state === 'installed') out(`The prediction store is installed in ${store.root} (${store.added} new files; parts: ${store.parts.join(', ')}). OpenDIA predicts only peptides that are not in it.`);
+      else if (store.state === 'present') out(`The prediction store for ${instruments.join(' and ')} is already in ${store.root} (parts: ${store.parts.join(', ')}).`);
       else if (store.state === 'skipped') out('No prediction store (--no-prediction-store or OPENDIA_PREDICTION_STORE=none).');
       else if (store.state === 'failed') { err(`The prediction store could not be installed: ${store.message}`); return 1; }
       return 0;
@@ -315,10 +324,10 @@ export async function main(argv, {env = process.env, out = console.log, err = co
       const latest = await latestEngine();
       if (installed && installedEngineVersion(installed) === latest.version) {
         out(`OpenDIA ${latest.version} is already installed: ${installed}`);
-        return report(await storeOf(dirname(dirname(installed)), {root: storeRoot, onProgress}));
+        return report(await storeOf(dirname(dirname(installed)), {root: storeRoot, instruments, onProgress}));
       }
       out(`Installing OpenDIA ${latest.version} (${Math.round((latest.size || 0) / 1e6)} MB)…`);
-      const {exe, pathMessage, store} = await installEngine(latest, {predictionStore: storeRoot, onProgress});
+      const {exe, pathMessage, store} = await installEngine(latest, {predictionStore: storeRoot, instruments, onProgress});
       out(`OpenDIA ${latest.version} is installed: ${exe}${pathMessage ? `\n${pathMessage}` : ''}`);
       return report(store);
     } catch (error) {

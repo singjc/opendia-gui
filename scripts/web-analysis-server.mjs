@@ -14,7 +14,7 @@ import {LOCAL_WORKER_PROTOCOL} from '../src/webAnalysis.ts';
 import {pickNativePaths} from './native-file-dialog.mjs';
 import {ensureResultsIndex,indexedResultsSummary,indexedResultsPage} from './worker-results-index.mjs';
 import {prepareCompressedMzML} from './prepare-compressed-mzml.mjs';
-import {findEngine, engineEnv, enginePlatform, latestEngine, installEngine, installedEngineVersion, hostedAppUrl, enginePredictionStore, predictionStoreInstalled, predictionStoreRoot, storeOf} from './engine-install.mjs';
+import {findEngine, engineEnv, enginePlatform, latestEngine, installEngine, installedEngineVersion, hostedAppUrl, enginePredictionStore, partsFor, predictionStoreRoot, storeInstruments, storePartInstalled, STORE_INSTRUMENTS, storeOf} from './engine-install.mjs';
 
 const sourceRoot=resolve(process.cwd()); // Run from the OpenDIA GUI repository root.
 const execFileAsync=promisify(execFile);
@@ -84,33 +84,42 @@ export async function createLocalWorker({appUrl=hostedAppUrl(),engine,dataRoot=h
     if(!exe)throw wrong('OpenDIA is not installed on this computer yet. Use "Install OpenDIA" first.',409);
     return exe;
   }
-  /** The prefilled prediction store of the installed engine: whether it names one and whether it is installed. */
+  /** The prefilled prediction store of the installed engine, per instrument: installed, and the bytes still to download. */
   function predictionStoreStatus(){
     const folder=exe&&installedEngineVersion(exe)?dirname(dirname(exe)):null;
     const store=folder?enginePredictionStore(folder):null;
     if(!store)return {available:false};
     const root=engineEnv(exe).OPENDIA_PREDICTION_STORE||predictionStoreRoot();
-    return {available:true,installed:predictionStoreInstalled(store,root),root};
+    const instruments=Object.entries(STORE_INSTRUMENTS).map(([id,label])=>{
+      const missing=partsFor(store,[id]).filter(part=>!storePartInstalled(part,root));
+      return {id,label,installed:!missing.length,size:missing.reduce((total,part)=>total+(part.size||0),0)};
+    });
+    return {available:true,installed:instruments.some(item=>item.installed),instruments,root};
   }
   // One engine download at a time; the browser follows it through /api/local/status.
   let engineInstall={state:'idle'};
-  function startEngineInstall(){
+  function startEngineInstall(request={}){
     if(engineInstall.state==='working')throw wrong('OpenDIA is already being installed.',409);
     if(current&&['preparing','running'].includes(current.status))throw wrong('Wait for the running analysis to finish before installing OpenDIA.',409);
+    let instruments;
+    try{instruments=storeInstruments(Array.isArray(request.instruments)?request.instruments.join(','):'all');}
+    catch(error){throw wrong(error.message,400);}
     engineInstall={state:'working',phase:'checking'};
     void (async()=>{
       try{
         const release=await latestEngine({fetchImpl:releaseFetch});
         const onProgress=p=>{engineInstall={...engineInstall,...p,state:'working'};};
+        // The store of the engine OpenDIA runs with (prediction-store.path), else the default.
+        const root=(exe&&engineEnv(exe).OPENDIA_PREDICTION_STORE)||predictionStoreRoot();
         if(exe&&installedEngineVersion(exe)===release.version){
-          // The engine is current: only its prediction store is missing.
+          // The engine is current: add the prediction store parts of the chosen instruments.
           engineInstall={state:'working',phase:'store-downloading',version:release.version,received:0,total:0};
-          const store=await storeOf(dirname(dirname(exe)),{root:predictionStoreRoot(),fetchImpl:releaseFetch,onProgress});
+          const store=await storeOf(dirname(dirname(exe)),{root,instruments,fetchImpl:releaseFetch,onProgress});
           engineInstall={state:'done',version:release.version,folder:dirname(dirname(exe)),message:'',store};
           return;
         }
         engineInstall={state:'working',phase:'downloading',version:release.version,received:0,total:release.size||0};
-        const result=await installEngine(release,{fetchImpl:releaseFetch,installRoot:engineInstallRoot,onProgress});
+        const result=await installEngine(release,{fetchImpl:releaseFetch,installRoot:engineInstallRoot,predictionStore:root,instruments,onProgress});
         useEngine(result.exe);
         engineInstall={state:'done',version:release.version,folder:result.folder,message:result.pathMessage,store:result.store};
       }catch(error){
@@ -1006,7 +1015,7 @@ export async function createLocalWorker({appUrl=hostedAppUrl(),engine,dataRoot=h
         }
         if(req.method==='POST'&&pathname==='/api/local/engine/install'){
           if(!appOrigin(req.headers.origin))throw wrong('Expected a request from the OpenDIA app.',403);
-          return json(res,202,startEngineInstall());
+          return json(res,202,startEngineInstall(await readJson(req,4096).catch(()=>({}))));
         }
         if(req.method==='GET'&&pathname==='/api/local/help')return json(res,200,{text:await engineHelp(url.searchParams.get('detailed')==='1')});
         if(req.method==='GET'&&pathname==='/api/local/fasta/taxonomy')

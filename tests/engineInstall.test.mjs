@@ -1,11 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync, mkdirSync, writeFileSync, chmodSync, symlinkSync, readFileSync, readdirSync, existsSync} from 'node:fs';
+import {mkdtempSync, mkdirSync, writeFileSync, chmodSync, symlinkSync, readFileSync, readdirSync, existsSync, renameSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {dirname, join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {enginePlatform, findEngine, engineEnv, installedEngineVersion, latestEngine, installEngine, installPredictionStore, predictionStoreRoot, predictionStoreInstalled, PredictionStoreError, checkStoreFolder, storeOf} from '../scripts/engine-install.mjs';
+import {enginePlatform, findEngine, engineEnv, installedEngineVersion, latestEngine, installEngine, installPredictionStore, predictionStoreRoot, predictionStoreParts, storeInstruments, PredictionStoreError, checkStoreFolder, storeOf} from '../scripts/engine-install.mjs';
 import {createLocalWorker} from '../scripts/web-analysis-server.mjs';
 import {engineInstallText, engineOffer, browserRunBlocker} from '../src/webAnalysis.ts';
 
@@ -176,31 +176,46 @@ test('install progress and the install button read plainly', () => {
   assert.equal(browserRunBlocker({...ready, engineInstalled: true}), null);
 });
 
-/** A small prefilled store archive (v1/<namespace>/<kind>/seg-*.odps, SHA256SUMS) and the engine.json pointer to it. */
+/** A small prefilled store in three parts, like the real one: rt (all instruments), ms2-tims (timsTOF), ms2-qe (QE).
+ * Returns the engine.json pointer, a fetch that serves the parts (and counts downloads) and the namespaces. */
 function storeArchive(temp, {damaged = false} = {}) {
-  const src = join(temp, 'store-src');
-  const ns = 'a'.repeat(32);
-  mkdirSync(join(src, 'v1', ns, 'rt'), {recursive: true});
-  writeFileSync(join(src, 'v1', ns, 'rt', 'seg-1-host-1-1.odps'), 'segment one');
-  writeFileSync(join(src, 'v1', ns, 'rt', 'seg-2-host-1-2.odps'), 'segment two');
-  writeFileSync(join(src, 'v1', ns, 'NAMESPACE.json'), '{"model":"rt"}');
-  writeFileSync(join(src, 'v1', ns, 'last_used'), '');
+  const rt = 'a'.repeat(32), ms2 = 'b'.repeat(32);
   const sum = (text) => createHash('sha256').update(text).digest('hex');
-  writeFileSync(join(src, 'SHA256SUMS'), [`${sum(damaged ? 'other' : 'segment one')}  v1/${ns}/rt/seg-1-host-1-1.odps`,
-    `${sum('segment two')}  v1/${ns}/rt/seg-2-host-1-2.odps`, ''].join('\n'));
-  const asset = 'opendia-prediction-store-test.tar.gz';
-  const archive = join(temp, asset);
-  execFileSync('tar', ['-czf', archive, '-C', src, 'SHA256SUMS', 'v1']);
-  const bytes = readFileSync(archive);
-  const pointer = {name: 'test', release: 'prediction-store-test', asset, sha256: sum(bytes), size: bytes.length, unpackedSize: 100, namespaces: [ns]};
-  const fetchImpl = async (url) => url.endsWith(`/prediction-store-test/${asset}`)
-    ? new Response(bytes, {headers: {'content-length': String(bytes.length)}}) : new Response('not found', {status: 404});
-  return {pointer, fetchImpl, ns};
+  const parts = [
+    {id: 'rt', instruments: ['all'], ns: rt, files: {'rt/seg-1-host-1-1.odps': 'segment one', 'rt/seg-2-host-1-2.odps': 'segment two'}},
+    {id: 'ms2-tims', instruments: ['timsTOF'], ns: ms2, files: {'ms2/seg-3-host-1-3.odps': 'tims ms2'}},
+    {id: 'ms2-qe', instruments: ['QE'], ns: ms2, files: {'ms2/seg-4-host-2-1.odps': 'qe ms2'}},
+  ];
+  const served = new Map(), downloads = [];
+  const pointer = {name: 'test', release: 'prediction-store-test', namespaces: [rt, ms2], parts: []};
+  for (const part of parts) {
+    const src = join(temp, `store-src-${part.id}`);
+    for (const [rel, text] of Object.entries(part.files)) {
+      mkdirSync(dirname(join(src, 'v1', part.ns, rel)), {recursive: true});
+      writeFileSync(join(src, 'v1', part.ns, rel), text);
+    }
+    writeFileSync(join(src, 'v1', part.ns, 'NAMESPACE.json'), `{"part":"${part.id}"}`);
+    writeFileSync(join(src, 'v1', part.ns, 'last_used'), '');
+    writeFileSync(join(src, 'SHA256SUMS'), Object.entries(part.files)
+      .map(([rel, text]) => `${sum(damaged && part.id === 'rt' && rel.includes('seg-1') ? 'other' : text)}  v1/${part.ns}/${rel}\n`).join(''));
+    const asset = `opendia-prediction-store-test-${part.id}.tar.gz`;
+    execFileSync('tar', ['-czf', join(temp, asset), '-C', src, 'SHA256SUMS', 'v1']);
+    const bytes = readFileSync(join(temp, asset));
+    served.set(asset, bytes);
+    pointer.parts.push({id: part.id, instruments: part.instruments, asset, sha256: sum(bytes), size: bytes.length, unpackedSize: 100, namespaces: [part.ns]});
+  }
+  const fetchImpl = async (url) => {
+    const asset = url.match(/\/prediction-store-test\/([^/]+)$/)?.[1];
+    if (!served.has(asset)) return new Response('not found', {status: 404});
+    downloads.push(asset.replace(/^opendia-prediction-store-test-|\.tar\.gz$/g, ''));
+    return new Response(served.get(asset), {headers: {'content-length': String(served.get(asset).length)}});
+  };
+  return {pointer, fetchImpl, downloads, rt, ms2};
 }
 
-test('the prediction store is added to the store directory, recorded for jobs on other nodes, and kept', {skip: !posix}, async () => {
+test('the prediction store is installed per instrument, other instruments are added later, and the store is recorded for jobs', {skip: !posix}, async () => {
   const temp = mkdtempSync(join(tmpdir(), 'opendia-store-'));
-  const {pointer, fetchImpl, ns} = storeArchive(temp);
+  const {pointer, fetchImpl, downloads, rt, ms2} = storeArchive(temp);
   const engine = fakeEngine(temp, '0.3.0');
   writeFileSync(join(engine, 'engine.json'), JSON.stringify({version: '0.3.0', platform: 'linux-x64', predictionStore: pointer}));
   assert.equal(predictionStoreRoot('', {HOME: '/h'}, 'linux'), '/h/.cache/OpenDIA/predictions');
@@ -209,20 +224,27 @@ test('the prediction store is added to the store directory, recorded for jobs on
   assert.equal(predictionStoreRoot('', {OPENDIA_PREDICTION_STORE: '/project/store'}, 'linux'), '/project/store');
   assert.equal(predictionStoreRoot('none', {}, 'linux'), null);
   assert.equal(predictionStoreRoot('', {OPENDIA_PREDICTION_STORE: 'none'}, 'linux'), null);
+  assert.deepEqual(storeInstruments('thermo'), ['QE']);
+  assert.deepEqual(storeInstruments('timstof, qe'), ['timsTOF', 'QE']);
+  assert.deepEqual(storeInstruments('all'), ['timsTOF', 'QE']);
+  assert.throws(() => storeInstruments('lumos'), /Unknown instrument "lumos". Use timstof, thermo or all/);
 
   // A store that runs already wrote to: its own segment stays, the prefilled ones are added next to it.
   const root = join(temp, 'shared', 'store');
-  mkdirSync(join(root, 'v1', ns, 'rt'), {recursive: true});
-  writeFileSync(join(root, 'v1', ns, 'rt', 'seg-1-host-1-1.odps'), 'written by a run');
-  const phases = [];
-  const result = await installPredictionStore(engine, {root, repo: 'me/opendia', fetchImpl, token: '', onProgress: (p) => phases.push(p.phase)});
-  assert.deepEqual(result, {state: 'installed', root, added: 1});
-  assert.equal(readFileSync(join(root, 'v1', ns, 'rt', 'seg-1-host-1-1.odps'), 'utf8'), 'written by a run');
-  assert.equal(readFileSync(join(root, 'v1', ns, 'rt', 'seg-2-host-1-2.odps'), 'utf8'), 'segment two');
-  assert.ok(existsSync(join(root, 'v1', ns, 'NAMESPACE.json')));
-  assert.deepEqual([...new Set(phases)], ['store-downloading', 'store-unpacking']);
+  mkdirSync(join(root, 'v1', rt, 'rt'), {recursive: true});
+  writeFileSync(join(root, 'v1', rt, 'rt', 'seg-1-host-1-1.odps'), 'written by a run');
+  const progress = [];
+  const result = await installPredictionStore(engine, {root, instruments: ['QE'], repo: 'me/opendia', fetchImpl, token: '', onProgress: (p) => progress.push(p)});
+  assert.deepEqual(result, {state: 'installed', root, added: 2, parts: ['rt', 'ms2-qe']});
+  assert.deepEqual(downloads, ['rt', 'ms2-qe'], 'only the parts of the Thermo instrument');
+  assert.deepEqual([...new Set(progress.map((p) => `${p.phase} ${p.part} ${p.partIndex}/${p.partCount}`))],
+    ['store-downloading rt 1/2', 'store-unpacking rt 1/2', 'store-downloading ms2-qe 2/2', 'store-unpacking ms2-qe 2/2']);
+  assert.equal(readFileSync(join(root, 'v1', rt, 'rt', 'seg-1-host-1-1.odps'), 'utf8'), 'written by a run');
+  assert.equal(readFileSync(join(root, 'v1', rt, 'rt', 'seg-2-host-1-2.odps'), 'utf8'), 'segment two');
+  assert.equal(readFileSync(join(root, 'v1', ms2, 'ms2', 'seg-4-host-2-1.odps'), 'utf8'), 'qe ms2');
+  assert.ok(!existsSync(join(root, 'v1', ms2, 'ms2', 'seg-3-host-1-3.odps')));
   assert.deepEqual(readdirSync(root).filter((name) => name.startsWith('.opendia-')), [], 'no download or unpack leftovers');
-  assert.ok(predictionStoreInstalled(pointer, root));
+  assert.deepEqual(predictionStoreParts(pointer, root).map((part) => part.installed), [true, false, true]);
   // Jobs get the recorded store, unless they set their own.
   const exe = join(engine, 'bin/OpenDIA');
   assert.equal(engineEnv(exe, 'linux', {}).OPENDIA_PREDICTION_STORE, root);
@@ -232,10 +254,27 @@ test('the prediction store is added to the store directory, recorded for jobs on
   assert.equal(execFileSync('sh', [launcher], {env: {PATH: process.env.PATH, HOME: temp}}).toString().trim(), `store=${root}`);
   assert.equal(execFileSync('sh', [launcher], {env: {PATH: process.env.PATH, HOME: temp, OPENDIA_PREDICTION_STORE: '/mine'}}).toString().trim(), 'store=/mine');
 
-  // Installed once: a new engine version or a second worker does not download it again.
-  const again = await installPredictionStore(engine, {root, repo: 'me/opendia', fetchImpl: async () => { throw new Error('no download'); }, token: ''});
-  assert.equal(again.state, 'present');
+  // Installed once: a second worker or a new install does not download it again.
+  const offline = async () => { throw new Error('no download'); };
+  assert.equal((await installPredictionStore(engine, {root, instruments: ['QE'], fetchImpl: offline, token: ''})).state, 'present');
+  // Later the timsTOF part is added to the same store: only that part is downloaded, and nothing is replaced.
+  // Meanwhile OpenDIA compacted the MS2 segments of the QE part into one: still installed.
+  renameSync(join(root, 'v1', ms2, 'ms2', 'seg-4-host-2-1.odps'), join(root, 'v1', ms2, 'ms2', 'seg-9-host-3-1.odps'));
+  downloads.length = 0;
+  const more = await installPredictionStore(engine, {root, instruments: ['timsTOF', 'QE'], repo: 'me/opendia', fetchImpl, token: ''});
+  assert.deepEqual(more, {state: 'installed', root, added: 1, parts: ['rt', 'ms2-tims', 'ms2-qe']});
+  assert.deepEqual(downloads, ['ms2-tims']);
+  assert.equal(readFileSync(join(root, 'v1', ms2, 'NAMESPACE.json'), 'utf8'), '{"part":"ms2-qe"}', 'metadata that is there stays');
+  assert.equal(readFileSync(join(root, 'v1', ms2, 'ms2', 'seg-3-host-1-3.odps'), 'utf8'), 'tims ms2');
+  // Store upkeep moved the MS2 namespace away (over 20 GB): those parts count as missing again.
+  renameSync(join(root, 'v1', ms2), join(root, 'v1', '.trash-ms2'));
+  assert.deepEqual(predictionStoreParts(pointer, root).map((part) => part.installed), [true, false, false]);
+  downloads.length = 0;
+  assert.equal((await installPredictionStore(engine, {root, instruments: ['QE'], repo: 'me/opendia', fetchImpl, token: ''})).state, 'installed');
+  assert.deepEqual(downloads, ['ms2-qe']);
+
   assert.equal((await installPredictionStore(engine, {root: null, fetchImpl, token: ''})).state, 'skipped');
+  assert.equal((await installPredictionStore(engine, {root, instruments: [], fetchImpl, token: ''})).state, 'skipped');
   assert.equal((await installPredictionStore(fakeEngine(join(temp, 'old')), {root, fetchImpl, token: ''})).state, 'none');
 });
 
@@ -262,7 +301,8 @@ test('a prediction store that cannot be written or is damaged fails with what to
   writeFileSync(join(engine, 'engine.json'), JSON.stringify({version: '0.3.0', platform: 'linux-x64', predictionStore: bad.pointer}));
   const root = join(temp, 'store');
   await assert.rejects(installPredictionStore(engine, {root, fetchImpl: bad.fetchImpl, token: ''}), /damaged/);
-  assert.ok(!predictionStoreInstalled(bad.pointer, root));
+  assert.ok(predictionStoreParts(bad.pointer, root).every((part) => !part.installed));
+  assert.ok(!existsSync(join(root, 'v1', 'a'.repeat(32), 'rt', 'seg-2-host-1-2.odps')), 'nothing of a damaged part is added');
 });
 
 test('store progress, success and failure read plainly, and a missing store can be installed again', () => {
@@ -272,4 +312,7 @@ test('store progress, success and failure read plainly, and a missing store can 
   const latest = {version: '0.3.0', release: 'engine-v0.3.0', name: 'x', size: 1, platform: 'linux-x64'};
   assert.deepEqual(engineOffer({engineInstalled: true, engineVersion: '0.3.0', predictionStore: {available: true, installed: false}}, latest), {label: 'Install the prediction store', enabled: true});
   assert.deepEqual(engineOffer({engineInstalled: true, engineVersion: '0.3.0', predictionStore: {available: true, installed: true}}, latest), {label: 'OpenDIA is up to date', enabled: false});
+  const tims = {id: 'timsTOF', label: 'Bruker timsTOF (.d)', installed: true, size: 0}, qe = {id: 'QE', label: 'Thermo Orbitrap (.raw)', installed: false, size: 4e8};
+  assert.deepEqual(engineOffer({engineInstalled: true, engineVersion: '0.3.0', predictionStore: {available: true, installed: true, instruments: [tims, qe]}}, latest), {label: 'Add to the prediction store', enabled: true});
+  assert.match(engineInstallText({state: 'working', phase: 'store-downloading', partIndex: 2, partCount: 3, received: 1, total: 2}), /part 2 of 3\)…/);
 });

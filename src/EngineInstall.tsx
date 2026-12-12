@@ -24,14 +24,29 @@ export function EngineInstallPanel({info, onStatus, busy}:{info:LocalWorkerStatu
     return () => window.clearInterval(timer);
   }, [working, onStatus]);
 
-  const offer = engineOffer(info, latest);
+  // The prediction store comes per instrument: install only what this computer's data needs, add the other later.
+  const storeItems = info.predictionStore?.instruments ?? [
+    {id: 'timsTOF', label: 'Bruker timsTOF (.d)', installed: false, size: 0},
+    {id: 'QE', label: 'Thermo Orbitrap (.raw)', installed: false, size: 0},
+  ];
+  const [chosen, setChosen] = useState<Set<string>|null>(null);
+  // Default: the instruments already in the store, else all.
+  const picked = chosen ?? new Set(storeItems.some(item => item.installed) ? storeItems.filter(item => item.installed).map(item => item.id) : storeItems.map(item => item.id));
+  const engineCurrent = Boolean(info.engineInstalled && latest && info.engineVersion === latest.version);
+  const toAdd = storeItems.filter(item => picked.has(item.id) && !item.installed);
+  let offer = engineOffer(info, latest);
+  if (engineCurrent && info.predictionStore?.available) {
+    offer = toAdd.length ? {label: `Add the prediction store for ${toAdd.map(item => item.label.replace(/ \(.*/, '')).join(' and ')}`, enabled: true}
+      : {label: 'OpenDIA is up to date', enabled: false};
+  }
+  const showStore = !working && (!info.engineInstalled || !engineCurrent || info.predictionStore?.available);
   const progress = engineInstallText(install);
   const percent = working && (install?.phase === 'downloading' || install?.phase === 'store-downloading') && install.total ? Math.min(100, Math.round((install.received ?? 0) / install.total * 100)) : null;
 
   async function start() {
     setStartError('');
     try {
-      await installLatestEngine();
+      await installLatestEngine([...picked]);
       onStatus(await connectWorker());
     } catch (error) { setStartError((error as Error).message); }
   }
@@ -41,6 +56,15 @@ export function EngineInstallPanel({info, onStatus, busy}:{info:LocalWorkerStatu
       OpenDIA is not installed on this computer yet. Install it to run analyses: it is downloaded
       {latest?.size ? ` (${Math.round(latest.size / 1024 / 1024)} MB)` : ''} from the OpenDIA releases and also added to your PATH, so the <code>OpenDIA</code> command works in a terminal.
     </p>}
+    {showStore && <fieldset className="engine-install-store">
+      <legend>Prediction store (stored PeptDeep predictions: the first FASTA search does not have to predict them)</legend>
+      {storeItems.map(item => <label key={item.id} className="checkbox-row">
+        <input type="checkbox" checked={item.installed || picked.has(item.id)} disabled={item.installed || busy}
+          onChange={event => { const next = new Set(picked); if (event.target.checked) next.add(item.id); else next.delete(item.id); setChosen(next); }}/>
+        {item.label}{item.installed ? ': installed' : item.size ? ` (${Math.round(item.size / 1e6)} MB)` : ''}
+      </label>)}
+      {info.predictionStore?.root && <small className="field-foot">In {info.predictionStore.root}</small>}
+    </fieldset>}
     <div className="engine-install-row">
       <button type="button" className={info.engineInstalled ? 'button secondary icon-and-text' : 'button primary icon-and-text'}
         disabled={!offer.enabled || working || busy} onClick={() => void start()}

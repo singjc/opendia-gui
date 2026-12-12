@@ -7,14 +7,64 @@
   "predictionStore": {
     "name": "human-2026_04",
     "release": "prediction-store-human-2026_04",
-    "asset": "opendia-prediction-store-human-2026_04.tar.gz",
-    "sha256": "e96ba2d9dd0e23a66debfb3ff387688c6c7724d4bda3fcc796cdd5669c082a3d",
-    "size": 981814131,
-    "unpackedSize": 1005732770,
     "namespaces": [
       "0c5023427eb6422a3ab8575d230a595e",
       "28fd3b3961145180dea2e5d35b27b3ab",
       "3fe62fb5143496fcd287080af2523266"
+    ],
+    "parts": [
+      {
+        "id": "rt",
+        "instruments": [
+          "all"
+        ],
+        "asset": "opendia-prediction-store-human-2026_04-rt.tar.gz",
+        "sha256": "2e7816c2365d5582d91e38e8740bf1732895330cd24a03579bf93c2f5c282cd2",
+        "size": 64529523,
+        "unpackedSize": 67508916,
+        "namespaces": [
+          "0c5023427eb6422a3ab8575d230a595e"
+        ]
+      },
+      {
+        "id": "ccs",
+        "instruments": [
+          "timsTOF"
+        ],
+        "asset": "opendia-prediction-store-human-2026_04-ccs.tar.gz",
+        "sha256": "e2be329eb28a1d5dd7ce22d6feb343dd2f0ee0e796ea0bed931101822eb7d8cc",
+        "size": 130160936,
+        "unpackedSize": 137602596,
+        "namespaces": [
+          "3fe62fb5143496fcd287080af2523266"
+        ]
+      },
+      {
+        "id": "ms2-timstof",
+        "instruments": [
+          "timsTOF"
+        ],
+        "asset": "opendia-prediction-store-human-2026_04-ms2-timstof.tar.gz",
+        "sha256": "22c6e8cb2f9bf292b88eaba04e5ea69fe8d66c4aa56f452b2b9905ab3109dda4",
+        "size": 369273801,
+        "unpackedSize": 374408120,
+        "namespaces": [
+          "28fd3b3961145180dea2e5d35b27b3ab"
+        ]
+      },
+      {
+        "id": "ms2-qe",
+        "instruments": [
+          "QE"
+        ],
+        "asset": "opendia-prediction-store-human-2026_04-ms2-qe.tar.gz",
+        "sha256": "75145e5508d22adca320281ec635c4e1a18cb03bfc82354b6ba2be931d329f10",
+        "size": 417858027,
+        "unpackedSize": 426212491,
+        "namespaces": [
+          "28fd3b3961145180dea2e5d35b27b3ab"
+        ]
+      }
     ]
   }
 }

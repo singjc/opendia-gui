@@ -53,9 +53,14 @@ the engine CI fails when the namespaces of the packaged models are not the store
 To publish a new store (for example for new models, or another proteome):
 
 1. Make it with an OpenDIA of the engine's OpenMS commit, with a `SHA256SUMS` of its segments and a `README.md`.
-2. `node scripts/prediction-store.mjs pack <store dir> --name human-2026_04` checks the segments, writes
-   `dist-store/opendia-prediction-store-human-2026_04.tar.gz` and sets `predictionStore` in `engine/engine.json`.
-3. `gh release create prediction-store-human-2026_04 dist-store/opendia-prediction-store-human-2026_04.tar.gz
+   Make each instrument in its own run, so that its MS2 segments are separate files (their names have the host and
+   process of the run).
+2. Pack it in parts per instrument, so users download only what their data needs (the header of
+   `scripts/prediction-store.mjs` has the command for the human store). A part names the instruments that need it
+   (`all`, `timsTOF`, `QE`) and globs of its segments; every segment must be in exactly one part. The script checks
+   the segments, writes one `dist-store/opendia-prediction-store-<name>-<part>.tar.gz` per part and sets
+   `predictionStore` in `engine/engine.json`.
+3. `gh release create prediction-store-human-2026_04 dist-store/*.tar.gz
    --title "OpenDIA prediction store human-2026_04" --notes-file <store dir>/README.md --latest=false`
 4. Release the engine (above): only engines built after step 2 name the store.
 

@@ -4,15 +4,21 @@ import {hostedWorker, workerFetch, workerTarget} from './workerLink.ts';
 // appear "connected" while silently rejecting newer input formats.
 export const LOCAL_WORKER_PROTOCOL = 34;
 /** Progress of downloading OpenDIA from the latest release (worker side: scripts/engine-install.mjs). */
-export type EngineInstallState = {state:'idle'|'working'|'done'|'failed'; phase?:'checking'|'downloading'|'unpacking'|'installing'; received?:number; total?:number; version?:string; folder?:string; message?:string};
-export type LocalWorkerStatus = {connected:boolean; mode:string; engine:string|null; engineInstalled?:boolean; engineVersion?:string|null; enginePlatform?:string|null; engineInstall?:EngineInstallState; dataRoot:string; outputRoot:string; cpuCount?:number; hostname?:string; scienceAvailable?:boolean; crossRunIpfSettings?:boolean; protocolVersion:number; workerVersion?:string|null; updateCheck?:boolean};
+/** The prefilled prediction store installed with the engine (scripts/engine-install.mjs installPredictionStore). */
+export type PredictionStoreResult = {state:'none'|'skipped'|'present'|'installed'|'failed'; root?:string|null; added?:number; message?:string};
+export type EngineInstallState = {state:'idle'|'working'|'done'|'failed'; phase?:'checking'|'downloading'|'unpacking'|'installing'|'store-downloading'|'store-unpacking'; received?:number; total?:number; version?:string; folder?:string; message?:string; store?:PredictionStoreResult};
+export type LocalWorkerStatus = {connected:boolean; mode:string; engine:string|null; engineInstalled?:boolean; engineVersion?:string|null; enginePlatform?:string|null; engineInstall?:EngineInstallState; predictionStore?:{available:boolean; installed?:boolean; root?:string}; dataRoot:string; outputRoot:string; cpuCount?:number; hostname?:string; scienceAvailable?:boolean; crossRunIpfSettings?:boolean; protocolVersion:number; workerVersion?:string|null; updateCheck?:boolean};
 export type LatestEngine = {version:string; release:string; name:string; size:number; platform:string};
 
 const megabytes = (bytes:number) => `${Math.round(bytes/1024/1024)} MB`;
 /** What the install button offers, given the installed and the newest published version. */
-export function engineOffer(info:Pick<LocalWorkerStatus,'engineInstalled'|'engineVersion'>, latest:LatestEngine|null):{label:string; enabled:boolean} {
+export function engineOffer(info:Pick<LocalWorkerStatus,'engineInstalled'|'engineVersion'|'predictionStore'>, latest:LatestEngine|null):{label:string; enabled:boolean} {
   if (!info.engineInstalled) return {label: latest ? `Install OpenDIA ${latest.version}` : 'Install OpenDIA', enabled: true};
-  if (latest && info.engineVersion === latest.version) return {label: 'OpenDIA is up to date', enabled: false};
+  if (latest && info.engineVersion === latest.version) {
+    // An engine with a prefilled prediction store whose download failed or was not done yet.
+    if (info.predictionStore?.available && !info.predictionStore.installed) return {label: 'Install the prediction store', enabled: true};
+    return {label: 'OpenDIA is up to date', enabled: false};
+  }
   return {label: latest ? `Update to OpenDIA ${latest.version}` : 'Install the latest OpenDIA', enabled: true};
 }
 /** One line about an OpenDIA installation, for people who do not know what a release asset is. */
@@ -20,7 +26,12 @@ export function engineInstallText(install:EngineInstallState|undefined):string {
   if (!install || install.state === 'idle') return '';
   if (install.state === 'failed') return `OpenDIA could not be installed: ${install.message || 'unknown error'}`;
   const version = install.version ? ` ${install.version}` : '';
-  if (install.state === 'done') return [`OpenDIA${version} is installed and ready.`, install.message].filter(Boolean).join(' ');
+  if (install.state === 'done') {
+    const store = install.store;
+    const storeText = store?.state === 'installed' ? `Its prediction store is in ${store.root}: FASTA searches predict only peptides that are not in it.`
+      : store?.state === 'failed' ? `But its prediction store could not be installed: ${store.message}` : '';
+    return [`OpenDIA${version} is installed and ready.`, install.message, storeText].filter(Boolean).join(' ');
+  }
   switch (install.phase) {
     case 'downloading': {
       const total = install.total || 0, received = install.received || 0;
@@ -28,6 +39,12 @@ export function engineInstallText(install:EngineInstallState|undefined):string {
       return `Downloading OpenDIA${version}…${amount}`;
     }
     case 'unpacking': return 'Unpacking OpenDIA…';
+    case 'store-downloading': {
+      const total = install.total || 0, received = install.received || 0;
+      const amount = total ? ` ${Math.min(100, Math.floor(received / total * 100))}% (${megabytes(received)} of ${megabytes(total)})` : '';
+      return `Downloading the prediction store (stored PeptDeep predictions)…${amount}`;
+    }
+    case 'store-unpacking': return 'Adding the prediction store…';
     case 'installing': return 'Adding OpenDIA to your PATH…';
     default: return 'Looking for the latest OpenDIA…';
   }

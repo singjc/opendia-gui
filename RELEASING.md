@@ -29,8 +29,9 @@ pre-releases.
    `node scripts/version.mjs engine 0.2.0 --openms-ref <commit>`
 2. Optional but recommended: commit, push, then run **Actions > OpenDIA engine > Run workflow**.
    It builds and checks all three platforms without publishing anything.
-3. Commit and push the change, then publish a release:
-   `gh release create engine-v0.2.0 --title "OpenDIA engine 0.2.0" --notes ""`
+3. Commit and push the change, then publish a release. `--latest=false` keeps the newest app release
+   Latest (the desktop app updates from `releases/latest`; CI also restores it):
+   `gh release create engine-v0.2.0 --title "OpenDIA engine 0.2.0" --notes "" --latest=false`
 4. CI builds each platform, runs the engine on a small Thermo `.raw` file and a FASTA on a clean
    machine (checks .NET/Thermo and ONNX prediction), installs it on PATH, and attaches
    `opendia-engine-0.2.0-<platform>.tar.gz|zip` and `SHA256SUMS-engine.txt` to the release.
@@ -41,6 +42,22 @@ jobs: the dependencies built so far are cached.
 To rebuild a published engine release from the current `main` (for example after a packaging
 fix), run the workflow with **release_tag** set:
 `gh workflow run engine.yml -f release_tag=engine-v0.2.0`. It replaces the attached archives.
+
+## Prediction store
+
+An engine can name a prefilled store of PeptDeep predictions (`predictionStore` in `engine/engine.json`). Installing
+the engine (`opendia-worker install-engine`, **Install OpenDIA** in the web app) then downloads it into the store
+directory of OpenDIA (docs/REMOTE.md#prediction-store). The store only helps an engine whose models it was made with:
+the engine CI fails when the namespaces of the packaged models are not the store's.
+
+To publish a new store (for example for new models, or another proteome):
+
+1. Make it with an OpenDIA of the engine's OpenMS commit, with a `SHA256SUMS` of its segments and a `README.md`.
+2. `node scripts/prediction-store.mjs pack <store dir> --name human-2026_04` checks the segments, writes
+   `dist-store/opendia-prediction-store-human-2026_04.tar.gz` and sets `predictionStore` in `engine/engine.json`.
+3. `gh release create prediction-store-human-2026_04 dist-store/opendia-prediction-store-human-2026_04.tar.gz
+   --title "OpenDIA prediction store human-2026_04" --notes-file <store dir>/README.md --latest=false`
+4. Release the engine (above): only engines built after step 2 name the store.
 
 ## Release the app
 

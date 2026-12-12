@@ -26,7 +26,7 @@ export function EngineInstallPanel({info, onStatus, busy}:{info:LocalWorkerStatu
 
   const offer = engineOffer(info, latest);
   const progress = engineInstallText(install);
-  const percent = working && install?.phase === 'downloading' && install.total ? Math.min(100, Math.round((install.received ?? 0) / install.total * 100)) : null;
+  const percent = working && (install?.phase === 'downloading' || install?.phase === 'store-downloading') && install.total ? Math.min(100, Math.round((install.received ?? 0) / install.total * 100)) : null;
 
   async function start() {
     setStartError('');
@@ -50,7 +50,7 @@ export function EngineInstallPanel({info, onStatus, busy}:{info:LocalWorkerStatu
       {info.engineInstalled && info.engineVersion && <small className="field-foot">Installed: OpenDIA {info.engineVersion}</small>}
     </div>
     {percent !== null && <progress max={100} value={percent} aria-label="OpenDIA download progress"/>}
-    {progress && <small className={install?.state === 'failed' ? 'field-foot engine-install-error' : 'field-foot'}>{progress}</small>}
+    {progress && <small className={install?.state === 'failed' || install?.store?.state === 'failed' ? 'field-foot engine-install-error' : 'field-foot'}>{progress}</small>}
     {startError && <small className="field-foot engine-install-error">{startError}</small>}
     {lookupError && !info.engineInstalled && <small className="field-foot engine-install-error">Could not check for the latest OpenDIA: {lookupError}</small>}
   </div>;

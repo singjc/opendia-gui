@@ -25,6 +25,12 @@ if [ -d "$here/share/OpenMS/openms_thermo_bridge/managed" ]; then
   OPENMS_THERMO_MANAGED_DIR="$here/share/OpenMS/openms_thermo_bridge/managed"
   export OPENMS_THERMO_MANAGED_DIR
 fi
+# The prediction store that "opendia-worker install-engine" installed (prediction-store.path), so batch jobs on any
+# node use the same store. A set OPENDIA_PREDICTION_STORE wins.
+if [ -z "${OPENDIA_PREDICTION_STORE:-}" ] && [ -f "$here/prediction-store.path" ]; then
+  OPENDIA_PREDICTION_STORE=$(head -n 1 "$here/prediction-store.path")
+  [ -n "$OPENDIA_PREDICTION_STORE" ] && export OPENDIA_PREDICTION_STORE
+fi
 engine="$here/bin/OpenDIA"
 
 # ---- usage statistics -------------------------------------------------------------------

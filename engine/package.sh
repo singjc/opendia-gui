@@ -149,7 +149,12 @@ thermo_license=$(find "$build" \( -iname 'ThermoRawFileReader-License.doc' -o \(
 if [[ -n "$thermo_license" ]]; then cp "$thermo_license" "$stage/LICENSES/ThermoRawFileReader-License.doc"; fi
 if [[ -n "$dotnet" && -f "$dotnet/LICENSE.txt" ]]; then cp "$dotnet/LICENSE.txt" "$stage/LICENSES/dotnet-LICENSE.txt"; fi
 openms_ref=$(git -C "$source" rev-parse HEAD 2>/dev/null || echo unknown)
-printf '{"version":"%s","platform":"%s","openmsRef":"%s"}\n' "$version" "$platform" "$openms_ref" > "$stage/engine.json"
+# The prefilled prediction store of this engine (engine/engine.json predictionStore), which the installers download.
+VERSION=$version PLATFORM=$platform REF=$openms_ref PIN="$here/engine.json" node -e '
+  const pin = JSON.parse(require("fs").readFileSync(process.env.PIN, "utf8"));
+  const out = {version: process.env.VERSION, platform: process.env.PLATFORM, openmsRef: process.env.REF};
+  if (pin.predictionStore) out.predictionStore = pin.predictionStore;
+  console.log(JSON.stringify(out));' > "$stage/engine.json"
 
 # ---- smoke test: the packaged OpenDIA starts from its own folder ---------------
 status=0

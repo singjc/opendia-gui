@@ -16,3 +16,4 @@ src-tauri/engine-bundle/
 public/opendia-wasm-extraction/
 /build/
 __pycache__/
+dist-store/

@@ -298,3 +298,14 @@ jobs:
           cat *.sha256 > SHA256SUMS-engine.txt
           rm -f *.sha256
           gh release upload "$RELEASE_TAG" ./* --clobber --repo "$GITHUB_REPOSITORY"
+      - name: Keep the newest app release Latest
+        # The desktop app updates from releases/latest/download/latest.json: an engine release marked Latest would
+        # hide it until the next app release.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          app=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 100 \
+            --json tagName,createdAt -q '[.[] | select(.tagName | test("^v[0-9]"))] | sort_by(.createdAt) | last | .tagName')
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" -q .tag_name 2> /dev/null || true)
+          if [[ -n $app && $latest != "$app" ]]; then gh release edit "$app" --latest --repo "$GITHUB_REPOSITORY"; fi
+          echo "Latest release: $(gh api "repos/$GITHUB_REPOSITORY/releases/latest" -q .tag_name)"

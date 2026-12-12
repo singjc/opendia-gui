@@ -1,6 +1,6 @@
 /** Finds, downloads and installs the portable OpenDIA engine (see engine/package.sh) for the local worker. */
 import {createHash} from 'node:crypto';
-import {createWriteStream, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync} from 'node:fs';
+import {createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, statfsSync, writeFileSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {basename, dirname, join, resolve} from 'node:path';
 import {execFile} from 'node:child_process';
@@ -89,6 +89,13 @@ export function engineEnv(executable, platform = process.platform, env = process
   }
   const managed = join(root, 'share', 'OpenMS', 'openms_thermo_bridge', 'managed');
   if (existsSync(managed)) extra.OPENMS_THERMO_MANAGED_DIR = managed;
+  // The store that the engine was installed with, so jobs on every node use it (a set variable wins).
+  if (!env.OPENDIA_PREDICTION_STORE) {
+    try {
+      const store = readFileSync(join(root, 'prediction-store.path'), 'utf8').trim();
+      if (store) extra.OPENDIA_PREDICTION_STORE = store;
+    } catch { /* no record: OpenDIA uses its default */ }
+  }
   return extra;
 }
 
@@ -140,9 +147,11 @@ async function download(asset, {fetchImpl, token}) {
 
 /**
  * Downloads, checks and unpacks the engine into `installRoot`, then runs its install script so
- * OpenDIA is on PATH for terminals too. Returns the OpenDIA binary.
+ * OpenDIA is on PATH for terminals too, and adds the prefilled prediction store that the engine names
+ * (`predictionStore`: a store directory, null for none). A store that cannot be installed does not undo the engine:
+ * the result then has `store.state` 'failed' and `store.message` says what to do.
  */
-export async function installEngine(engine, {installRoot = defaultInstallRoot(), fetchImpl = fetch, token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN, onProgress = () => {}, platform = process.platform, runInstaller = true} = {}) {
+export async function installEngine(engine, {installRoot = defaultInstallRoot(), fetchImpl = fetch, token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN, onProgress = () => {}, platform = process.platform, runInstaller = true, predictionStore = predictionStoreRoot()} = {}) {
   if (!engine.sha256) throw new Error('The release has no checksum for the engine; not installing it.');
   mkdirSync(installRoot, {recursive: true});
   const name = engine.name.replace(/\.(tar\.gz|zip)$/, '');
@@ -190,5 +199,179 @@ export async function installEngine(engine, {installRoot = defaultInstallRoot(),
       pathMessage = `OpenDIA works in this app, but could not be added to PATH: ${String(error.stderr || error.message).trim().slice(0, 300)}`;
     }
   }
-  return {exe, folder: target, pathMessage};
+  const store = await storeOf(target, {root: predictionStore, fetchImpl, token, onProgress});
+  return {exe, folder: target, pathMessage, store};
+}
+
+/** installPredictionStore, with failures as a result: {state: 'failed', message, root}. */
+export async function storeOf(folder, options) {
+  try { return await installPredictionStore(folder, options); }
+  catch (error) { return {state: 'failed', root: options.root, message: String(error.message || error).slice(0, 900)}; }
+}
+
+// ---- prediction store -----------------------------------------------------------------------------------------------
+// OpenDIA keeps PeptDeep predictions in a store that all runs share (OpenMS src/topp/OpenDIA, PredictionStore.h). An
+// engine can name a prefilled store in its engine.json ("predictionStore": release, asset, sha256, size, unpackedSize,
+// namespaces); installing the engine then downloads it and adds its segments to the store of this computer.
+
+/** Name of the file in an engine folder that records the store directory that the engine was installed with. */
+export const STORE_RECORD = 'prediction-store.path';
+
+/** The store directory that OpenDIA uses (same rule as PredStore::root): `option`, else $OPENDIA_PREDICTION_STORE, else
+ * the user cache directory. Returns null for "none" (no store). */
+export function predictionStoreRoot(option = '', env = process.env, platform = process.platform) {
+  const chosen = option || env.OPENDIA_PREDICTION_STORE || '';
+  if (chosen === 'none') return null;
+  if (chosen) return resolve(chosen);
+  if (platform === 'win32') return join(env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'OpenDIA', 'predictions');
+  if (platform === 'darwin') return join(env.HOME || homedir(), 'Library', 'Caches', 'OpenDIA', 'predictions');
+  return join(env.XDG_CACHE_HOME || join(env.HOME || homedir(), '.cache'), 'OpenDIA', 'predictions');
+}
+
+/** The prefilled store that an engine folder names in its engine.json, or null. */
+export function enginePredictionStore(folder) {
+  try {
+    const store = JSON.parse(readFileSync(join(folder, 'engine.json'), 'utf8')).predictionStore;
+    return store && typeof store.asset === 'string' && typeof store.release === 'string' && /^[0-9a-f]{64}$/.test(store.sha256) ? store : null;
+  } catch { return null; }
+}
+
+const marker = (store) => `.opendia-installed-${store.asset.replace(/\.(tar\.gz|tgz)$/, '')}`;
+
+/** Whether the prefilled store of `store` is already in the store directory `root`. */
+export function predictionStoreInstalled(store, root) {
+  return Boolean(store && root && isFile(join(root, 'v1', marker(store))));
+}
+
+/** An error about the store directory, with what the user can do. */
+export class PredictionStoreError extends Error {}
+
+function storeHelp(root, what) {
+  return `${what} OpenDIA still works without it, but predicts every peptide in the first FASTA search. To use another folder, ` +
+    'choose one that you can write to and that has 2 GB free (on a cluster: a project or scratch folder that the compute nodes ' +
+    `also see, not node-local /tmp), then run: opendia-worker install-engine --prediction-store /path/to/folder ` +
+    `(or set OPENDIA_PREDICTION_STORE=/path/to/folder before starting OpenDIA and install again). Current folder: ${root}`;
+}
+
+/** Throws a PredictionStoreError unless `root` can be created and written and has `needed` bytes free. */
+export function checkStoreFolder(root, needed = 0) {
+  const v1 = join(root, 'v1');
+  const probe = join(v1, `.tmp-write-check-${process.pid}`);
+  try {
+    mkdirSync(v1, {recursive: true});
+    writeFileSync(probe, '');
+    rmSync(probe, {force: true});
+  } catch (error) {
+    const why = ['EACCES', 'EPERM'].includes(error.code) ? 'you have no permission to write there'
+      : error.code === 'EROFS' ? 'the file system is read-only'
+      : error.code === 'EDQUOT' ? 'your disk quota is full'
+      : error.code === 'ENOSPC' ? 'the disk is full'
+      : `${error.code || 'error'}: ${error.message}`;
+    throw new PredictionStoreError(storeHelp(root, `The prediction store cannot be written to ${root} (${why}).`));
+  }
+  try {
+    const fs = statfsSync(v1);
+    const free = Number(fs.bavail) * Number(fs.bsize);
+    if (needed && free < needed) {
+      throw new PredictionStoreError(storeHelp(root,
+        `The prediction store needs ${Math.ceil(needed / 1e9 * 10) / 10} GB free in ${root}, but there are only ${Math.floor(free / 1e8) / 10} GB.`));
+    }
+  } catch (error) {
+    if (error instanceof PredictionStoreError) throw error;
+    // statfs is not available everywhere; the copy below still reports a full disk.
+  }
+}
+
+/** Every regular file below `dir`, as paths relative to it ('/'-separated). */
+function filesBelow(dir, prefix = '') {
+  const out = [];
+  for (const entry of readdirSync(join(dir, prefix), {withFileTypes: true})) {
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) out.push(...filesBelow(dir, rel));
+    else if (entry.isFile()) out.push(rel);
+  }
+  return out;
+}
+
+const sha256File = (path) => createHash('sha256').update(readFileSync(path)).digest('hex');
+
+/**
+ * Downloads the prefilled prediction store that the engine in `folder` names and adds it to the store directory
+ * `root` (default: the one OpenDIA uses). Segments go in as the store's own writers do (temporary name, then rename),
+ * so a store that other runs use meanwhile stays valid, and segments already there are kept. Records the directory in
+ * the engine folder (`prediction-store.path`) so jobs on other nodes use the same store.
+ * Returns {state: 'none' | 'skipped' | 'present' | 'installed', root, added}. Throws PredictionStoreError when the
+ * folder cannot be written or is too small.
+ */
+export async function installPredictionStore(folder, {root = predictionStoreRoot(), repo = releaseRepository(), fetchImpl = fetch,
+  token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN, onProgress = () => {}} = {}) {
+  const store = enginePredictionStore(folder);
+  if (!store) return {state: 'none', root, added: 0};
+  if (!root) return {state: 'skipped', root, added: 0};
+  const record = () => { try { writeFileSync(join(folder, STORE_RECORD), `${root}\n`); } catch { /* the launcher then uses the default */ } };
+  if (predictionStoreInstalled(store, root)) { record(); return {state: 'present', root, added: 0}; }
+  checkStoreFolder(root, (store.size || 0) + (store.unpackedSize || 0) * 1.1);
+
+  const archive = join(root, `.opendia-download-${process.pid}.tar.gz`);
+  const unpack = join(root, `.opendia-unpack-${process.pid}`);
+  let added = 0;
+  try {
+    const url = `https://github.com/${repo}/releases/download/${encodeURIComponent(store.release)}/${encodeURIComponent(store.asset)}`;
+    let asset = {name: store.asset, browser_download_url: url, url};
+    if (token) {
+      // A private repository serves assets only through the API.
+      const reply = await fetchImpl(`https://api.github.com/repos/${repo}/releases/tags/${encodeURIComponent(store.release)}`, {headers: githubHeaders(token)});
+      const found = reply.ok ? (await reply.json()).assets?.find((item) => item.name === store.asset) : null;
+      if (found) asset = found;
+    }
+    const reply = await download(asset, {fetchImpl, token});
+    const total = Number(reply.headers.get('content-length')) || store.size || 0;
+    const hash = createHash('sha256');
+    let received = 0;
+    const meter = new Transform({transform(chunk, _encoding, done) {
+      hash.update(chunk); received += chunk.length; onProgress({phase: 'store-downloading', received, total}); done(null, chunk);
+    }});
+    try {
+      await pipeline(Readable.fromWeb(reply.body), meter, createWriteStream(archive));
+    } catch (error) {
+      if (['ENOSPC', 'EDQUOT'].includes(error.code)) throw new PredictionStoreError(storeHelp(root, `The disk became full while downloading the prediction store (${error.code}).`));
+      throw error;
+    }
+    if (hash.digest('hex') !== store.sha256) throw new Error('The downloaded prediction store is damaged (checksum mismatch). Try again.');
+    onProgress({phase: 'store-unpacking', received, total});
+    mkdirSync(unpack);
+    const systemTar = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+    const tar = process.platform === 'win32' && isFile(systemTar) ? systemTar : 'tar';
+    await execFileAsync(tar, ['-xzf', archive, '-C', unpack], {windowsHide: true, maxBuffer: 16 * 1024 * 1024});
+    // The archive lists the checksum of each segment: a damaged segment never enters the store.
+    const sums = new Map(readFileSync(join(unpack, 'SHA256SUMS'), 'utf8').split('\n').filter(Boolean)
+      .map((line) => line.trim().split(/\s+/)).map(([sum, path]) => [path.replace(/^\.\//, ''), sum]));
+    for (const rel of filesBelow(unpack).filter((path) => path.startsWith('v1/'))) {
+      const parts = rel.split('/');
+      // v1/<namespace>/NAMESPACE.json | last_used | <kind>/seg-*.odps; nothing else is the store's.
+      if (!/^[0-9a-f]{32}$/.test(parts[1] ?? '')) continue;
+      const dest = join(root, ...parts);
+      if (existsSync(dest)) continue;
+      const segment = parts.length === 4 && /^seg-.+\.odps$/.test(parts[3]);
+      if (segment && sha256File(join(unpack, rel)) !== sums.get(rel)) throw new Error(`The prediction store segment ${rel} is damaged.`);
+      if (!segment && parts.length !== 3) continue;
+      mkdirSync(dirname(dest), {recursive: true});
+      const temporary = join(dirname(dest), `.tmp-${parts.at(-1)}`);
+      renameSync(join(unpack, rel), temporary);
+      renameSync(temporary, dest);
+      if (segment) added += 1;
+    }
+    writeFileSync(join(root, 'v1', marker(store)), `${store.sha256}\n`);
+  } catch (error) {
+    if (error instanceof PredictionStoreError) throw error;
+    if (['EACCES', 'EPERM', 'EROFS', 'ENOSPC', 'EDQUOT'].includes(error.code)) {
+      throw new PredictionStoreError(storeHelp(root, `The prediction store could not be written to ${root} (${error.code}).`));
+    }
+    throw error;
+  } finally {
+    rmSync(archive, {force: true});
+    rmSync(unpack, {recursive: true, force: true});
+  }
+  record();
+  return {state: 'installed', root, added};
 }

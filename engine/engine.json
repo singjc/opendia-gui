@@ -1,7 +1,20 @@
 {
-  "version": "0.2.0",
+  "version": "0.3.0",
   "openmsRepository": "OpenMS/OpenMS",
-  "openmsRef": "841b3a7ab09503a34c879e6ef49d2db3eaeca6f5",
+  "openmsRef": "cfcbe55ac87dd4011ce2935275368702344fc8a3",
   "dotnetChannel": "8.0",
-  "releaseRepository": "singjc/opendia-gui"
+  "releaseRepository": "singjc/opendia-gui",
+  "predictionStore": {
+    "name": "human-2026_04",
+    "release": "prediction-store-human-2026_04",
+    "asset": "opendia-prediction-store-human-2026_04.tar.gz",
+    "sha256": "e96ba2d9dd0e23a66debfb3ff387688c6c7724d4bda3fcc796cdd5669c082a3d",
+    "size": 981814131,
+    "unpackedSize": 1005732770,
+    "namespaces": [
+      "0c5023427eb6422a3ab8575d230a595e",
+      "28fd3b3961145180dea2e5d35b27b3ab",
+      "3fe62fb5143496fcd287080af2523266"
+    ]
+  }
 }

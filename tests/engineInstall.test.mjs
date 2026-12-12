@@ -1,11 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync, mkdirSync, writeFileSync, chmodSync, symlinkSync, readFileSync, existsSync} from 'node:fs';
+import {mkdtempSync, mkdirSync, writeFileSync, chmodSync, symlinkSync, readFileSync, readdirSync, existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {enginePlatform, findEngine, engineEnv, installedEngineVersion, latestEngine, installEngine} from '../scripts/engine-install.mjs';
+import {enginePlatform, findEngine, engineEnv, installedEngineVersion, latestEngine, installEngine, installPredictionStore, predictionStoreRoot, predictionStoreInstalled, PredictionStoreError, checkStoreFolder, storeOf} from '../scripts/engine-install.mjs';
 import {createLocalWorker} from '../scripts/web-analysis-server.mjs';
 import {engineInstallText, engineOffer, browserRunBlocker} from '../src/webAnalysis.ts';
 
@@ -174,4 +174,102 @@ test('install progress and the install button read plainly', () => {
   const ready = {connected: true, uploading: false, rawFiles: ['a.raw'], reference: 'b.fasta', previewError: ''};
   assert.match(browserRunBlocker({...ready, engineInstalled: false}), /Install OpenDIA first/);
   assert.equal(browserRunBlocker({...ready, engineInstalled: true}), null);
+});
+
+/** A small prefilled store archive (v1/<namespace>/<kind>/seg-*.odps, SHA256SUMS) and the engine.json pointer to it. */
+function storeArchive(temp, {damaged = false} = {}) {
+  const src = join(temp, 'store-src');
+  const ns = 'a'.repeat(32);
+  mkdirSync(join(src, 'v1', ns, 'rt'), {recursive: true});
+  writeFileSync(join(src, 'v1', ns, 'rt', 'seg-1-host-1-1.odps'), 'segment one');
+  writeFileSync(join(src, 'v1', ns, 'rt', 'seg-2-host-1-2.odps'), 'segment two');
+  writeFileSync(join(src, 'v1', ns, 'NAMESPACE.json'), '{"model":"rt"}');
+  writeFileSync(join(src, 'v1', ns, 'last_used'), '');
+  const sum = (text) => createHash('sha256').update(text).digest('hex');
+  writeFileSync(join(src, 'SHA256SUMS'), [`${sum(damaged ? 'other' : 'segment one')}  v1/${ns}/rt/seg-1-host-1-1.odps`,
+    `${sum('segment two')}  v1/${ns}/rt/seg-2-host-1-2.odps`, ''].join('\n'));
+  const asset = 'opendia-prediction-store-test.tar.gz';
+  const archive = join(temp, asset);
+  execFileSync('tar', ['-czf', archive, '-C', src, 'SHA256SUMS', 'v1']);
+  const bytes = readFileSync(archive);
+  const pointer = {name: 'test', release: 'prediction-store-test', asset, sha256: sum(bytes), size: bytes.length, unpackedSize: 100, namespaces: [ns]};
+  const fetchImpl = async (url) => url.endsWith(`/prediction-store-test/${asset}`)
+    ? new Response(bytes, {headers: {'content-length': String(bytes.length)}}) : new Response('not found', {status: 404});
+  return {pointer, fetchImpl, ns};
+}
+
+test('the prediction store is added to the store directory, recorded for jobs on other nodes, and kept', {skip: !posix}, async () => {
+  const temp = mkdtempSync(join(tmpdir(), 'opendia-store-'));
+  const {pointer, fetchImpl, ns} = storeArchive(temp);
+  const engine = fakeEngine(temp, '0.3.0');
+  writeFileSync(join(engine, 'engine.json'), JSON.stringify({version: '0.3.0', platform: 'linux-x64', predictionStore: pointer}));
+  assert.equal(predictionStoreRoot('', {HOME: '/h'}, 'linux'), '/h/.cache/OpenDIA/predictions');
+  assert.equal(predictionStoreRoot('', {HOME: '/h', XDG_CACHE_HOME: '/c'}, 'linux'), '/c/OpenDIA/predictions');
+  assert.equal(predictionStoreRoot('', {HOME: '/h'}, 'darwin'), '/h/Library/Caches/OpenDIA/predictions');
+  assert.equal(predictionStoreRoot('', {OPENDIA_PREDICTION_STORE: '/project/store'}, 'linux'), '/project/store');
+  assert.equal(predictionStoreRoot('none', {}, 'linux'), null);
+  assert.equal(predictionStoreRoot('', {OPENDIA_PREDICTION_STORE: 'none'}, 'linux'), null);
+
+  // A store that runs already wrote to: its own segment stays, the prefilled ones are added next to it.
+  const root = join(temp, 'shared', 'store');
+  mkdirSync(join(root, 'v1', ns, 'rt'), {recursive: true});
+  writeFileSync(join(root, 'v1', ns, 'rt', 'seg-1-host-1-1.odps'), 'written by a run');
+  const phases = [];
+  const result = await installPredictionStore(engine, {root, repo: 'me/opendia', fetchImpl, token: '', onProgress: (p) => phases.push(p.phase)});
+  assert.deepEqual(result, {state: 'installed', root, added: 1});
+  assert.equal(readFileSync(join(root, 'v1', ns, 'rt', 'seg-1-host-1-1.odps'), 'utf8'), 'written by a run');
+  assert.equal(readFileSync(join(root, 'v1', ns, 'rt', 'seg-2-host-1-2.odps'), 'utf8'), 'segment two');
+  assert.ok(existsSync(join(root, 'v1', ns, 'NAMESPACE.json')));
+  assert.deepEqual([...new Set(phases)], ['store-downloading', 'store-unpacking']);
+  assert.deepEqual(readdirSync(root).filter((name) => name.startsWith('.opendia-')), [], 'no download or unpack leftovers');
+  assert.ok(predictionStoreInstalled(pointer, root));
+  // Jobs get the recorded store, unless they set their own.
+  const exe = join(engine, 'bin/OpenDIA');
+  assert.equal(engineEnv(exe, 'linux', {}).OPENDIA_PREDICTION_STORE, root);
+  assert.equal(engineEnv(exe, 'linux', {OPENDIA_PREDICTION_STORE: '/mine'}).OPENDIA_PREDICTION_STORE, undefined);
+  const launcher = join(engine, 'OpenDIA');
+  writeFileSync(launcher, readFileSync('engine/launcher/OpenDIA', 'utf8').replace(/^# ---- usage statistics[\s\S]*$/m, 'echo "store=$OPENDIA_PREDICTION_STORE"\n'));
+  assert.equal(execFileSync('sh', [launcher], {env: {PATH: process.env.PATH, HOME: temp}}).toString().trim(), `store=${root}`);
+  assert.equal(execFileSync('sh', [launcher], {env: {PATH: process.env.PATH, HOME: temp, OPENDIA_PREDICTION_STORE: '/mine'}}).toString().trim(), 'store=/mine');
+
+  // Installed once: a new engine version or a second worker does not download it again.
+  const again = await installPredictionStore(engine, {root, repo: 'me/opendia', fetchImpl: async () => { throw new Error('no download'); }, token: ''});
+  assert.equal(again.state, 'present');
+  assert.equal((await installPredictionStore(engine, {root: null, fetchImpl, token: ''})).state, 'skipped');
+  assert.equal((await installPredictionStore(fakeEngine(join(temp, 'old')), {root, fetchImpl, token: ''})).state, 'none');
+});
+
+test('a prediction store that cannot be written or is damaged fails with what to do, and the engine still installs', {skip: !posix || process.getuid?.() === 0}, async () => {
+  const temp = mkdtempSync(join(tmpdir(), 'opendia-store-bad-'));
+  const {pointer, fetchImpl} = storeArchive(temp);
+  const engine = fakeEngine(temp, '0.3.0');
+  writeFileSync(join(engine, 'engine.json'), JSON.stringify({version: '0.3.0', platform: 'linux-x64', predictionStore: pointer}));
+  const locked = join(temp, 'locked');
+  mkdirSync(locked);
+  chmodSync(locked, 0o555);
+  try {
+    await assert.rejects(installPredictionStore(engine, {root: join(locked, 'store'), fetchImpl, token: ''}), (error) =>
+      error instanceof PredictionStoreError && /no permission to write/.test(error.message) &&
+      /--prediction-store \/path\/to\/folder/.test(error.message) && /OPENDIA_PREDICTION_STORE/.test(error.message) && /compute nodes/.test(error.message));
+    const failed = await storeOf(engine, {root: join(locked, 'store'), fetchImpl, token: ''});
+    assert.equal(failed.state, 'failed');
+    assert.match(failed.message, /cannot be written/);
+  } finally { chmodSync(locked, 0o755); }
+  assert.throws(() => checkStoreFolder(join(temp, 'roomy'), 1e18), /needs .* GB free/);
+  // A checksum mismatch never enters the store.
+  const bad = storeArchive(join(temp, 'b'), {damaged: true});
+  mkdirSync(join(temp, 'b'), {recursive: true});
+  writeFileSync(join(engine, 'engine.json'), JSON.stringify({version: '0.3.0', platform: 'linux-x64', predictionStore: bad.pointer}));
+  const root = join(temp, 'store');
+  await assert.rejects(installPredictionStore(engine, {root, fetchImpl: bad.fetchImpl, token: ''}), /damaged/);
+  assert.ok(!predictionStoreInstalled(bad.pointer, root));
+});
+
+test('store progress, success and failure read plainly, and a missing store can be installed again', () => {
+  assert.match(engineInstallText({state: 'working', phase: 'store-downloading', received: 512 * 1048576, total: 1024 * 1048576}), /prediction store.*50% \(512 MB of 1024 MB\)/);
+  assert.match(engineInstallText({state: 'done', version: '0.3.0', store: {state: 'installed', root: '/s'}}), /installed and ready\. Its prediction store is in \/s/);
+  assert.match(engineInstallText({state: 'done', version: '0.3.0', store: {state: 'failed', message: 'No permission.'}}), /could not be installed: No permission\./);
+  const latest = {version: '0.3.0', release: 'engine-v0.3.0', name: 'x', size: 1, platform: 'linux-x64'};
+  assert.deepEqual(engineOffer({engineInstalled: true, engineVersion: '0.3.0', predictionStore: {available: true, installed: false}}, latest), {label: 'Install the prediction store', enabled: true});
+  assert.deepEqual(engineOffer({engineInstalled: true, engineVersion: '0.3.0', predictionStore: {available: true, installed: true}}, latest), {label: 'OpenDIA is up to date', enabled: false});
 });

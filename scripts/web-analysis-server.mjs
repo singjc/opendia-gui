@@ -14,7 +14,7 @@ import {LOCAL_WORKER_PROTOCOL} from '../src/webAnalysis.ts';
 import {pickNativePaths} from './native-file-dialog.mjs';
 import {ensureResultsIndex,indexedResultsSummary,indexedResultsPage} from './worker-results-index.mjs';
 import {prepareCompressedMzML} from './prepare-compressed-mzml.mjs';
-import {findEngine, engineEnv, enginePlatform, latestEngine, installEngine, installedEngineVersion, hostedAppUrl} from './engine-install.mjs';
+import {findEngine, engineEnv, enginePlatform, latestEngine, installEngine, installedEngineVersion, hostedAppUrl, enginePredictionStore, predictionStoreInstalled, predictionStoreRoot, storeOf} from './engine-install.mjs';
 
 const sourceRoot=resolve(process.cwd()); // Run from the OpenDIA GUI repository root.
 const execFileAsync=promisify(execFile);
@@ -84,6 +84,14 @@ export async function createLocalWorker({appUrl=hostedAppUrl(),engine,dataRoot=h
     if(!exe)throw wrong('OpenDIA is not installed on this computer yet. Use "Install OpenDIA" first.',409);
     return exe;
   }
+  /** The prefilled prediction store of the installed engine: whether it names one and whether it is installed. */
+  function predictionStoreStatus(){
+    const folder=exe&&installedEngineVersion(exe)?dirname(dirname(exe)):null;
+    const store=folder?enginePredictionStore(folder):null;
+    if(!store)return {available:false};
+    const root=engineEnv(exe).OPENDIA_PREDICTION_STORE||predictionStoreRoot();
+    return {available:true,installed:predictionStoreInstalled(store,root),root};
+  }
   // One engine download at a time; the browser follows it through /api/local/status.
   let engineInstall={state:'idle'};
   function startEngineInstall(){
@@ -93,11 +101,18 @@ export async function createLocalWorker({appUrl=hostedAppUrl(),engine,dataRoot=h
     void (async()=>{
       try{
         const release=await latestEngine({fetchImpl:releaseFetch});
+        const onProgress=p=>{engineInstall={...engineInstall,...p,state:'working'};};
+        if(exe&&installedEngineVersion(exe)===release.version){
+          // The engine is current: only its prediction store is missing.
+          engineInstall={state:'working',phase:'store-downloading',version:release.version,received:0,total:0};
+          const store=await storeOf(dirname(dirname(exe)),{root:predictionStoreRoot(),fetchImpl:releaseFetch,onProgress});
+          engineInstall={state:'done',version:release.version,folder:dirname(dirname(exe)),message:'',store};
+          return;
+        }
         engineInstall={state:'working',phase:'downloading',version:release.version,received:0,total:release.size||0};
-        const result=await installEngine(release,{fetchImpl:releaseFetch,installRoot:engineInstallRoot,
-          onProgress:p=>{engineInstall={...engineInstall,...p,state:'working'};}});
+        const result=await installEngine(release,{fetchImpl:releaseFetch,installRoot:engineInstallRoot,onProgress});
         useEngine(result.exe);
-        engineInstall={state:'done',version:release.version,folder:result.folder,message:result.pathMessage};
+        engineInstall={state:'done',version:release.version,folder:result.folder,message:result.pathMessage,store:result.store};
       }catch(error){
         engineInstall={state:'failed',message:String(error?.message||error).slice(0,400)};
       }
@@ -974,7 +989,7 @@ export async function createLocalWorker({appUrl=hostedAppUrl(),engine,dataRoot=h
           return json(res,202,{opened:Boolean(await openLink(`${appUrl}#worker=${host.split(':')[1]}&key=${sessionToken}`))});
         }
         if(!authorized(req,hosted))throw wrong('Worker session token is missing or incorrect.',401);
-        if(req.method==='GET'&&pathname==='/api/local/status')return json(res,200,{connected:true,mode:'localhost-only',engine:exe,engineInstalled:Boolean(exe),engineVersion:installedEngineVersion(exe),enginePlatform:enginePlatform(),engineInstall,dataRoot:data,outputRoot:outputs,cpuCount:availableParallelism(),hostname:hostname(),scienceAvailable,rawAvailable,crossRunIpfSettings:true,protocolVersion:LOCAL_WORKER_PROTOCOL,workerVersion:WORKER_VERSION,updateCheck:!updateCheckOff()});
+        if(req.method==='GET'&&pathname==='/api/local/status')return json(res,200,{connected:true,mode:'localhost-only',engine:exe,engineInstalled:Boolean(exe),engineVersion:installedEngineVersion(exe),enginePlatform:enginePlatform(),engineInstall,predictionStore:predictionStoreStatus(),dataRoot:data,outputRoot:outputs,cpuCount:availableParallelism(),hostname:hostname(),scienceAvailable,rawAvailable,crossRunIpfSettings:true,protocolVersion:LOCAL_WORKER_PROTOCOL,workerVersion:WORKER_VERSION,updateCheck:!updateCheckOff()});
         if(req.method==='GET'&&pathname==='/api/local/system')return json(res,200,systemUsage());
         if(req.method==='GET'&&pathname==='/api/local/telemetry')
           return json(res,200,{os:{darwin:'macos',win32:'windows'}[process.platform]??process.platform,arch:process.arch,disabled:telemetryOff()});

@@ -9,7 +9,16 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Added
 
+- Prediction store: installing the OpenDIA engine (`opendia-worker install-engine`, **Install OpenDIA**) also downloads
+  a prefilled store of PeptDeep predictions for the human proteome (1 GB), so the first human FASTA search predicts
+  nothing. `--prediction-store DIR` chooses its folder (for clusters: one that compute nodes see); the engine remembers
+  it for analyses and job scripts. A folder that cannot be written gives an error that says what to do; the engine
+  still installs.
+
 ### Changed
+
+- Engine 0.3.0: OpenMS develop cfcbe55 (OpenDIA with the shared prediction store). Engine releases no longer
+  replace the app release as Latest, which the desktop app's updater reads.
 
 ### Fixed
 

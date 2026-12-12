@@ -52,7 +52,9 @@ flowchart LR
 
    This needs internet. On a cluster, do this on a login node: compute nodes often have no
    internet. The engine goes to `~/.local/share/opendia/` and `OpenDIA` goes on your PATH. Compute
-   nodes that share your home folder find it too. You can also install the engine later with
+   nodes that share your home folder find it too. It also downloads the human prediction store (1 GB) to
+   `~/.cache/OpenDIA/predictions`; on a cluster, choose a project folder instead (see
+   [Prediction store](#prediction-store)). You can also install the engine later with
    **Install OpenDIA** on the Analysis page. While the repository is private, set `GITHUB_TOKEN`
    to a token that can read it first.
 
@@ -178,6 +180,42 @@ refuses other names.
 | **Add files**, **Browse…** | Yes. They open OpenDIA's own file dialog, with the files of the other computer. Do not use **System dialog…** in it: that dialog appears on the screen of the other computer. |
 | Drag and drop of files from your own computer | Copies the files to the other computer first. For large runs, copy them with `scp` or `rsync` instead. |
 
+## Prediction store
+
+A FASTA search predicts retention time, ion mobility and fragment spectra of every peptide (PeptDeep). OpenDIA keeps
+these predictions in a store and predicts only the peptides that are not in it yet. `install-engine` (and **Install
+OpenDIA** in the app) also downloads a prefilled store for the human proteome (1 GB, UniProt 2026_04, OpenDIA's
+default digestion; timsTOF `.d` and Thermo `.raw` at NCE 30). The first human FASTA search then needs no prediction.
+Other organisms and settings still work: OpenDIA predicts what is not in the store and adds it.
+
+Where the store goes (first match):
+
+1. `opendia-worker install-engine --prediction-store DIR`
+2. `OPENDIA_PREDICTION_STORE`
+3. `~/.cache/OpenDIA/predictions` (or `$XDG_CACHE_HOME/OpenDIA/predictions`; macOS `~/Library/Caches/OpenDIA/predictions`)
+
+The engine remembers this folder (`prediction-store.path` in the engine folder). Analyses from the app and `OpenDIA` in
+your own job scripts use it, on every node, unless `OPENDIA_PREDICTION_STORE` is set. `--no-prediction-store` skips the
+download. Run `install-engine` again to install the store later or into another folder; it adds only what is missing.
+
+**On a cluster:**
+
+- Run `install-engine` on a login node (it needs internet), and put the store where the compute nodes see it, for
+  example `--prediction-store /project/mylab/opendia-predictions`. The store grows with new peptides and settings up
+  to 20 GB (then it removes the least recently used models), which may not fit a home quota.
+- Do not use node-local `/tmp` or `$TMPDIR`: each job would start with an empty store. A scratch folder that the
+  cluster cleans up works, but OpenDIA then predicts again after a cleanup.
+- Many jobs on many nodes can use one store at the same time, also on NFS: each job adds its predictions as a new
+  file and never changes a file that another job reads.
+- One store for the lab: install it once into a shared folder that the group can write to
+  (`chmod -R g+rwX` and `chmod g+s` on its folders), and have everyone use `--prediction-store` with that folder or
+  set `OPENDIA_PREDICTION_STORE`. A store that a user can only read also works: OpenDIA reads it and predicts the rest
+  each time without saving it.
+
+If the folder cannot be written or has less than 2 GB free, `install-engine` says so and installs the engine
+anyway: OpenDIA works without the store, it only predicts more. Choose a folder as above and run `install-engine`
+again.
+
 ## Troubleshooting
 
 | What you see | What to do |
@@ -188,6 +226,7 @@ refuses other names.
 | "Lost the connection to OpenDIA" | The tunnel closed or OpenDIA stopped. Open the tunnel again and reload the page. After a restart of OpenDIA, use the new link. |
 | `install-engine` says `HTTP 404` | The repository is private: set `GITHUB_TOKEN`. |
 | `install-engine` cannot connect | The computer has no internet. On a cluster, run it on a login node. |
+| "The prediction store cannot be written" | Run `install-engine --prediction-store DIR` with a folder that you can write to and that the compute nodes see (see [Prediction store](#prediction-store)). |
 | `GLIBC_2.28 not found` | The Linux of that computer is too old for `opendia-worker`. |
 | `GLIBC_2.38 not found` (or `2.39`) in a plot, Raw data or UniProt error | The Linux of that computer is too old for the `opendia-science` helper. Analyses and result tables still work. |
 | "Could not read the calibration reports: Unknown science operation" | The `opendia-science` helper in the worker is older than the app. Use a newer `opendia-worker`. |

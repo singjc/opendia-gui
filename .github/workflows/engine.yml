@@ -128,7 +128,17 @@ jobs:
           path: o   # short path: Windows builds hit the 260-character limit otherwise
 
       - name: Check out vcpkg
-        run: git -C o submodule update --init vcpkg
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Authenticated (anonymous clones from a runner sometimes get HTTP 403), with retries.
+        run: |
+          git config --global url."https://x-access-token:${GH_TOKEN}@github.com/".insteadOf "https://github.com/"
+          for attempt in 1 2 3 4; do
+            git -C o submodule update --init vcpkg && break
+            [[ $attempt == 4 ]] && exit 1
+            echo "::warning::Cloning vcpkg failed (attempt $attempt); trying again in 30 s."; sleep 30
+          done
+          git config --global --unset-all url."https://x-access-token:${GH_TOKEN}@github.com/".insteadOf
 
       # ---------------------------------------------------------------- tools
       - name: Free disk space (Linux)

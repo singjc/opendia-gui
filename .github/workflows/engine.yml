@@ -194,12 +194,19 @@ jobs:
         run: |
           mkdir -p "$GITHUB_WORKSPACE/.vcpkg-cache"
           echo "vcpkg binary cache: $VCPKG_BINARY_SOURCES; ccache: $CCACHE_DIR"
-          cmake --preset ${{ matrix.preset }} -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} \
-            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/opendia-engine-not-installed" \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DENABLE_DOCS=OFF -DENABLE_CLASS_TESTING=OFF -DENABLE_TOPP_TESTING=OFF \
-            -DENABLE_PIPELINE_TESTING=OFF -DOPENMS_TEST_INSTALLED_CONSUMER=OFF \
-            -DOPENMS_VERIFY_INTERFACE_HEADER_SETS=OFF -DENABLE_UPDATE_CHECK=OFF
+          # vcpkg does not retry some download errors (a source archive from GitHub that returns nothing): try again,
+          # with the dependencies built so far taken from the binary cache.
+          for attempt in 1 2 3; do
+            cmake --preset ${{ matrix.preset }} -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} \
+              -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/opendia-engine-not-installed" \
+              -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+              -DENABLE_DOCS=OFF -DENABLE_CLASS_TESTING=OFF -DENABLE_TOPP_TESTING=OFF \
+              -DENABLE_PIPELINE_TESTING=OFF -DOPENMS_TEST_INSTALLED_CONSUMER=OFF \
+              -DOPENMS_VERIFY_INTERFACE_HEADER_SETS=OFF -DENABLE_UPDATE_CHECK=OFF && break
+            [[ $attempt == 3 ]] && exit 1
+            echo "::warning::Configure attempt $attempt failed; trying again in 60 s."
+            sleep 60
+          done
 
       - name: Save the dependency cache
         if: always() && steps.vcpkg-cache.outputs.cache-hit != 'true'

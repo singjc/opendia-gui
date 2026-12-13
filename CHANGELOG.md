@@ -25,6 +25,22 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Fixed
 
+## [engine 0.3.0] - 2026-12-13
+
+Built from OpenMS [cfcbe55ac8](https://github.com/OpenMS/OpenMS/commit/cfcbe55ac87dd4011ce2935275368702344fc8a3).
+
+### Commits
+
+- Engine CI: clone vcpkg authenticated, with retries (96cc939)
+- Engine CI: retry configure after a vcpkg download error (ba96a98)
+- Engine CI (manylinux): bison 3.8 for thrift, ninja on PATH (cd0b1d7)
+- Engine CI: manylinux tools (perl), cache paths inside the container (e17438b)
+- Engine: build Linux on manylinux_2_28 (glibc 2.28) so it runs on RHEL/Rocky clusters; verify on AlmaLinux 8 (3546b65)
+- Prediction store per instrument: parts, --instruments, add another instrument later (5c265c1)
+- Engine 0.3.0 (OpenMS cfcbe55) with the human prediction store, installed with the engine (17e587a)
+
+Full list of changes: https://github.com/singjc/opendia-gui/compare/engine-v0.2.0...engine-v0.3.0
+
 ## [0.4.1] - 2026-12-10
 
 ### Fixed

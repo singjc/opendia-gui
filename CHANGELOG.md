@@ -9,16 +9,30 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [0.5.1] - 2026-12-13
+
+### Added
+
 - `opendia-worker update` installs the newest `opendia-worker` in place of the running one (SHA-256 checked, started
   once before it replaces anything) and restarts the running OpenDIA with the same port and link. **Update now** in
   the web app's update notice does the same, instead of opening the releases page. `--check` only tells.
-
-### Changed
 
 ### Fixed
 
 - An engine installed by `opendia-worker install-engine` is found even when it could not be added to PATH (for
   example on a full home quota): the worker and a second `install-engine` no longer install it again.
+
+### Commits
+
+- Release 0.5.1 (75c0728)
+- opendia-worker update: self-update in place and restart with the same link; Update now in the app (a8807f5)
+- Find an installed engine without its PATH link (full home quota) (170b3a3)
+
+Full list of changes: https://github.com/singjc/opendia-gui/compare/v0.5.0...v0.5.1
 
 ## [0.5.0] - 2026-12-13
 

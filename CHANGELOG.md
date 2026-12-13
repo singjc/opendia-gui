@@ -25,6 +25,9 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Fixed
 
+- The Linux engine runs on clusters with RHEL/Rocky/Alma 8 and newer (built on manylinux_2_28, glibc 2.28). The
+  engine 0.2.0 needed glibc 2.38 and did not start there.
+
 ## [engine 0.3.0] - 2026-12-13
 
 Built from OpenMS [cfcbe55ac8](https://github.com/OpenMS/OpenMS/commit/cfcbe55ac87dd4011ce2935275368702344fc8a3).

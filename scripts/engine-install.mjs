@@ -115,7 +115,10 @@ export function engineEnv(executable, platform = process.platform, env = process
   return extra;
 }
 
-function githubHeaders(token, accept = 'application/vnd.github+json') {
+/** The GitHub API; OPENDIA_GITHUB_API points it at a mirror (or a test server). */
+export const githubApi = (env = process.env) => (env.OPENDIA_GITHUB_API || 'https://api.github.com').replace(/\/+$/, '');
+
+export function githubHeaders(token, accept = 'application/vnd.github+json') {
   const headers = {Accept: accept, 'User-Agent': 'opendia-local-worker', 'X-GitHub-Api-Version': '2022-11-28'};
   if (token) headers.Authorization = `Bearer ${token}`;
   return headers;
@@ -128,7 +131,7 @@ function githubHeaders(token, accept = 'application/vnd.github+json') {
  */
 export async function latestEngine({repo = releaseRepository(), platform = enginePlatform(), fetchImpl = fetch, token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN} = {}) {
   if (!platform) throw new Error(`No OpenDIA engine is built for ${process.platform} ${process.arch}.`);
-  const reply = await fetchImpl(`https://api.github.com/repos/${repo}/releases?per_page=30`, {headers: githubHeaders(token)});
+  const reply = await fetchImpl(`${githubApi()}/repos/${repo}/releases?per_page=30`, {headers: githubHeaders(token)});
   if (!reply.ok) {
     const hint = reply.status === 404 ? ' (a private repository needs GITHUB_TOKEN set for the worker)' : '';
     throw new Error(`Could not list the OpenDIA releases of ${repo}: HTTP ${reply.status}${hint}.`);
@@ -138,21 +141,25 @@ export async function latestEngine({repo = releaseRepository(), platform = engin
   for (const release of [...releases.filter((r) => !r.prerelease), ...releases.filter((r) => r.prerelease)]) {
     const asset = (release.assets || []).find((item) => pattern.test(item.name));
     if (!asset) continue;
-    let sha256 = typeof asset.digest === 'string' && asset.digest.startsWith('sha256:') ? asset.digest.slice(7) : null;
-    if (!sha256) {
-      for (const sums of release.assets.filter((item) => /^SHA256SUMS/.test(item.name))) {
-        const text = await (await download(sums, {fetchImpl, token})).text();
-        const line = text.split('\n').find((row) => row.trim().endsWith(asset.name));
-        if (line) { sha256 = line.trim().split(/\s+/)[0]; break; }
-      }
-    }
+    const sha256 = await assetSha256(release, asset, {fetchImpl, token});
     return {version: asset.name.match(pattern)[1], release: release.tag_name, name: asset.name, size: asset.size,
       sha256, apiUrl: asset.url, url: asset.browser_download_url, platform};
   }
   throw new Error(`No OpenDIA release of ${repo} has an engine for ${platform} yet.`);
 }
 
-async function download(asset, {fetchImpl, token}) {
+/** SHA-256 of a release asset: its digest from GitHub, else its line in a SHA256SUMS file of the release. */
+export async function assetSha256(release, asset, {fetchImpl = fetch, token} = {}) {
+  if (typeof asset.digest === 'string' && asset.digest.startsWith('sha256:')) return asset.digest.slice(7);
+  for (const sums of (release.assets || []).filter((item) => /^SHA256SUMS/.test(item.name))) {
+    const text = await (await download(sums, {fetchImpl, token})).text();
+    const line = text.split('\n').find((row) => row.trim().split(/\s+/)[1]?.replace(/^\*/, '') === asset.name);
+    if (line) return line.trim().split(/\s+/)[0];
+  }
+  return null;
+}
+
+export async function download(asset, {fetchImpl = fetch, token} = {}) {
   // Assets of a private repository download only through the API URL with a token.
   const reply = token
     ? await fetchImpl(asset.url, {headers: githubHeaders(token, 'application/octet-stream'), redirect: 'follow'})
@@ -359,7 +366,7 @@ async function installStorePart(part, store, root, {repo, fetchImpl, token, onPr
     let asset = {name: part.asset, browser_download_url: url, url};
     if (token) {
       // A private repository serves assets only through the API.
-      const reply = await fetchImpl(`https://api.github.com/repos/${repo}/releases/tags/${encodeURIComponent(store.release)}`, {headers: githubHeaders(token)});
+      const reply = await fetchImpl(`${githubApi()}/repos/${repo}/releases/tags/${encodeURIComponent(store.release)}`, {headers: githubHeaders(token)});
       const found = reply.ok ? (await reply.json()).assets?.find((item) => item.name === part.asset) : null;
       if (found) asset = found;
     }

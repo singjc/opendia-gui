@@ -37,7 +37,8 @@ export function storeInstallText(install:StoreInstallState|undefined):string {
   return `Downloading the prediction store${part}…${amount}`;
 }
 export type EngineInstallState = {state:'idle'|'working'|'done'|'failed'; phase?:'checking'|'downloading'|'unpacking'|'installing'|'store-downloading'|'store-unpacking'; part?:string; partIndex?:number; partCount?:number; received?:number; total?:number; version?:string; folder?:string; message?:string; store?:PredictionStoreResult};
-export type LocalWorkerStatus = {connected:boolean; mode:string; engine:string|null; engineInstalled?:boolean; engineVersion?:string|null; enginePlatform?:string|null; engineInstall?:EngineInstallState; predictionStore?:{available:boolean; installed?:boolean; instruments?:StoreInstrument[]; root?:string}; dataRoot:string; outputRoot:string; cpuCount?:number; hostname?:string; scienceAvailable?:boolean; crossRunIpfSettings?:boolean; protocolVersion:number; workerVersion?:string|null; updateCheck?:boolean};
+export type WorkerUpdateState = {state:'idle'|'working'|'restarting'|'done'|'failed'; phase?:'checking'|'downloading'|'verifying'; received?:number; total?:number; version?:string|null; message?:string};
+export type LocalWorkerStatus = {connected:boolean; mode:string; engine:string|null; engineInstalled?:boolean; engineVersion?:string|null; enginePlatform?:string|null; engineInstall?:EngineInstallState; predictionStore?:{available:boolean; installed?:boolean; instruments?:StoreInstrument[]; root?:string}; dataRoot:string; outputRoot:string; cpuCount?:number; hostname?:string; scienceAvailable?:boolean; crossRunIpfSettings?:boolean; protocolVersion:number; workerVersion?:string|null; updateCheck?:boolean; workerSelfUpdate?:boolean; workerUpdate?:WorkerUpdateState};
 export type LatestEngine = {version:string; release:string; name:string; size:number; platform:string};
 
 const megabytes = (bytes:number) => `${Math.round(bytes/1024/1024)} MB`;
@@ -134,6 +135,22 @@ export async function latestEngineRelease():Promise<LatestEngine>{
   return (await (await request('','/api/local/engine/latest')).json()) as LatestEngine;
 }
 /** Starts downloading and installing it; follow `engineInstall` in the worker status. */
+/** Asks the worker to install the newest opendia-worker in place of itself and restart (same port and key). */
+export async function updateLocalWorker():Promise<void>{
+  await request('','/api/local/worker/update',{});
+}
+export function workerUpdateText(update:WorkerUpdateState|undefined):string {
+  if (!update || update.state === 'idle') return '';
+  if (update.state === 'failed') return `opendia-worker could not be updated: ${update.message || 'unknown error'}`;
+  if (update.state === 'done') return update.message || '';
+  if (update.state === 'restarting') return `Restarting OpenDIA with opendia-worker${update.version ? ` ${update.version}` : ''}…`;
+  const version = update.version ? ` ${update.version}` : '';
+  if (update.phase === 'downloading') {
+    const total = update.total || 0, received = update.received || 0;
+    return `Downloading opendia-worker${version}…${total ? ` ${Math.min(100, Math.floor(received / total * 100))}% (${megabytes(received)} of ${megabytes(total)})` : ''}`;
+  }
+  return update.phase === 'verifying' ? `Checking opendia-worker${version}…` : 'Looking for the newest opendia-worker…';
+}
 export async function installLatestEngine(instruments?:string[]):Promise<void>{
   await request('','/api/local/engine/install',instruments?{instruments}:{});
 }

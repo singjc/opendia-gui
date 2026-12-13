@@ -244,8 +244,11 @@ the bottom of the sidebar shows the same thing.
   If the update cannot be installed, the banner shows the error and **Download**.
 - **Web version:** the page is always the newest. The banner tells you about the programs on the computer that
   runs OpenDIA:
-  - a newer `opendia-worker`, with a **Download** link. A worker started from a source checkout has no version
-    and is not checked.
+  - a newer `opendia-worker`. **Update now** downloads it in place of the old one (checked against its SHA-256,
+    and started once before it replaces anything), then restarts OpenDIA with the same port and key: the tunnel
+    and the link keep working, and a batch job keeps running. The button is off while an analysis runs. Workers
+    older than 0.5.1 cannot update themselves and show **Download**: replace that one by hand once.
+    A worker started from a source checkout has no version and is not checked.
   - a newer engine. **Update now** downloads and installs it, like **Update to OpenDIA** in the Analysis page.
 
 The app asks the GitHub releases API (`api.github.com`) at most once a day and keeps the answer in the browser

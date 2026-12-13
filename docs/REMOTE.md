@@ -231,6 +231,20 @@ If the folder cannot be written or has less than 2 GB free, `install-engine` say
 anyway: OpenDIA works without the store, it only predicts more. Choose a folder as above and run `install-engine`
 again.
 
+## Update opendia-worker
+
+```bash
+./opendia-worker-linux-x64 update --check   # only tell whether there is a newer version
+./opendia-worker-linux-x64 update           # install it
+```
+
+`update` downloads the newest `opendia-worker` from the releases page, checks its SHA-256, starts it once to see
+that it runs on this computer, and only then replaces the file. A running OpenDIA of this computer then restarts
+with the new version, with the same port and link (one that runs an analysis keeps running and says so; run
+`update` again later). The web app does the same with **Update now** when it shows that a new `opendia-worker` is
+available. You need write access to the folder of the file; otherwise download the new file yourself. On a cluster,
+run `update` on a login node (it needs internet); a worker in a batch job restarts inside the job.
+
 ## Troubleshooting
 
 | What you see | What to do |

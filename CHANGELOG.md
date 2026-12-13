@@ -9,6 +9,10 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Added
 
+- `opendia-worker update` installs the newest `opendia-worker` in place of the running one (SHA-256 checked, started
+  once before it replaces anything) and restarts the running OpenDIA with the same port and link. **Update now** in
+  the web app's update notice does the same, instead of opening the releases page. `--check` only tells.
+
 ### Changed
 
 ### Fixed

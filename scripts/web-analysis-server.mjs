@@ -58,7 +58,7 @@ function typedFields(raw){
 
 // resourceRoot holds dist/, resources/formats.json and scripts/stage-bruker-zip.py: the repository, or the folder that the
 // opendia-worker binary unpacks.
-export async function createLocalWorker({appUrl=hostedAppUrl(),engine,dataRoot=homedir(),outputRoot=join(homedir(),'OpenDIA-results'),resourceRoot=sourceRoot,distRoot=join(resourceRoot,'dist'),port=8765,scienceExecutable,ollamaPort=11434,nativePicker=pickNativePaths,sessionToken=randomBytes(24).toString('hex'),findInstalledEngine=findEngine,releaseFetch=fetch,engineInstallRoot,requireKey=false,openLink=null}={}){
+export async function createLocalWorker({appUrl=hostedAppUrl(),engine,dataRoot=homedir(),outputRoot=join(homedir(),'OpenDIA-results'),resourceRoot=sourceRoot,distRoot=join(resourceRoot,'dist'),port=8765,scienceExecutable,ollamaPort=11434,nativePicker=pickNativePaths,sessionToken=randomBytes(24).toString('hex'),findInstalledEngine=findEngine,releaseFetch=fetch,engineInstallRoot,requireKey=false,openLink=null,workerUpdater=null}={}){
   if(!Number.isInteger(port)||port<0||port>65535)throw wrong('Invalid port.');
   if(!Number.isInteger(ollamaPort)||ollamaPort<1||ollamaPort>65535)throw wrong('Invalid local Ollama port.');
   // dataRoot is only where the file browser opens; outputRoot is the default results
@@ -101,6 +101,7 @@ export async function createLocalWorker({appUrl=hostedAppUrl(),engine,dataRoot=h
   let storeInstall={state:'idle'};
   function startStoreInstall(request={}){
     if(storeInstall.state==='working'||engineInstall.state==='working')throw wrong('The prediction store is already being installed.',409);
+    if(['working','restarting'].includes(workerUpdate.state))throw wrong('Wait for the opendia-worker update to finish.',409);
     const folder=exe&&installedEngineVersion(exe)?dirname(dirname(exe)):null;
     if(!folder||!enginePredictionStore(folder))throw wrong('The installed OpenDIA has no prediction store to download. Update OpenDIA first.',409);
     let instruments;
@@ -117,6 +118,7 @@ export async function createLocalWorker({appUrl=hostedAppUrl(),engine,dataRoot=h
   let engineInstall={state:'idle'};
   function startEngineInstall(request={}){
     if(engineInstall.state==='working')throw wrong('OpenDIA is already being installed.',409);
+    if(['working','restarting'].includes(workerUpdate.state))throw wrong('Wait for the opendia-worker update to finish.',409);
     if(storeInstall.state==='working')throw wrong('Wait for the prediction store download to finish.',409);
     if(current&&['preparing','running'].includes(current.status))throw wrong('Wait for the running analysis to finish before installing OpenDIA.',409);
     let instruments;
@@ -144,6 +146,41 @@ export async function createLocalWorker({appUrl=hostedAppUrl(),engine,dataRoot=h
         engineInstall={state:'failed',message:String(error?.message||error).slice(0,400)};
       }
     })();
+    return {started:true};
+  }
+  // `opendia-worker update` from the app (workerUpdater, from opendia-worker-lib.mjs): download the newest worker in
+  // place of this one, then restart with the same port and key. The browser follows it through /api/local/status.
+  let workerUpdate={state:'idle'};
+  const analysisRunning=()=>Boolean(current&&['preparing','running'].includes(current.status));
+  function scheduleRestart(version){
+    workerUpdate={state:'restarting',version};
+    // Give the browser a moment to see the state, then restart (the reply of this request is already sent).
+    setTimeout(()=>{void Promise.resolve().then(()=>workerUpdater.restart()).catch(error=>{workerUpdate={state:'failed',message:`OpenDIA could not restart: ${String(error?.message||error).slice(0,300)}`};});},1500);
+  }
+  function checkWorkerUpdate(){
+    if(!workerUpdater)throw wrong('This opendia-worker cannot update itself. Download the new version from the releases page.',409);
+    if(['working','restarting'].includes(workerUpdate.state))throw wrong('opendia-worker is already being updated.',409);
+    if(engineInstall.state==='working'||storeInstall.state==='working')throw wrong('Wait for the OpenDIA download to finish.',409);
+    if(analysisRunning())throw wrong('Wait for the running analysis to finish before updating opendia-worker.',409);
+  }
+  function startWorkerUpdate(){
+    checkWorkerUpdate();
+    workerUpdate={state:'working',phase:'checking'};
+    void (async()=>{
+      try{
+        const result=await workerUpdater.update({fetchImpl:releaseFetch,onProgress:p=>{workerUpdate={...workerUpdate,...p,state:'working'};}});
+        if(!result.updated)workerUpdate={state:'done',version:result.version,message:`opendia-worker ${result.version} is the newest version.`};
+        else if(analysisRunning()||!workerUpdater.restart)workerUpdate={state:'done',version:result.version,
+          message:`opendia-worker ${result.version} is installed. Restart OpenDIA to use it: opendia-worker stop, then opendia-worker start.`};
+        else scheduleRestart(result.version);
+      }catch(error){workerUpdate={state:'failed',message:String(error?.message||error).slice(0,500)};}
+    })();
+    return {started:true};
+  }
+  function startWorkerRestart(){
+    checkWorkerUpdate();
+    if(!workerUpdater.restart)throw wrong('This opendia-worker cannot restart itself. Use opendia-worker stop, then opendia-worker start.',409);
+    scheduleRestart(null);
     return {started:true};
   }
   let launchPending=false;
@@ -1016,7 +1053,7 @@ export async function createLocalWorker({appUrl=hostedAppUrl(),engine,dataRoot=h
           return json(res,202,{opened:Boolean(await openLink(`${appUrl}#worker=${host.split(':')[1]}&key=${sessionToken}`))});
         }
         if(!authorized(req,hosted))throw wrong('Worker session token is missing or incorrect.',401);
-        if(req.method==='GET'&&pathname==='/api/local/status')return json(res,200,{connected:true,mode:'localhost-only',engine:exe,engineInstalled:Boolean(exe),engineVersion:installedEngineVersion(exe),enginePlatform:enginePlatform(),engineInstall,predictionStore:predictionStoreStatus(),dataRoot:data,outputRoot:outputs,cpuCount:availableParallelism(),hostname:hostname(),scienceAvailable,rawAvailable,crossRunIpfSettings:true,protocolVersion:LOCAL_WORKER_PROTOCOL,workerVersion:WORKER_VERSION,updateCheck:!updateCheckOff()});
+        if(req.method==='GET'&&pathname==='/api/local/status')return json(res,200,{connected:true,mode:'localhost-only',engine:exe,engineInstalled:Boolean(exe),engineVersion:installedEngineVersion(exe),enginePlatform:enginePlatform(),engineInstall,predictionStore:predictionStoreStatus(),dataRoot:data,outputRoot:outputs,cpuCount:availableParallelism(),hostname:hostname(),scienceAvailable,rawAvailable,crossRunIpfSettings:true,protocolVersion:LOCAL_WORKER_PROTOCOL,workerVersion:WORKER_VERSION,updateCheck:!updateCheckOff(),workerSelfUpdate:Boolean(workerUpdater),workerUpdate});
         if(req.method==='GET'&&pathname==='/api/local/system')return json(res,200,systemUsage());
         if(req.method==='GET'&&pathname==='/api/local/telemetry')
           return json(res,200,{os:{darwin:'macos',win32:'windows'}[process.platform]??process.platform,arch:process.arch,disabled:telemetryOff()});
@@ -1035,6 +1072,10 @@ export async function createLocalWorker({appUrl=hostedAppUrl(),engine,dataRoot=h
         if(req.method==='POST'&&pathname==='/api/local/prediction-store/install'){
           if(!appOrigin(req.headers.origin))throw wrong('Expected a request from the OpenDIA app.',403);
           return json(res,202,startStoreInstall(await readJson(req,4096)));
+        }
+        if(req.method==='POST'&&(pathname==='/api/local/worker/update'||pathname==='/api/local/worker/restart')){
+          if(!appOrigin(req.headers.origin))throw wrong('Expected a request from the OpenDIA app.',403);
+          return json(res,202,pathname.endsWith('/update')?startWorkerUpdate():startWorkerRestart());
         }
         if(req.method==='POST'&&pathname==='/api/local/engine/install'){
           if(!appOrigin(req.headers.origin))throw wrong('Expected a request from the OpenDIA app.',403);

@@ -2,7 +2,7 @@
 import {useEffect, useState} from 'react';
 import {ArrowUpCircle, X} from 'lucide-react';
 import {APP_RELEASE_CACHE, cachedDaily, latestAppRelease, updateNotices, type AppRelease, type UpdateNotice, type UpdateSettings} from './updates.ts';
-import {connectWorker, engineInstallText, installLatestEngine, latestEngineRelease, type LatestEngine, type LocalWorkerStatus} from './webAnalysis.ts';
+import {connectWorker, engineInstallText, installLatestEngine, latestEngineRelease, updateLocalWorker, workerUpdateText, type LatestEngine, type LocalWorkerStatus} from './webAnalysis.ts';
 import {appUpdateSupported, installAppUpdate} from './appUpdate.ts';
 
 export function useUpdateNotices({isDesktop, workerInfo, settings}: {isDesktop: boolean; workerInfo: LocalWorkerStatus | null; settings: UpdateSettings}): UpdateNotice[] {
@@ -45,6 +45,10 @@ export function UpdateBanner({desktop = false, notices, settings, onSettings, wo
   const [appProgress, setAppProgress] = useState('');
   const install = workerInfo?.engineInstall;
   const working = install?.state === 'working';
+  const workerUpdate = workerInfo?.workerUpdate;
+  // While the worker restarts, the last status says "restarting" until the new worker answers.
+  const [workerBusy, setWorkerBusy] = useState(false);
+  const workerWorking = workerBusy || workerUpdate?.state === 'working' || workerUpdate?.state === 'restarting';
   const appNotice = desktop && notices.some(n => n.kind === 'app');
   useEffect(() => {
     if (!appNotice) return;
@@ -58,7 +62,27 @@ export function UpdateBanner({desktop = false, notices, settings, onSettings, wo
     const timer = window.setInterval(() => { void connectWorker().then(onStatus).catch(() => {}); }, 1000);
     return () => window.clearInterval(timer);
   }, [working, onStatus]);
+  useEffect(() => {
+    if (!workerWorking) return;
+    const started = Date.now();
+    const timer = window.setInterval(() => {
+      void connectWorker().then(info => {
+        onStatus(info);
+        if (info.workerUpdate?.state !== 'working' && info.workerUpdate?.state !== 'restarting') setWorkerBusy(false);
+      }).catch(() => {
+        if (Date.now() - started < 120_000) return;
+        setWorkerBusy(false);
+        setError('OpenDIA did not come back after the update. On that computer, run "opendia-worker status", or "opendia-worker start" to start it again.');
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [workerWorking, onStatus]);
   if (!notices.length) return null;
+  async function updateWorker() {
+    setError('');
+    setWorkerBusy(true);
+    try { await updateLocalWorker(); } catch (e) { setWorkerBusy(false); setError((e as Error).message); }
+  }
   async function updateEngine() {
     setError('');
     try { await installLatestEngine(); onStatus(await connectWorker()); } catch (e) { setError((e as Error).message); }
@@ -72,7 +96,10 @@ export function UpdateBanner({desktop = false, notices, settings, onSettings, wo
     {notices.map(n => <div className="update-row" key={n.id}>
       <ArrowUpCircle size={17}/><span>{TEXT[n.kind](n)}</span>
       <a className="text-button" href={n.url} target="_blank" rel="noopener noreferrer">What is new</a>
-      {n.kind === 'engine'
+      {n.kind === 'worker' && workerInfo?.workerSelfUpdate
+        ? <button type="button" className="button secondary small-btn" disabled={busy || workerWorking || working} title={busy ? 'Wait for the running analysis to finish.' : undefined}
+          onClick={() => void updateWorker()}>{workerWorking ? 'Updating…' : 'Update now'}</button>
+        : n.kind === 'engine'
         ? <button type="button" className="button secondary small-btn" disabled={busy || working} title={busy ? 'Wait for the running analysis to finish.' : undefined}
           onClick={() => void updateEngine()}>{working ? 'Updating…' : 'Update now'}</button>
         : n.kind === 'app' && selfUpdate
@@ -83,6 +110,7 @@ export function UpdateBanner({desktop = false, notices, settings, onSettings, wo
     </div>)}
     {(working || install?.state === 'failed') && progress && <small>{progress}</small>}
     {appProgress && <small>{appProgress}</small>}
+    {workerUpdate && workerUpdate.state !== 'idle' && <small className={workerUpdate.state === 'failed' ? 'engine-install-error' : undefined}>{workerUpdateText(workerUpdate)}</small>}
     {error && <small className="engine-install-error">{error}</small>}
     {notices.length > 0 && <button type="button" className="text-button" onClick={() => onSettings({...settings, enabled: false})}>Do not check for updates</button>}
   </div>;

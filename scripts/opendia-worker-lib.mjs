@@ -25,6 +25,8 @@ Usage:
   opendia-worker run [options]      The same, but stay in the foreground (stop with Ctrl+C)
   opendia-worker status             Show the running OpenDIA and its link again
   opendia-worker stop [--port N]    Stop OpenDIA (running analyses stop too)
+  opendia-worker update [--check]   Install the newest opendia-worker in place of this one and restart the running
+                                    OpenDIA with it (--check: only tell whether there is a newer one)
   opendia-worker install-engine     Download and install the newest OpenDIA engine and its prediction store
                                     (needs internet; on a cluster, run it on a login node)
 
@@ -45,7 +47,7 @@ Options:
 /** Command and options from the command line. Throws a message for the user on a mistake. */
 export function parseArgs(argv) {
   const names = {'--port': 'port', '--data-root': 'dataRoot', '--output-root': 'outputRoot', '--engine': 'engine', '--prediction-store': 'predictionStore', '--instruments': 'instruments'};
-  const commands = new Set(['start', 'run', 'status', 'stop', 'install-engine', 'help']);
+  const commands = new Set(['start', 'run', 'status', 'stop', 'update', 'install-engine', 'help']);
   let command = 'start';
   const options = {};
   const args = [...argv];
@@ -58,6 +60,7 @@ export function parseArgs(argv) {
     const name = args.shift();
     if (name === '--help' || name === '-h') return {command: 'help', options};
     if (name === '--open') { options.open = true; continue; }
+    if (name === '--check') { options.check = true; continue; }
     if (name === '--no-prediction-store') { options.predictionStore = 'none'; continue; }
     if (!names[name]) throw new Error(`Unknown option "${name}".`);
     const value = args.shift();
@@ -294,6 +297,27 @@ export async function main(argv, {env = process.env, out = console.log, err = co
     return 0;
   }
 
+  if (command === 'update') {
+    if (!isSeaBinary()) { err('This opendia-worker runs from the source code. Update it with "git pull", then "npm run build".'); return 1; }
+    const {updateWorker} = await import('./worker-update.mjs');
+    let shown = -1;
+    const onProgress = p => {
+      if (p.phase === 'verifying') out('Checking the download…');
+      if (p.phase !== 'downloading' || !p.total) return;
+      const percent = Math.min(100, Math.floor(p.received / p.total * 10) * 10);
+      if (percent !== shown) { shown = percent; out(`Downloading opendia-worker ${p.version}: ${percent}%`); }
+    };
+    let result;
+    try { result = await updateWorker({current: WORKER_VERSION, check: options.check, onProgress}); }
+    catch (error) { err(error.message); return 1; }
+    if (result.available) { out(`opendia-worker ${result.latest} is available (this is ${WORKER_VERSION}). Install it with: opendia-worker update`); return 0; }
+    if (!result.updated) { out(`opendia-worker ${WORKER_VERSION} is the newest version.`); return 0; }
+    out(`Installed opendia-worker ${result.version} (was ${result.previous}) in ${process.execPath}.`);
+    // A running OpenDIA of this computer still runs the old program: it restarts itself with the same link.
+    for (const state of listStates(home, host).filter(s => s.here && s.pid !== process.pid)) out(await restartRunning(state, result.version));
+    return 0;
+  }
+
   if (command === 'install-engine') {
     const {findEngine, installedEngineVersion, latestEngine, installEngine, predictionStoreRoot, storeInstruments, storeOf} = await import('./engine-install.mjs');
     const storeRoot = predictionStoreRoot(options.predictionStore, env);
@@ -340,6 +364,8 @@ export async function main(argv, {env = process.env, out = console.log, err = co
   const existing = listStates(home, host).filter(state => state.here && (options.port === undefined || state.port === options.port));
   if (existing.length) { out(`${show(existing[0])}\n(OpenDIA was already running.)`); openApp(existing[0]); return 0; }
   let port = options.port;
+  // After an update the old process frees the port a moment before this one starts.
+  if (port !== undefined && env.OPENDIA_WORKER_RESTART) for (let i = 0; i < 100 && !(await portIsFree(port)); i += 1) await sleep(100);
   if (port !== undefined && !(await portIsFree(port))) { err(`Port ${port} is in use on this computer. Choose another one with --port, or leave out --port.`); return 1; }
   try { port ??= await freePort(); } catch (error) { err(error.message); return 1; }
   mkdirSync(home, {recursive: true, mode: 0o700});
@@ -348,15 +374,28 @@ export async function main(argv, {env = process.env, out = console.log, err = co
     const {createLocalWorker} = await import('./web-analysis-server.mjs');
     // The key reaches the child through the environment, which other users cannot read (unlike the command line).
     const key = KEY.test(String(env.OPENDIA_WORKER_KEY)) ? env.OPENDIA_WORKER_KEY : randomBytes(24).toString('hex');
-    let worker;
+    let worker, file, state;
+    // The app's Update button (POST /api/local/worker/update): replace this program, then run it again in this
+    // process (same process ID, so a batch job keeps running) with the same port and key.
+    const {updateWorker, workerAssetName, runArgs} = await import('./worker-update.mjs');
+    const restart = typeof process.execve === 'function' ? async () => {
+      rmSync(file, {force: true});
+      const closing = worker.close().catch(() => {});
+      worker.server.closeAllConnections?.();
+      await Promise.race([closing, sleep(3000)]);
+      out('Restarting OpenDIA with the new opendia-worker…');
+      const next = Object.fromEntries(Object.entries({...env, OPENDIA_WORKER_KEY: key, OPENDIA_WORKER_LOG: state.log, OPENDIA_WORKER_RESTART: '1'}).filter(([, v]) => typeof v === 'string'));
+      process.execve(process.execPath, [process.execPath, ...(isSeaBinary() ? [] : [process.argv[1]]), ...runArgs(port, options, resolve)], next);
+    } : null;
+    const workerUpdater = isSeaBinary() && workerAssetName() ? {update: opts => updateWorker({current: WORKER_VERSION, ...opts}), restart} : null;
     try {
       const files = appFiles(home);
       // On a desktop, "Connect this page" in the web app asks OpenDIA to open the web app link here (no SSH session or batch job).
       const openLink = browserCommand(process.platform, env) ? url => openUrl(url, {env}) : null;
-      worker = await createLocalWorker({...options, port, ...files, sessionToken: key, requireKey: true, appUrl, openLink});
+      worker = await createLocalWorker({...options, port, ...files, sessionToken: key, requireKey: true, appUrl, openLink, workerUpdater});
     } catch (error) { err(`OpenDIA could not start: ${error.message}`); return 1; }
-    const state = {pid: process.pid, host, port, key, version: WORKER_VERSION, startedAt: Date.now(), log: env.OPENDIA_WORKER_LOG || ''};
-    const file = writeState(home, state);
+    state = {pid: process.pid, host, port, key, version: WORKER_VERSION, startedAt: Date.now(), log: env.OPENDIA_WORKER_LOG || ''};
+    file = writeState(home, state);
     out(show(state));
     const {findEngine} = await import('./engine-install.mjs');
     if (!options.engine && !findEngine(env)) out('\nThe OpenDIA engine is not installed yet. Install it with "opendia-worker install-engine", or with the button in the app.');
@@ -374,8 +413,8 @@ export async function main(argv, {env = process.env, out = console.log, err = co
   const key = randomBytes(24).toString('hex');
   const log = join(home, `${host}-${port}.log`);
   const fd = openSync(log, 'a', 0o600);
-  const args = [...process.execArgv, ...(isSeaBinary() ? [] : [process.argv[1]]), 'run', '--port', String(port)];
-  for (const [flag, name] of [['--data-root', 'dataRoot'], ['--output-root', 'outputRoot'], ['--engine', 'engine']]) if (options[name]) args.push(flag, resolve(options[name]));
+  const {runArgs} = await import('./worker-update.mjs');
+  const args = [...process.execArgv, ...(isSeaBinary() ? [] : [process.argv[1]]), ...runArgs(port, options, resolve)];
   const child = spawn(process.execPath, args, {detached: true, stdio: ['ignore', fd, fd], env: {...env, OPENDIA_WORKER_KEY: key, OPENDIA_WORKER_LOG: log}});
   closeSync(fd);
   let exited = false;
@@ -395,6 +434,25 @@ export async function main(argv, {env = process.env, out = console.log, err = co
   if (!exited) child.kill('SIGTERM');
   err(`OpenDIA did not start. The last lines of ${log}:\n${tail(log)}`);
   return 1;
+}
+
+/** Asks a running OpenDIA (an older opendia-worker) to restart with the updated program; returns a line for the user. */
+export async function restartRunning(state, version, {fetchImpl = fetch, wait = 60_000} = {}) {
+  const base = `http://127.0.0.1:${state.port}`;
+  const later = `OpenDIA on port ${state.port} still runs ${state.version}. To use ${version}, restart it when no analysis runs: opendia-worker stop, then opendia-worker start (this gives a new link).`;
+  let reply;
+  try { reply = await fetchImpl(`${base}/api/local/worker/restart`, {method: 'POST', headers: {'X-OpenDIA-Session': state.key, Origin: base, 'Content-Type': 'application/json'}, body: '{}'}); }
+  catch { return later; }
+  if (reply.status === 409) return `OpenDIA on port ${state.port} keeps ${state.version} for now: ${(await reply.json().catch(() => ({}))).error || 'it is busy'} Then run "opendia-worker update" again.`;
+  if (!reply.ok) return later;
+  for (const end = Date.now() + wait; Date.now() < end;) {
+    await sleep(500);
+    try {
+      const status = await (await fetchImpl(`${base}/api/local/status`, {headers: {'X-OpenDIA-Session': state.key}})).json();
+      if (status.workerVersion === version) return `OpenDIA on port ${state.port} restarted with ${version}. The link stays the same.`;
+    } catch { /* restarting */ }
+  }
+  return `OpenDIA on port ${state.port} did not come back within a minute. Check ${state.log || 'its log'}, then run "opendia-worker start".`;
 }
 
 function isSeaBinary() {

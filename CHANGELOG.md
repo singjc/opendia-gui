@@ -13,6 +13,9 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Fixed
 
+- An engine installed by `opendia-worker install-engine` is found even when it could not be added to PATH (for
+  example on a full home quota): the worker and a second `install-engine` no longer install it again.
+
 ## [0.5.0] - 2026-12-13
 
 ### Added

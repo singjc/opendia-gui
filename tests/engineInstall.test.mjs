@@ -53,6 +53,16 @@ test('an engine linked onto PATH resolves to its binary, with its .NET and Therm
   assert.equal(installedEngineVersion('/usr/bin/OpenDIA'), null);
 });
 
+test('an installed engine without its PATH link (full home quota) is still found, the newest one', {skip: !posix}, () => {
+  const temp = mkdtempSync(join(tmpdir(), 'opendia-engine-nolink-'));
+  const data = join(temp, 'data');
+  fakeEngine(join(data, 'opendia'), '0.2.0');
+  const newest = fakeEngine(join(data, 'opendia'), '0.10.0');
+  fakeEngine(join(data, 'opendia'), '0.3.0');
+  assert.equal(findEngine({PATH: '/nonexistent', XDG_DATA_HOME: data}, 'linux'), join(newest, 'bin/OpenDIA'));
+  assert.equal(findEngine({PATH: '/nonexistent', HOME: join(temp, 'nohome')}, 'linux'), null);
+});
+
 /** A GitHub API stand-in serving releases and one engine archive. */
 function fakeGitHub(archive, {digest = true, releases} = {}) {
   const bytes = readFileSync(archive);

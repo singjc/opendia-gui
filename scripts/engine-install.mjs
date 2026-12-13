@@ -66,6 +66,22 @@ export function findEngine(env = process.env, platform = process.platform) {
       return isFile(inner) ? inner : real;
     }
   }
+  // Installed, but not on PATH (the link failed, for example on a full home quota): the newest engine in the
+  // install folder.
+  try {
+    // From `env` only (not the real home), like the PATH search above.
+    const data = platform === 'win32' ? env.LOCALAPPDATA : (env.XDG_DATA_HOME || (env.HOME && join(env.HOME, '.local', 'share')));
+    if (!data) return null;
+    const root = join(data, platform === 'win32' ? 'OpenDIA' : 'opendia');
+    const version = (name) => (name.match(/^opendia-engine-(\d+)\.(\d+)\.(\d+)/) || []).slice(1).map(Number);
+    const newer = (a, b) => { for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i]; return false; };
+    let best = null;
+    for (const name of readdirSync(root)) {
+      const exe = join(root, name, 'bin', binaryName(platform));
+      if (version(name).length === 3 && isFile(exe) && (!best || newer(version(name), version(best.name)))) best = {name, exe};
+    }
+    if (best) return best.exe;
+  } catch { /* no install folder */ }
   return null;
 }
 

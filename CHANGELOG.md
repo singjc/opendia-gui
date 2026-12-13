@@ -9,6 +9,14 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [0.5.0] - 2026-12-13
+
+### Added
+
 - Prediction store: installing the OpenDIA engine (`opendia-worker install-engine`, **Install OpenDIA**) also downloads
   a prefilled store of PeptDeep predictions for the human proteome, so the first human FASTA search predicts
   nothing. It comes per instrument (timsTOF 0.56 GB, Thermo 0.48 GB, both 0.98 GB): `--instruments` or the checkboxes
@@ -27,6 +35,20 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 - The Linux engine runs on clusters with RHEL/Rocky/Alma 8 and newer (built on manylinux_2_28, glibc 2.28). The
   engine 0.2.0 needed glibc 2.38 and did not start there.
+
+### Commits
+
+- App 0.5.0: prediction store install and management (82d6cb6)
+- Engine CI: clone vcpkg authenticated, with retries (96cc939)
+- Engine CI: retry configure after a vcpkg download error (ba96a98)
+- Engine CI (manylinux): bison 3.8 for thrift, ninja on PATH (cd0b1d7)
+- Prediction store in the app: Scientific settings panel, FASTA hint, desktop installer; worker endpoints (ad12aeb)
+- Engine CI: manylinux tools (perl), cache paths inside the container (e17438b)
+- Engine: build Linux on manylinux_2_28 (glibc 2.28) so it runs on RHEL/Rocky clusters; verify on AlmaLinux 8 (3546b65)
+- Prediction store per instrument: parts, --instruments, add another instrument later (5c265c1)
+- Engine 0.3.0 (OpenMS cfcbe55) with the human prediction store, installed with the engine (17e587a)
+
+Full list of changes: https://github.com/singjc/opendia-gui/compare/v0.4.1...v0.5.0
 
 ## [engine 0.3.0] - 2026-12-13
 

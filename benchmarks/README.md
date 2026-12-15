@@ -49,7 +49,11 @@ closer to or under 1 %.
     `tables`) and `parallel_runs`. The Stages tab of the page shows them as bars. The log does not time extraction apart
     from scoring.
 - **Where.** The data are on Codon in `/nfs/research/juan/singj/opendia/ci-benchmark` (a README there lists the
-  files). The release needs glibc 2.38, so the engine runs in an Ubuntu 24.04 container (`sif/ubuntu-24.04.sif`).
+  files). The engines up to 0.2.0 need glibc 2.38, so every engine runs in an Ubuntu 24.04 container (`sif/ubuntu-24.04.sif`)
+  (from 0.3.0 the engine needs only glibc 2.28, but the same container keeps the runs comparable).
+- **Prediction store.** From 0.3.0 the engine keeps PeptDeep predictions in a store. The benchmark installs no
+  prefilled store and each job starts with an empty one in its scratch folder, so every engine predicts the whole
+  library and the wall times stay comparable with engines that have no store.
 
 ## Run it
 

@@ -13,6 +13,12 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Fixed
 
+## [engine 0.3.1] - 2026-12-19
+
+Built from OpenMS [cfcbe55ac8](https://github.com/OpenMS/OpenMS/commit/cfcbe55ac87dd4011ce2935275368702344fc8a3).
+
+Full list of changes: https://github.com/singjc/opendia-gui/compare/engine-v0.3.0...engine-v0.3.1
+
 ## [0.5.1] - 2026-12-13
 
 ### Added

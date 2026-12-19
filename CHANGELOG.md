@@ -9,15 +9,15 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Added
 
-- Engine 0.3.1 is built from OpenMS `f40b97a8f5e722b027bffa72b165520bc463f3e6`, which omits unscored windows from canonical QPX output and uses larger Parquet row groups.
-
 ### Changed
 
 ### Fixed
 
 ## [engine 0.3.1] - 2026-12-19
 
-Built from OpenMS [cfcbe55ac8](https://github.com/OpenMS/OpenMS/commit/cfcbe55ac87dd4011ce2935275368702344fc8a3).
+Built from OpenMS [f40b97a8f5e722b027bffa72b165520bc463f3e6](https://github.com/OpenMS/OpenMS/commit/f40b97a8f5e722b027bffa72b165520bc463f3e6).
+
+The OpenMS update includes speed improvements used by the OpenDIA engine.
 
 Full list of changes: https://github.com/singjc/opendia-gui/compare/engine-v0.3.0...engine-v0.3.1
 

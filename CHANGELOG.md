@@ -9,6 +9,8 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Added
 
+- Engine 0.3.1 is built from OpenMS `f40b97a8f5e722b027bffa72b165520bc463f3e6`, which omits unscored windows from canonical QPX output and uses larger Parquet row groups.
+
 ### Changed
 
 ### Fixed

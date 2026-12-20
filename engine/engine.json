@@ -1,7 +1,7 @@
 {
-  "version": "0.3.1-matrixcontrol",
+  "version": "0.3.1-matrixcheck",
   "openmsRepository": "singjc/OpenMS",
-  "openmsRef": "ab15a80b06b9660371ac9d73dd3f206efa375e8e",
+  "openmsRef": "d3a691b82fd6c175fbb691e9451dae226ee4c74c",
   "dotnetChannel": "8.0",
   "releaseRepository": "singjc/opendia-gui",
   "predictionStore": {

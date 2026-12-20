@@ -13,6 +13,17 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Fixed
 
+## [0.5.2] - 2026-12-20
+
+### Commits
+
+- Correct engine 0.3.1 changelog and release source (129224a)
+- Prepare engine 0.3.1 and worker 0.5.2 releases (5254d33)
+- benchmarks: publish OpenDIA 0.3.0 Codon results (3212f15)
+- benchmarks: note the container and the empty prediction store for engines from 0.3.0 (f5f30db)
+
+Full list of changes: https://github.com/singjc/opendia-gui/compare/v0.5.1...v0.5.2
+
 ## [engine 0.3.1] - 2026-12-19
 
 Built from OpenMS [f40b97a8f5e722b027bffa72b165520bc463f3e6](https://github.com/OpenMS/OpenMS/commit/f40b97a8f5e722b027bffa72b165520bc463f3e6).

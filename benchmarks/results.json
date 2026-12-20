@@ -673,5 +673,236 @@
     "tables": 95.3
    }
   }
+ },
+ {
+  "set": "diapasef",
+  "engine": "0.3.1",
+  "openms": "f40b97a8f5",
+  "date": "2026-12-20",
+  "runs": 6,
+  "precursors_per_run": 90667,
+  "protein_groups_per_run": 7824,
+  "fdp_precursors_paired": 0.0068,
+  "fdp_precursors_combined": 0.0072,
+  "fdp_protein_groups_combined": 0.0092,
+  "quant": {
+   "Homo sapiens": {
+    "expected": 0.0,
+    "median": -0.185,
+    "q1": -0.281,
+    "q3": -0.096,
+    "low": -0.556,
+    "high": 0.179,
+    "protein_groups": 5202
+   },
+   "Saccharomyces cerevisiae": {
+    "expected": 1.0,
+    "median": 0.79,
+    "q1": 0.652,
+    "q3": 0.927,
+    "low": 0.242,
+    "high": 1.334,
+    "protein_groups": 1923
+   },
+   "Escherichia coli": {
+    "expected": -2.0,
+    "median": -1.925,
+    "q1": -2.132,
+    "q3": -1.711,
+    "low": -2.725,
+    "high": -1.093,
+    "protein_groups": 312
+   }
+  },
+  "median_cv_A": 0.0911,
+  "median_cv_B": 0.0874,
+  "wall_seconds": 19746,
+  "peak_memory_gb": 227.1,
+  "cpu_hours": 57.31,
+  "threads": 16,
+  "cpu_efficiency": 0.653,
+  "stages": {
+   "library": {
+    "seconds": 4037.2,
+    "digest": 19.3,
+    "prediction": 322.3,
+    "survey": 1504.6,
+    "write": 2191.1
+   },
+   "first_pass": {
+    "seconds": 1686.4,
+    "calibration": 78.8,
+    "search": 203.7,
+    "scoring": 609.4,
+    "other": 794.6
+   },
+   "cross_run": {
+    "seconds": 1313.5,
+    "search": 131.3,
+    "scoring": 376.3,
+    "other": 805.9
+   },
+   "parallel_runs": 2,
+   "reports": {
+    "seconds": 213.4,
+    "quantify": 56.5,
+    "qpx": 49.9,
+    "tables": 106.9
+   }
+  }
+ },
+ {
+  "set": "exploris",
+  "engine": "0.3.1",
+  "openms": "f40b97a8f5",
+  "date": "2026-12-20",
+  "runs": 6,
+  "precursors_per_run": 47725,
+  "protein_groups_per_run": 4424,
+  "fdp_precursors_paired": 0.0114,
+  "fdp_precursors_combined": 0.0119,
+  "fdp_protein_groups_combined": 0.017,
+  "quant": {
+   "Homo sapiens": {
+    "expected": 0.0,
+    "median": 0.577,
+    "q1": 0.35,
+    "q3": 0.841,
+    "low": -0.369,
+    "high": 1.563,
+    "protein_groups": 3552
+   },
+   "Saccharomyces cerevisiae": {
+    "expected": -3.17,
+    "median": -2.778,
+    "q1": -3.126,
+    "q3": -2.496,
+    "low": -4.016,
+    "high": -1.569,
+    "protein_groups": 221
+   },
+   "Escherichia coli": {
+    "expected": 3.17,
+    "median": 3.949,
+    "q1": 3.698,
+    "q3": 4.274,
+    "low": 2.873,
+    "high": 5.1,
+    "protein_groups": 157
+   }
+  },
+  "median_cv_A": 0.1094,
+  "median_cv_B": 0.1299,
+  "wall_seconds": 6826,
+  "peak_memory_gb": 99.4,
+  "cpu_hours": 18.41,
+  "threads": 16,
+  "cpu_efficiency": 0.607,
+  "stages": {
+   "library": {
+    "seconds": 2179.2,
+    "digest": 20.5,
+    "prediction": 102.0,
+    "survey": 1549.0,
+    "write": 507.7
+   },
+   "first_pass": {
+    "seconds": 761.6,
+    "calibration": 11.9,
+    "search": 22.4,
+    "scoring": 362.9,
+    "other": 364.4
+   },
+   "cross_run": {
+    "seconds": 389.0,
+    "search": 11.0,
+    "scoring": 155.9,
+    "other": 222.2
+   },
+   "parallel_runs": 2,
+   "reports": {
+    "seconds": 117.6,
+    "quantify": 32.2,
+    "qpx": 26.9,
+    "tables": 58.6
+   }
+  }
+ },
+ {
+  "set": "astral",
+  "engine": "0.3.1",
+  "openms": "f40b97a8f5",
+  "date": "2026-12-20",
+  "runs": 6,
+  "precursors_per_run": 239816,
+  "protein_groups_per_run": 11347,
+  "fdp_precursors_paired": 0.0084,
+  "fdp_precursors_combined": 0.0095,
+  "fdp_protein_groups_combined": 0.0175,
+  "quant": {
+   "Homo sapiens": {
+    "expected": 0.0,
+    "median": 0.085,
+    "q1": -0.025,
+    "q3": 0.17,
+    "low": -0.318,
+    "high": 0.462,
+    "protein_groups": 6811
+   },
+   "Saccharomyces cerevisiae": {
+    "expected": -3.17,
+    "median": -2.936,
+    "q1": -3.133,
+    "q3": -2.784,
+    "low": -3.646,
+    "high": -2.267,
+    "protein_groups": 2706
+   },
+   "Escherichia coli": {
+    "expected": 3.17,
+    "median": 3.226,
+    "q1": 3.025,
+    "q3": 3.403,
+    "low": 2.46,
+    "high": 3.964,
+    "protein_groups": 391
+   }
+  },
+  "median_cv_A": 0.0459,
+  "median_cv_B": 0.0432,
+  "wall_seconds": 9810,
+  "peak_memory_gb": 146.2,
+  "cpu_hours": 24.85,
+  "threads": 16,
+  "cpu_efficiency": 0.57,
+  "stages": {
+   "library": {
+    "seconds": 2335.8,
+    "digest": 20.0,
+    "prediction": 102.8,
+    "survey": 1520.6,
+    "write": 692.4
+   },
+   "first_pass": {
+    "seconds": 1221.3,
+    "calibration": 27.8,
+    "search": 30.0,
+    "scoring": 693.1,
+    "other": 470.5
+   },
+   "cross_run": {
+    "seconds": 546.4,
+    "search": 13.6,
+    "scoring": 298.0,
+    "other": 234.8
+   },
+   "parallel_runs": 2,
+   "reports": {
+    "seconds": 192.4,
+    "quantify": 53.1,
+    "qpx": 42.0,
+    "tables": 97.3
+   }
+  }
  }
 ]

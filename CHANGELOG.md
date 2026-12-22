@@ -13,6 +13,27 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Fixed
 
+## [engine 0.3.1-anchor-s2] - 2026-12-22
+
+Built from OpenMS [9e98f7b7d4](https://github.com/singjc/OpenMS/commit/9e98f7b7d4f890fb2d8cee426436e790d918f497).
+
+### Commits
+
+- [INTERNAL] Engine: package survey anchor S2 (e8277df)
+- Dev engine survey1: survey RT refinement (f08058f)
+- Dev engine anchor2: lone last run takes every thread (822573b)
+- Dev engine anchor1: anchor RT refinement + cross-run population option (16cd172)
+- Dev engine anchor1: RT refinement from calibration anchors (8a466aa)
+- Dev engine speed6: restore parallel GBM held-out prediction (0f7cf77)
+- Dev engine speed5: bounded interference groups (33e1a61)
+- Dev engine speed4 (71df9b5)
+- Dev engine speed3 (a103537)
+- Dev engine speed2 (d4917f7)
+- Dev engine: OpenDIA speed branch (not for release) (cc9294b)
+- Prepare engine 0.3.1 and worker 0.5.2 releases (5254d33)
+
+Full list of changes: https://github.com/singjc/opendia-gui/compare/engine-v0.3.1...engine-v0.3.1-anchor-s2
+
 ## [0.5.2] - 2026-12-20
 
 ### Commits

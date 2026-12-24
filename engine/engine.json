@@ -1,7 +1,7 @@
 {
-  "version": "0.3.1-prune4",
+  "version": "0.3.1-prune5",
   "openmsRepository": "singjc/OpenMS",
-  "openmsRef": "6e67647d7e2bd18e32a7f09d77f1832b376a68ea",
+  "openmsRef": "6a8171d183fd58e0040aaf297d5b4fc3641fa460",
   "dotnetChannel": "8.0",
   "releaseRepository": "singjc/opendia-gui",
   "predictionStore": {

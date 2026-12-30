@@ -15,6 +15,17 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Fixed
 
+## [engine 0.4.0] - 2026-12-30
+
+Built from OpenMS [4a474c8aa2](https://github.com/OpenMS/OpenMS/commit/4a474c8aa27f69867a890b90d77ff51f24f3e643).
+
+### Commits
+
+- Prepare engine 0.4.0 (OpenMS 4a474c8) (b2a31bf)
+- Prepare engine 0.3.1 and worker 0.5.2 releases (5254d33)
+
+Full list of changes: https://github.com/singjc/opendia-gui/compare/engine-v0.3.1...engine-v0.4.0
+
 ## [engine 0.3.1-anchor-s2] - 2026-12-22
 
 Built from OpenMS [9e98f7b7d4](https://github.com/singjc/OpenMS/commit/9e98f7b7d4f890fb2d8cee426436e790d918f497).

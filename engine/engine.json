@@ -1,7 +1,7 @@
 {
-  "version": "0.3.1-dspill",
+  "version": "0.3.1-dfix",
   "openmsRepository": "singjc/OpenMS",
-  "openmsRef": "7e54ca888695fa6af43041077f86e9e0675416fb",
+  "openmsRef": "902fe65fcf7ca55a96cf679b1e1c48338dffa65e",
   "dotnetChannel": "8.0",
   "releaseRepository": "singjc/opendia-gui",
   "predictionStore": {

@@ -9,6 +9,8 @@ engine releases `[engine x.y.z]`. Versions follow [semantic versioning](https://
 
 ### Added
 
+- Engine 0.4.0 is built from OpenMS `4a474c8aa27f69867a890b90d77ff51f24f3e643`, which adds a survey-first run stage, razor protein groups with a peptide log-odds protein score and pruning of run-stage windows, and makes GBM prediction and fit faster.
+
 ### Changed
 
 ### Fixed
